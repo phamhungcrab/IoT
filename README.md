@@ -12,7 +12,7 @@ Hệ thống sử dụng các nút **ESP32** để thu thập dữ liệu cảm 
 
 Điểm nhấn của đề tài là **tự động hóa cục bộ (edge rules)**: ESP32 có thể xử lý một số quy tắc ngay trên thiết bị để tiếp tục phản ứng với điều kiện cảm biến khi kết nối đến backend hoặc Internet bị gián đoạn.
 
-Tài liệu định hướng chính: [Báo cáo BT02 – Đề cương thuyết minh chi tiết đề tài](docs/Bao_cao_BT02_IoT.docx).
+Tài liệu định hướng chung: [Báo cáo BT02 – Đề cương thuyết minh chi tiết đề tài](docs/Bao_cao_BT02_IoT.docx). **Kế hoạch phần cứng/firmware chi tiết**: [docs/PLAN_PHAN_CUNG_FIRMWARE.md](docs/PLAN_PHAN_CUNG_FIRMWARE.md).
 
 ## 2. Mục tiêu và đối tượng sử dụng
 
@@ -35,54 +35,51 @@ Tài liệu định hướng chính: [Báo cáo BT02 – Đề cương thuyết 
 
 ## 4. Kiến trúc hệ thống dự kiến
 
-Thiết kế gồm bốn lớp: **thiết bị/edge**, **kết nối**, **nền tảng/middleware** và **ứng dụng**.
+Hệ thống gồm bốn lớp **thiết bị/edge – mạng/kết nối – nền tảng/middleware – ứng dụng**. Hai nút ESP32 được tách theo chức năng để firmware phát triển độc lập; chúng trao đổi dữ liệu qua MQTT broker, **không cần nối dây trực tiếp với nhau**.
 
 ```mermaid
-flowchart LR
-    subgraph EDGE["1. Thiết bị / Edge"]
-        SENSOR["Cảm biến: SHT31/DHT22, BH1750, PIR, Reed switch"]
-        ESP["ESP32 Node A / Node B<br/>Đọc cảm biến · Edge rules · Reconnect"]
-        ACT["LED · Quạt · Buzzer · Servo"]
-        SENSOR --> ESP
-        ESP --> ACT
+flowchart TB
+    subgraph E["1. THIẾT BỊ / EDGE"]
+        direction LR
+        SA["DHT22 · BH1750 / LDR"] --> A["ESP32 NODE A<br/>Môi trường · Tiện nghi<br/>AUTO/MANUAL · Edge rules"]
+        A --> OA["LED · Quạt 5V"]
+        SB["PIR · Reed switch · Home/Away"] --> B["ESP32 NODE B<br/>An ninh · Cửa<br/>AWAY · Edge rules"]
+        B --> OB["Buzzer · Servo · LED"]
     end
-
-    subgraph NETWORK["2. Kết nối"]
-        WIFI["Wi-Fi 2,4 GHz / Router LAN<br/>MQTT qua TCP · JSON"]
+    subgraph N["2. KẾT NỐI"]
+        WIFI["Wi-Fi 2,4 GHz / LAN<br/>MQTT / TCP · JSON"]
     end
-
-    subgraph PLATFORM["3. Nền tảng / Middleware"]
-        MQTT["Mosquitto MQTT Broker"]
-        API["Node.js / Express<br/>REST API · WebSocket"]
-        DB[("PostgreSQL")]
-        MQTT <--> API
-        API <--> DB
+    subgraph P["3. NỀN TẢNG / MIDDLEWARE"]
+        MQ["Mosquitto MQTT Broker"] <--> API["Node.js / Express<br/>REST API · WebSocket"]
+        API <--> DB[("PostgreSQL")]
     end
-
-    subgraph MOBILE["4. Ứng dụng"]
+    subgraph U["4. ỨNG DỤNG"]
         APP["Android Kotlin<br/>Jetpack Compose · MVVM"]
     end
-
-    ESP <--> WIFI
-    WIFI <-->|"MQTT / JSON"| MQTT
-    API <-->|"HTTPS / REST · WebSocket"| APP
+    A <--> WIFI
+    B <--> WIFI
+    WIFI <-->|"MQTT"| MQ
+    API <-->|"REST / WebSocket"| APP
 ```
 
-**Luồng xử lý chính:**
+**Phân chia phần cứng:**
 
-1. **Giám sát:** ESP32 đọc cảm biến → gửi telemetry qua MQTT → backend tiếp nhận và lưu vào PostgreSQL → Android hiển thị dữ liệu qua REST API/WebSocket.
-2. **Điều khiển:** Người dùng thao tác trên Android → backend chuyển lệnh qua MQTT → ESP32 thực thi trên cơ cấu chấp hành và gửi trạng thái phản hồi.
-3. **Tự động hóa cục bộ:** Khi đáp ứng điều kiện đã cấu hình, ESP32 xử lý ngay tại thiết bị; các phản ứng cục bộ không cần chờ backend. Khả năng gửi thông báo từ xa vẫn phụ thuộc vào kết nối mạng.
+| Node | Đầu vào | Đầu ra | Hoạt động tự động cục bộ |
+| --- | --- | --- | --- |
+| **Node A – Môi trường** | DHT22, BH1750 thực / LDR mô phỏng | LED, quạt 5V qua MOSFET | Bật/tắt đèn/quạt theo ngưỡng có hysteresis; Auto/Manual |
+| **Node B – An ninh** | PIR, reed switch, công tắc Home/Away dự kiến | Buzzer, servo SG90, LED trạng thái | Cảnh báo khi cửa mở trong Away ngay cả khi broker không hoạt động |
 
-**Phạm vi MVP:** Dùng Wi-Fi 2,4 GHz và router/AP trong nhà, **chưa cần gateway riêng**. Zigbee/Thread và gateway là phương án mở rộng được nêu trong sơ đồ thiết kế.
+**Luồng chính:** ESP32 → MQTT → Node.js/PostgreSQL → ứng dụng để giám sát; ứng dụng → API → MQTT → ESP32 để điều khiển và nhận **trạng thái thực tế** sau thực thi. Khi mất broker/backend, quy tắc cục bộ của từng ESP32 vẫn hoạt động; thông báo từ xa có thể bị gián đoạn.
+
+**Phạm vi MVP:** Wi-Fi 2,4 GHz, router/AP trong nhà; không yêu cầu gateway Zigbee/Thread. Phân chia node, chân GPIO, vật tư và trạng thái thiết kế xem [**Kế hoạch phần cứng & firmware – Phạm Ngọc Hưng**](docs/PLAN_PHAN_CUNG_FIRMWARE.md).
 
 ## 5. Công nghệ dự kiến
 
 | Thành phần | Công nghệ / công cụ |
 | --- | --- |
-| Vi điều khiển | **ESP32 DevKit** (dự kiến 2 nút) |
-| Kết nối thiết bị | **Wi-Fi**, **MQTT/TCP**, payload **JSON** |
-| MQTT broker | **Eclipse Mosquitto** |
+| Vi điều khiển | **2 ESP32 DevKit**: Node A môi trường, Node B an ninh |
+| Kết nối thiết bị | **Wi-Fi 2,4 GHz**, **MQTT/TCP**, payload **JSON** |
+| Firmware và mô phỏng | **PlatformIO (Arduino C++)**, **Wokwi**; Antigravity dùng để phát triển code (tùy tương thích extension) |\n| MQTT broker | **Eclipse Mosquitto** |
 | Backend | **Node.js**, **Express**, REST API, **WebSocket** |
 | Cơ sở dữ liệu | **PostgreSQL** |
 | Ứng dụng Android | **Kotlin**, **Jetpack Compose**, **MVVM**, Repository, Retrofit/OkHttp, WebSocket |
@@ -91,21 +88,28 @@ flowchart LR
 
 Các thành phần trên được xác định trong đề cương, **không có nghĩa là toàn bộ đã được cài đặt hoặc tích hợp**.
 
-## 6. Phần cứng và chi phí dự kiến
+## 6. Phần cứng và kinh phí
 
-| Linh kiện | Số lượng | Chi phí ước tính |
-| --- | ---: | ---: |
-| ESP32 DevKit | 2 | 180.000–240.000 VNĐ |
-| SHT31 hoặc DHT22 (nhiệt độ, độ ẩm) | 1 | 50.000–90.000 VNĐ |
-| BH1750 (ánh sáng) | 1 | 25.000–40.000 VNĐ |
-| PIR HC-SR501 (chuyển động) | 1 | 20.000–35.000 VNĐ |
-| Reed switch (trạng thái cửa) | 1 | 10.000–25.000 VNĐ |
-| Relay hoặc MOSFET module | 1 | 30.000–50.000 VNĐ |
-| LED, quạt 5V, buzzer, servo SG90 | 1 bộ | 100.000–160.000 VNĐ |
-| Breadboard, dây cắm, nguồn USB 5V | 1 bộ | 80.000–120.000 VNĐ |
-| Linh kiện dự phòng | 10–15% | 60.000–90.000 VNĐ |
+BOM gốc được xác định trong BT02. Kế hoạch kỹ thuật hiện **giữ bộ linh kiện chính**, chọn **DHT22** trong hai phương án SHT31/DHT22 của đề cương, ưu tiên **MOSFET** để điều khiển quạt 5V.
 
-**Tổng chi phí theo đề cương: khoảng 555.000–850.000 VNĐ**, chưa tính laptop, router và điện thoại có sẵn. Đây là ước tính, không phải chi phí đã mua thực tế.
+| Linh kiện | Số lượng | Vai trò |
+| --- | ---: | --- |
+| ESP32 DevKit (ESP-WROOM-32) | 2 | Node A và Node B |
+| DHT22 (module) | 1 | Đo nhiệt độ, độ ẩm |
+| BH1750 GY-302 | 1 | Đo độ sáng I2C |
+| PIR HC-SR501 | 1 | Phát hiện chuyển động |
+| Reed switch + nam châm | 1 bộ | Trạng thái cửa |
+| LED, quạt DC 5V, buzzer, SG90 | 1 bộ | Đèn/quạt/cảnh báo/mô hình cửa |
+| MOSFET driver tương thích GPIO 3,3V | 1 | Điều khiển quạt; relay là phương án khác hoặc bổ sung tùy nhu cầu |
+| Breadboard, dây, nguồn 5V | 1 bộ | Lắp ráp và cấp nguồn |
+
+**Vật tư phụ trợ cần chuẩn bị theo kế hoạch firmware:** hai breadboard (mỗi node một chiếc), 2 cáp USB truyền dữ liệu, dây jumper đủ kiểu đầu, điện trở 220–330Ω và 10kΩ, công tắc Home/Away, nguồn 5V đủ dòng cho tải, đồng hồ vạn năng và linh kiện dự phòng. Các khoản bổ sung **chưa có báo giá xác nhận**.
+
+**Dự toán gốc BT02: khoảng 555.000–850.000 VNĐ**, không tính laptop/router/điện thoại. Tổng mua thực tế có thể khác khi thêm vật tư phụ và dụng cụ. Không sử dụng điện lưới 220V trên breadboard.
+
+**Tương ứng Wokwi:** DHT22, PIR, LED, buzzer, servo có linh kiện mô phỏng; **LDR thay BH1750**, **slide switch thay reed switch**, **LED/PWM thay quạt** khi kiểm tra logic. Đây là thay thế mô phỏng, không phải khẳng định phần cứng giống hệt nhau.
+
+BOM chi tiết, bảng GPIO, quy tắc cấp nguồn và hướng dẫn kiểm tra trước khi nối mạch: [docs/PLAN_PHAN_CUNG_FIRMWARE.md](docs/PLAN_PHAN_CUNG_FIRMWARE.md).
 
 ## 7. Kế hoạch kiểm thử và nghiệm thu
 
@@ -138,26 +142,25 @@ IoT/
 └── docs/
     ├── Bao_cao_BT01_IoT_Lumi_Smart_Home.docx
     ├── Bao_cao_BT02_IoT.docx
-    └── PhamNgocHung.pdf
+    ├── PhamNgocHung.pdf
+    └── PLAN_PHAN_CUNG_FIRMWARE.md
 ```
 
-- [**BT02 – Đề cương thuyết minh chi tiết đề tài**](docs/Bao_cao_BT02_IoT.docx): **nguồn chính** cho mục tiêu, kiến trúc, chức năng, vật tư và phân công trong README này.
-- [BT01 – IoT Lumi Smart Home](docs/Bao_cao_BT01_IoT_Lumi_Smart_Home.docx): tài liệu có sẵn của nhóm.
-- [Tài liệu Phạm Ngọc Hưng](docs/PhamNgocHung.pdf): tài liệu bổ sung có sẵn.
+- [**BT02 – Đề cương thuyết minh chi tiết đề tài**](docs/Bao_cao_BT02_IoT.docx): **nguồn gốc** của yêu cầu, kiến trúc chung, vật tư và phân công Nhóm 9.
+- [**Kế hoạch phần cứng & firmware ESP32 – Phạm Ngọc Hưng**](docs/PLAN_PHAN_CUNG_FIRMWARE.md): tài liệu triển khai **riêng mảng thiết bị**; có BOM mở rộng, hai node, pinout, Wokwi/PlatformIO, hợp đồng MQTT **đề xuất**, an toàn điện và quy trình kiểm thử.
+- [BT01 – IoT Lumi Smart Home](docs/Bao_cao_BT01_IoT_Lumi_Smart_Home.docx): tài liệu tham khảo của nhóm.
+- [PhamNgocHung.pdf](docs/PhamNgocHung.pdf): tài liệu bổ sung có sẵn.
 
-**Hiện tại repository chứa README và thư mục tài liệu.** Mã nguồn firmware, backend và ứng dụng sẽ được bổ sung khi từng phần được triển khai; README không mô tả các thư mục code chưa tồn tại như thể đã có.
+**Hiện tại chưa có mã firmware/backend/Android trong repository.** Các thư mục mã nguồn mô tả trong file plan chỉ là cấu trúc **đề xuất** để Gemini/nhóm triển khai sau, không phải các thư mục đã tồn tại.
 
-## 10. Lộ trình triển khai
+## 10. Hướng triển khai và kiểm chứng
 
-- [ ] **Thiết kế:** Thống nhất yêu cầu, chốt ngưỡng nghiệm thu, sơ đồ đấu nối và định dạng dữ liệu MQTT.
-- [ ] **Thiết bị:** Lắp ráp 2 nút ESP32, tích hợp cảm biến/actuator, xử lý cục bộ và reconnect.
-- [ ] **Nền tảng:** Cài Mosquitto, xây dựng API/WebSocket, PostgreSQL và môi trường triển khai.
-- [ ] **Android:** Phát triển Dashboard, Control, History, Alarm và cấu hình Home/Away/ngưỡng.
-- [ ] **Tích hợp:** Kiểm tra luồng telemetry, lệnh điều khiển, trạng thái phản hồi và quyền truy cập.
-- [ ] **Nghiệm thu:** Chạy các kịch bản thử nghiệm, thu thập bằng chứng, hoàn thiện báo cáo và video demo.
+Kế hoạch phát triển chia thành các chặng: **(1)** nạp ESP32 và Serial Monitor; **(2)** hoàn thiện cảm biến Node A; **(3)** kết nối Mosquitto/MQTT; **(4)** điều khiển LED/quạt và edge rules; **(5)** hoàn thiện Node B với PIR/reed/buzzer/servo; **(6)** tích hợp backend–Android; **(7)** kiểm thử hệ thống và thu thập bằng chứng.
 
-Danh sách này là **kế hoạch công việc**, chưa phải bằng chứng hoàn thành. Nhóm sẽ đánh dấu từng mục khi có mã nguồn hoặc kết quả kiểm thử tương ứng.
+Không đồng nhất **đã viết code**, **mô phỏng chạy** và **phần cứng thật đã nghiệm thu**. Theo BT02, dự kiến thử 20 lệnh điều khiển, 5 lần gián đoạn mạng, cảnh báo Away và hoạt động edge khi mất backend. Các ngưỡng độ trễ/chu kỳ truyền/reconnect và mục tiêu lưu trữ trong BT02 còn cần nhóm chốt; những con số trong file plan chỉ là đề xuất để thảo luận.
+
+Hướng dẫn phần việc của người lập trình firmware, hợp đồng MQTT cần gửi cho backend và nguyên tắc review code với Antigravity/Gemini: [**Kế hoạch phần cứng & firmware**](docs/PLAN_PHAN_CUNG_FIRMWARE.md).
 
 ---
 
-*README được biên soạn bằng tiếng Việt dựa chủ yếu trên tài liệu **Bao_cao_BT02_IoT.docx** và sơ đồ kiến trúc dự kiến của Nhóm 9.*
+*README tổng quan dựa trên BT02 của Nhóm 9; phần cứng và firmware được cụ thể hóa trong kế hoạch riêng do Phạm Ngọc Hưng phụ trách. Tham khảo tài liệu Wokwi, PlatformIO và Espressif được dẫn trong file plan.*
