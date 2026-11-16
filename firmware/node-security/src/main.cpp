@@ -1,12 +1,14 @@
 #include <Arduino.h>
 #include <stdint.h>
 
+#include "command_guard.h"
 #include "node_profile.h"
 #include "node_security.h"
 
 namespace {
 
 node_sec::SecurityController g_security;
+node_sec::CommandGuard g_command_guard;
 uint32_t g_last_heartbeat_ms = 0;
 uint32_t g_heartbeat_seq = 0;
 
@@ -42,6 +44,12 @@ void logBootBanner() {
     Serial.print(sec_state.servo_angle);
     Serial.print(F(" servo_move_requested="));
     Serial.println(sec_state.servo_move_requested ? F("true") : F("false"));
+
+    Serial.print(F("command_guard: target_device="));
+    Serial.print(g_command_guard.expectedDeviceId());
+    Serial.print(F(" dedup_cap="));
+    Serial.print(static_cast<unsigned long>(g_command_guard.dedupCapacity()));
+    Serial.println(F(" dedup_storage=ram_volatile_lost_on_reboot"));
 
     Serial.print(F("cpu_freq_mhz="));
     Serial.print(getCpuFrequencyMhz());
