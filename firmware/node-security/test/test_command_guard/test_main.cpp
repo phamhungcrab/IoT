@@ -3,6 +3,7 @@
 #include <climits>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 
 #include "command_guard.h"
 #include "node_security.h"
@@ -53,6 +54,30 @@ ClockContext makeSyncedClock(int64_t now_utc_ms) {
     clk.session_online_uptime_ms = 5000ULL;
     clk.current_boot_id = "boot-b-0001-7c8d";
     return clk;
+}
+
+CommandGuard makeGuardFromScopedStackBuffer(const char* src_id,
+                                          size_t dedup_capacity,
+                                          int64_t max_ttl_ms,
+                                          int64_t max_future_skew_ms,
+                                          bool allow_unsynced_session_ttl) {
+    char scoped_buf[CommandGuard::kMaxDeviceIdLen + 2U]{};
+    const size_t len = std::strlen(src_id);
+    if (len < sizeof(scoped_buf)) {
+        std::memcpy(scoped_buf, src_id, len + 1U);
+    }
+    CommandGuardConfig cfg;
+    cfg.expected_device_id = scoped_buf;
+    cfg.dedup_capacity = dedup_capacity;
+    cfg.max_ttl_ms = max_ttl_ms;
+    cfg.max_future_skew_ms = max_future_skew_ms;
+    cfg.allow_unsynced_session_ttl = allow_unsynced_session_ttl;
+
+    CommandGuard guard(cfg);
+    // Overwrite local buffer before leaving scope; guard must already hold its own copy.
+    std::memset(scoped_buf, 'Z', sizeof(scoped_buf) - 1U);
+    scoped_buf[sizeof(scoped_buf) - 1U] = '\0';
+    return guard;
 }
 
 }  // namespace
@@ -370,6 +395,257 @@ void test_opt_in_unsynced_session_ttl_and_invalid_config_fallback(void) {
                             static_cast<uint8_t>(guard.validate(cmd, unsynced).reason));
 }
 
+void test_copy_and_move_construction_rebind_expected_device_id_across_source_scope(void) {
+    CommandGuard copy_target;
+    CommandGuard move_target;
+    const ClockContext clk = makeSyncedClock(kIssuedUtcMs + 1000LL);
+
+    {
+        CommandGuard source =
+            makeGuardFromScopedStackBuffer("node-b-sim01", 6U, 45000LL, 15000LL, true);
+        TEST_ASSERT_EQUAL_STRING("node-b-sim01", source.expectedDeviceId());
+        TEST_ASSERT_EQUAL_PTR(source.expectedDeviceId(), source.config().expected_device_id);
+        TEST_ASSERT_TRUE(source.recordProcessed("cmd-b-src-0001"));
+
+        CommandGuard copy_constructed(source);
+        TEST_ASSERT_EQUAL_STRING("node-b-sim01", copy_constructed.expectedDeviceId());
+        TEST_ASSERT_EQUAL_STRING("node-b-sim01", copy_constructed.config().expected_device_id);
+        TEST_ASSERT_EQUAL_PTR(copy_constructed.expectedDeviceId(),
+                              copy_constructed.config().expected_device_id);
+        TEST_ASSERT_TRUE(copy_constructed.expectedDeviceId() != source.expectedDeviceId());
+        TEST_ASSERT_EQUAL_UINT32(6U, static_cast<uint32_t>(copy_constructed.dedupCapacity()));
+        TEST_ASSERT_EQUAL_UINT32(1U, static_cast<uint32_t>(copy_constructed.dedupCount()));
+        TEST_ASSERT_TRUE(copy_constructed.isDuplicate("cmd-b-src-0001"));
+
+        // Mutate copy_constructed dedup independently of source.
+        TEST_ASSERT_TRUE(copy_constructed.recordProcessed("cmd-b-copy-0002"));
+        TEST_ASSERT_FALSE(source.isDuplicate("cmd-b-copy-0002"));
+
+        CommandGuard move_constructed(std::move(source));
+        TEST_ASSERT_EQUAL_STRING("node-b-sim01", move_constructed.expectedDeviceId());
+        TEST_ASSERT_EQUAL_STRING("node-b-sim01", move_constructed.config().expected_device_id);
+        TEST_ASSERT_EQUAL_PTR(move_constructed.expectedDeviceId(),
+                              move_constructed.config().expected_device_id);
+        TEST_ASSERT_TRUE(move_constructed.expectedDeviceId() != source.expectedDeviceId());
+        TEST_ASSERT_EQUAL_PTR(source.expectedDeviceId(), source.config().expected_device_id);
+        TEST_ASSERT_EQUAL_UINT32(6U, static_cast<uint32_t>(move_constructed.dedupCapacity()));
+        TEST_ASSERT_EQUAL_INT64(45000LL, move_constructed.config().max_ttl_ms);
+        TEST_ASSERT_EQUAL_INT64(15000LL, move_constructed.config().max_future_skew_ms);
+        TEST_ASSERT_TRUE(move_constructed.config().allow_unsynced_session_ttl);
+        TEST_ASSERT_TRUE(move_constructed.isDuplicate("cmd-b-src-0001"));
+        TEST_ASSERT_FALSE(move_constructed.isDuplicate("cmd-b-copy-0002"));
+
+        copy_target = copy_constructed;
+        move_target = std::move(move_constructed);
+    }
+
+    // Inner source, copy_constructed, and move_constructed are now out of scope.
+    TEST_ASSERT_EQUAL_PTR(copy_target.expectedDeviceId(), copy_target.config().expected_device_id);
+    TEST_ASSERT_EQUAL_PTR(move_target.expectedDeviceId(), move_target.config().expected_device_id);
+    TEST_ASSERT_EQUAL_STRING("node-b-sim01", copy_target.config().expected_device_id);
+    TEST_ASSERT_EQUAL_STRING("node-b-sim01", move_target.config().expected_device_id);
+    TEST_ASSERT_TRUE(copy_target.isDuplicate("cmd-b-src-0001"));
+    TEST_ASSERT_TRUE(copy_target.isDuplicate("cmd-b-copy-0002"));
+    TEST_ASSERT_TRUE(move_target.isDuplicate("cmd-b-src-0001"));
+    TEST_ASSERT_FALSE(move_target.isDuplicate("cmd-b-copy-0002"));
+
+    CommandEnvelope custom_ok = makeValidNodeBEnvelope("cmd-b-scope-0003");
+    custom_ok.device_id = "node-b-sim01";
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardDecision::ADMIT),
+                            static_cast<uint8_t>(copy_target.validate(custom_ok, clk).decision));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardDecision::ADMIT),
+                            static_cast<uint8_t>(move_target.validate(custom_ok, clk).decision));
+
+    CommandEnvelope default_wrong = makeValidNodeBEnvelope("cmd-b-scope-0004");
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardReason::INVALID_DEVICE_ID),
+                            static_cast<uint8_t>(copy_target.validate(default_wrong, clk).reason));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardReason::INVALID_DEVICE_ID),
+                            static_cast<uint8_t>(move_target.validate(default_wrong, clk).reason));
+}
+
+void test_copy_and_move_assignment_overwrite_state_and_rebind_buffer(void) {
+    const ClockContext clk = makeSyncedClock(kIssuedUtcMs + 1000LL);
+
+    CommandGuard dest_copy;
+    TEST_ASSERT_EQUAL_STRING("node-b", dest_copy.expectedDeviceId());
+    TEST_ASSERT_TRUE(dest_copy.recordProcessed("cmd-b-old-0001"));
+
+    CommandGuard dest_move;
+    TEST_ASSERT_TRUE(dest_move.recordProcessed("cmd-b-old-0002"));
+
+    {
+        char temp_id[] = "node-b-zone_02";
+        CommandGuardConfig src_cfg;
+        src_cfg.expected_device_id = temp_id;
+        src_cfg.dedup_capacity = 3U;
+        src_cfg.max_ttl_ms = 120000LL;
+        src_cfg.max_future_skew_ms = 5000LL;
+        src_cfg.allow_unsynced_session_ttl = true;
+
+        CommandGuard src_copy(src_cfg);
+        // Mutate temp_id immediately to verify constructor copied into src_copy buffer.
+        std::memcpy(temp_id, "node-a-mutated", sizeof("node-a-mutated"));
+        TEST_ASSERT_TRUE(src_copy.recordProcessed("cmd-b-new-0001"));
+        TEST_ASSERT_TRUE(src_copy.recordProcessed("cmd-b-new-0002"));
+        TEST_ASSERT_TRUE(src_copy.recordProcessed("cmd-b-new-0003"));
+
+        dest_copy = src_copy;
+        TEST_ASSERT_EQUAL_STRING("node-b-zone_02", dest_copy.expectedDeviceId());
+        TEST_ASSERT_EQUAL_STRING("node-b-zone_02", dest_copy.config().expected_device_id);
+        TEST_ASSERT_EQUAL_PTR(dest_copy.expectedDeviceId(), dest_copy.config().expected_device_id);
+        TEST_ASSERT_TRUE(dest_copy.expectedDeviceId() != src_copy.expectedDeviceId());
+        TEST_ASSERT_EQUAL_UINT32(3U, static_cast<uint32_t>(dest_copy.dedupCapacity()));
+        TEST_ASSERT_EQUAL_UINT32(3U, static_cast<uint32_t>(dest_copy.dedupCount()));
+        TEST_ASSERT_FALSE(dest_copy.isDuplicate("cmd-b-old-0001"));
+        TEST_ASSERT_TRUE(dest_copy.isDuplicate("cmd-b-new-0001"));
+        TEST_ASSERT_TRUE(dest_copy.recordProcessed("cmd-b-new-0004"));
+        TEST_ASSERT_FALSE(dest_copy.isDuplicate("cmd-b-new-0001"));
+        TEST_ASSERT_TRUE(dest_copy.isDuplicate("cmd-b-new-0004"));
+        TEST_ASSERT_TRUE(src_copy.isDuplicate("cmd-b-new-0001"));
+        TEST_ASSERT_FALSE(src_copy.isDuplicate("cmd-b-new-0004"));
+
+        CommandGuard src_move(
+            makeGuardFromScopedStackBuffer("node-b-move_03", 5U, 90000LL, 2000LL, false));
+        TEST_ASSERT_TRUE(src_move.recordProcessed("cmd-b-mv-0001"));
+        dest_move = std::move(src_move);
+
+        TEST_ASSERT_EQUAL_STRING("node-b-move_03", dest_move.expectedDeviceId());
+        TEST_ASSERT_EQUAL_STRING("node-b-move_03", dest_move.config().expected_device_id);
+        TEST_ASSERT_EQUAL_PTR(dest_move.expectedDeviceId(), dest_move.config().expected_device_id);
+        TEST_ASSERT_TRUE(dest_move.expectedDeviceId() != src_move.expectedDeviceId());
+        TEST_ASSERT_EQUAL_PTR(src_move.expectedDeviceId(), src_move.config().expected_device_id);
+        TEST_ASSERT_EQUAL_UINT32(5U, static_cast<uint32_t>(dest_move.dedupCapacity()));
+        TEST_ASSERT_FALSE(dest_move.isDuplicate("cmd-b-old-0002"));
+        TEST_ASSERT_TRUE(dest_move.isDuplicate("cmd-b-mv-0001"));
+    }
+
+    // Source objects are out of scope; destination guards must validate cleanly.
+    CommandEnvelope copy_env = makeValidNodeBEnvelope("cmd-b-assign-001");
+    copy_env.device_id = "node-b-zone_02";
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardDecision::ADMIT),
+                            static_cast<uint8_t>(dest_copy.validate(copy_env, clk).decision));
+
+    CommandEnvelope move_env = makeValidNodeBEnvelope("cmd-b-assign-002");
+    move_env.device_id = "node-b-move_03";
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardDecision::ADMIT),
+                            static_cast<uint8_t>(dest_move.validate(move_env, clk).decision));
+}
+
+void test_self_assignment_and_temporary_max_length_buffer_and_invalid_config_fallback(void) {
+    const ClockContext clk = makeSyncedClock(kIssuedUtcMs + 1000LL);
+
+    // 1. Self copy-assignment and self move-assignment must be safe and keep all state intact.
+    CommandGuard self_guard =
+        makeGuardFromScopedStackBuffer("node-b-self_01", 8U, 60000LL, 10000LL, false);
+    TEST_ASSERT_TRUE(self_guard.recordProcessed("cmd-b-self-0001"));
+
+    CommandGuard* self_alias = &self_guard;
+    self_guard = *self_alias;
+    TEST_ASSERT_EQUAL_STRING("node-b-self_01", self_guard.expectedDeviceId());
+    TEST_ASSERT_EQUAL_PTR(self_guard.expectedDeviceId(), self_guard.config().expected_device_id);
+    TEST_ASSERT_EQUAL_UINT32(1U, static_cast<uint32_t>(self_guard.dedupCount()));
+    TEST_ASSERT_TRUE(self_guard.isDuplicate("cmd-b-self-0001"));
+
+    self_guard = std::move(*self_alias);
+    TEST_ASSERT_EQUAL_STRING("node-b-self_01", self_guard.expectedDeviceId());
+    TEST_ASSERT_EQUAL_PTR(self_guard.expectedDeviceId(), self_guard.config().expected_device_id);
+    TEST_ASSERT_EQUAL_UINT32(1U, static_cast<uint32_t>(self_guard.dedupCount()));
+    TEST_ASSERT_TRUE(self_guard.isDuplicate("cmd-b-self-0001"));
+
+    CommandEnvelope self_env = makeValidNodeBEnvelope("cmd-b-self-0002");
+    self_env.device_id = "node-b-self_01";
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardDecision::ADMIT),
+                            static_cast<uint8_t>(self_guard.validate(self_env, clk).decision));
+
+    // 2. Temporary buffer at exact kMaxDeviceIdLen (32 chars) copied and moved safely.
+    char max_id_buf[CommandGuard::kMaxDeviceIdLen + 1U];
+    std::memset(max_id_buf, 'B', CommandGuard::kMaxDeviceIdLen);
+    max_id_buf[CommandGuard::kMaxDeviceIdLen] = '\0';
+
+    char expected_max[CommandGuard::kMaxDeviceIdLen + 1U];
+    std::memcpy(expected_max, max_id_buf, sizeof(expected_max));
+
+    CommandGuard max_copy;
+    {
+        CommandGuardConfig max_cfg;
+        max_cfg.expected_device_id = max_id_buf;
+        CommandGuard max_src(max_cfg);
+        std::memset(max_id_buf, 'X', CommandGuard::kMaxDeviceIdLen);
+        max_copy = max_src;
+        TEST_ASSERT_EQUAL_PTR(max_copy.expectedDeviceId(), max_copy.config().expected_device_id);
+        TEST_ASSERT_TRUE(max_copy.expectedDeviceId() != max_src.expectedDeviceId());
+    }
+    TEST_ASSERT_EQUAL_STRING(expected_max, max_copy.expectedDeviceId());
+    TEST_ASSERT_EQUAL_PTR(max_copy.expectedDeviceId(), max_copy.config().expected_device_id);
+    CommandEnvelope max_env = makeValidNodeBEnvelope("cmd-b-max32-0001");
+    max_env.device_id = expected_max;
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardDecision::ADMIT),
+                            static_cast<uint8_t>(max_copy.validate(max_env, clk).decision));
+
+    // 3. Invalid expected_device_id configs fall back to "node-b" and preserve pointer invariant across copy/move.
+    char too_long[CommandGuard::kMaxDeviceIdLen + 2U];
+    std::memset(too_long, 'b', CommandGuard::kMaxDeviceIdLen + 1U);
+    too_long[CommandGuard::kMaxDeviceIdLen + 1U] = '\0';
+
+    const char* bad_device_ids[] = {
+        nullptr,
+        "",
+        too_long,
+        "node b",
+        "node.b",
+        "node/b",
+        "node-b!",
+        "node$b",
+    };
+
+    for (size_t i = 0; i < sizeof(bad_device_ids) / sizeof(bad_device_ids[0]); ++i) {
+        CommandGuard fallback_copy;
+        CommandGuard fallback_move;
+        {
+            CommandGuardConfig bad_cfg;
+            bad_cfg.expected_device_id = bad_device_ids[i];
+            bad_cfg.dedup_capacity = 999U;
+            bad_cfg.max_ttl_ms = -10LL;
+            bad_cfg.max_future_skew_ms = -1LL;
+
+            CommandGuard fallback_src(bad_cfg);
+            TEST_ASSERT_EQUAL_STRING("node-b", fallback_src.expectedDeviceId());
+            TEST_ASSERT_EQUAL_PTR(fallback_src.expectedDeviceId(),
+                                  fallback_src.config().expected_device_id);
+
+            fallback_copy = fallback_src;
+            CommandGuard moved_tmp(std::move(fallback_src));
+            fallback_move = std::move(moved_tmp);
+        }
+
+        TEST_ASSERT_EQUAL_STRING("node-b", fallback_copy.expectedDeviceId());
+        TEST_ASSERT_EQUAL_PTR(fallback_copy.expectedDeviceId(),
+                              fallback_copy.config().expected_device_id);
+        TEST_ASSERT_EQUAL_UINT32(24U, static_cast<uint32_t>(fallback_copy.dedupCapacity()));
+        TEST_ASSERT_EQUAL_INT64(86400000LL, fallback_copy.config().max_ttl_ms);
+        TEST_ASSERT_EQUAL_INT64(60000LL, fallback_copy.config().max_future_skew_ms);
+
+        TEST_ASSERT_EQUAL_STRING("node-b", fallback_move.expectedDeviceId());
+        TEST_ASSERT_EQUAL_PTR(fallback_move.expectedDeviceId(),
+                              fallback_move.config().expected_device_id);
+
+        CommandEnvelope ok_default = makeValidNodeBEnvelope("cmd-b-fallback-01");
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardDecision::ADMIT),
+                                static_cast<uint8_t>(fallback_copy.validate(ok_default, clk).decision));
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardDecision::ADMIT),
+                                static_cast<uint8_t>(fallback_move.validate(ok_default, clk).decision));
+
+        CommandEnvelope reject_other = makeValidNodeBEnvelope("cmd-b-fallback-02");
+        reject_other.device_id = (bad_device_ids[i] != nullptr) ? bad_device_ids[i] : "node-a";
+        TEST_ASSERT_EQUAL_UINT8(
+            static_cast<uint8_t>(CommandGuardReason::INVALID_DEVICE_ID),
+            static_cast<uint8_t>(fallback_copy.validate(reject_other, clk).reason));
+        TEST_ASSERT_EQUAL_UINT8(
+            static_cast<uint8_t>(CommandGuardReason::INVALID_DEVICE_ID),
+            static_cast<uint8_t>(fallback_move.validate(reject_other, clk).reason));
+    }
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -383,5 +659,8 @@ int main(int argc, char** argv) {
     RUN_TEST(test_unsynced_clock_rejects_unverifiable_expiry);
     RUN_TEST(test_invalid_time_values_and_overflow_safety);
     RUN_TEST(test_opt_in_unsynced_session_ttl_and_invalid_config_fallback);
+    RUN_TEST(test_copy_and_move_construction_rebind_expected_device_id_across_source_scope);
+    RUN_TEST(test_copy_and_move_assignment_overwrite_state_and_rebind_buffer);
+    RUN_TEST(test_self_assignment_and_temporary_max_length_buffer_and_invalid_config_fallback);
     return UNITY_END();
 }

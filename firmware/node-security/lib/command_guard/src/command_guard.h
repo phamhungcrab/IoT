@@ -87,6 +87,10 @@ public:
 
     CommandGuard();
     explicit CommandGuard(const CommandGuardConfig& config);
+    CommandGuard(const CommandGuard& other);
+    CommandGuard& operator=(const CommandGuard& other);
+    CommandGuard(CommandGuard&& other) noexcept;
+    CommandGuard& operator=(CommandGuard&& other) noexcept;
 
     // Pure read-only admission check; does NOT mutate dedup history.
     AdmissionResult validate(const CommandEnvelope& cmd, const ClockContext& clock) const;
@@ -121,6 +125,7 @@ private:
     size_t write_index_ = 0U;
     size_t count_ = 0U;
 
+    void copyFrom(const CommandGuard& other);
     void sanitizeConfig(const CommandGuardConfig& raw_config);
     AdmissionResult validateUnsyncedSessionTtl(const CommandEnvelope& cmd,
                                                const ClockContext& clock) const;

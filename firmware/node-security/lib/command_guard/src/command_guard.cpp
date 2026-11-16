@@ -49,6 +49,42 @@ CommandGuard::CommandGuard(const CommandGuardConfig& config) {
     resetDedupHistory();
 }
 
+CommandGuard::CommandGuard(const CommandGuard& other) {
+    copyFrom(other);
+}
+
+CommandGuard& CommandGuard::operator=(const CommandGuard& other) {
+    if (this != &other) {
+        copyFrom(other);
+    }
+    return *this;
+}
+
+CommandGuard::CommandGuard(CommandGuard&& other) noexcept {
+    copyFrom(other);
+}
+
+CommandGuard& CommandGuard::operator=(CommandGuard&& other) noexcept {
+    if (this != &other) {
+        copyFrom(other);
+    }
+    return *this;
+}
+
+void CommandGuard::copyFrom(const CommandGuard& other) {
+    if (this == &other) {
+        return;
+    }
+    config_ = other.config_;
+    std::memcpy(expected_device_id_, other.expected_device_id_, sizeof(expected_device_id_));
+    expected_device_id_[kMaxDeviceIdLen] = '\0';
+    config_.expected_device_id = expected_device_id_;
+    std::memcpy(ring_, other.ring_, sizeof(ring_));
+    active_capacity_ = other.active_capacity_;
+    write_index_ = other.write_index_;
+    count_ = other.count_;
+}
+
 void CommandGuard::sanitizeConfig(const CommandGuardConfig& raw_config) {
     const char* source_id =
         isValidSafeIdentifier(raw_config.expected_device_id, 1U, kMaxDeviceIdLen)
@@ -56,7 +92,11 @@ void CommandGuard::sanitizeConfig(const CommandGuardConfig& raw_config) {
             : kDefaultNodeBDeviceId;
 
     size_t id_len = 0U;
-    safeStrLenBounded(source_id, kMaxDeviceIdLen, &id_len);
+    if (!safeStrLenBounded(source_id, kMaxDeviceIdLen, &id_len) || id_len > kMaxDeviceIdLen) {
+        source_id = kDefaultNodeBDeviceId;
+        id_len = std::strlen(kDefaultNodeBDeviceId);
+    }
+    std::memset(expected_device_id_, 0, sizeof(expected_device_id_));
     std::memcpy(expected_device_id_, source_id, id_len);
     expected_device_id_[id_len] = '\0';
     config_.expected_device_id = expected_device_id_;
