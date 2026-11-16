@@ -8,7 +8,7 @@
 
 Dự án hướng tới xây dựng một hệ thống nhà thông minh cho phép người dùng theo dõi các thông số môi trường, quan sát trạng thái thiết bị và điều khiển các cơ cấu chấp hành bằng điện thoại Android.
 
-Hệ thống sử dụng các nút **ESP32** để thu thập dữ liệu cảm biến và trao đổi bản tin **MQTT** với một hệ thống trung gian gồm **Mosquitto MQTT Broker**, **Node.js/Express** và **PostgreSQL**. Ứng dụng **Android viết bằng Kotlin** cung cấp giao diện giám sát và điều khiển.
+Hệ thống sử dụng các nút **ESP32** để thu thập dữ liệu cảm biến và trao đổi bản tin **MQTT** với một hệ thống trung gian gồm **Mosquitto MQTT Broker**, **Node.js/Express** và **PostgreSQL**. Ứng dụng **Android viết bằng Kotlin** cung cấp giao diện giám sát và điều khiển. **Node A sẽ sử dụng DHT11 có sẵn** để đo nhiệt độ/độ ẩm; đây là điều chỉnh thực tế so với phương án cảm biến ghi trong đề cương BT02.
 
 Điểm nhấn của đề tài là **tự động hóa cục bộ (edge rules)**: ESP32 có thể xử lý một số quy tắc ngay trên thiết bị để tiếp tục phản ứng với điều kiện cảm biến khi kết nối đến backend hoặc Internet bị gián đoạn.
 
@@ -41,7 +41,7 @@ Hệ thống gồm bốn lớp **thiết bị/edge – mạng/kết nối – n�
 flowchart TB
     subgraph E["1. THIẾT BỊ / EDGE"]
         direction LR
-        SA["DHT22 · BH1750 / LDR"] --> A["ESP32 NODE A<br/>Môi trường · Tiện nghi<br/>AUTO/MANUAL · Edge rules"]
+        SA["DHT11 thực · BH1750 / LDR"] --> A["ESP32 NODE A<br/>Môi trường · Tiện nghi<br/>AUTO/MANUAL · Edge rules"]
         A --> OA["LED · Quạt 5V"]
         SB["PIR · Reed switch · Home/Away"] --> B["ESP32 NODE B<br/>An ninh · Cửa<br/>AWAY · Edge rules"]
         B --> OB["Buzzer · Servo · LED"]
@@ -66,7 +66,7 @@ flowchart TB
 
 | Node | Đầu vào | Đầu ra | Hoạt động tự động cục bộ |
 | --- | --- | --- | --- |
-| **Node A – Môi trường** | DHT22, BH1750 thực / LDR mô phỏng | LED, quạt 5V qua MOSFET | Bật/tắt đèn/quạt theo ngưỡng có hysteresis; Auto/Manual |
+| **Node A – Môi trường** | **DHT11 thật**, BH1750 thật / LDR mô phỏng; **DHT22 chỉ thay thế mô phỏng Wokwi** | LED, quạt 5V qua MOSFET | Bật/tắt đèn/quạt theo ngưỡng có hysteresis; Auto/Manual |
 | **Node B – An ninh** | PIR, reed switch, công tắc Home/Away dự kiến | Buzzer, servo SG90, LED trạng thái | Cảnh báo khi cửa mở trong Away ngay cả khi broker không hoạt động |
 
 **Luồng chính:** ESP32 → MQTT → Node.js/PostgreSQL → ứng dụng để giám sát; ứng dụng → API → MQTT → ESP32 để điều khiển và nhận **trạng thái thực tế** sau thực thi. Khi mất broker/backend, quy tắc cục bộ của từng ESP32 vẫn hoạt động; thông báo từ xa có thể bị gián đoạn.
@@ -79,7 +79,8 @@ flowchart TB
 | --- | --- |
 | Vi điều khiển | **2 ESP32 DevKit**: Node A môi trường, Node B an ninh |
 | Kết nối thiết bị | **Wi-Fi 2,4 GHz**, **MQTT/TCP**, payload **JSON** |
-| Firmware và mô phỏng | **PlatformIO (Arduino C++)**, **Wokwi**; Antigravity dùng để phát triển code (tùy tương thích extension) |\n| MQTT broker | **Eclipse Mosquitto** |
+| Firmware và mô phỏng | **PlatformIO (Arduino C++)**, **Wokwi**; Antigravity dùng để phát triển code (tùy tương thích extension) |
+| MQTT broker | **Eclipse Mosquitto** |
 | Backend | **Node.js**, **Express**, REST API, **WebSocket** |
 | Cơ sở dữ liệu | **PostgreSQL** |
 | Ứng dụng Android | **Kotlin**, **Jetpack Compose**, **MVVM**, Repository, Retrofit/OkHttp, WebSocket |
@@ -90,12 +91,12 @@ Các thành phần trên được xác định trong đề cương, **không có
 
 ## 6. Phần cứng và kinh phí
 
-BOM gốc được xác định trong BT02. Kế hoạch kỹ thuật hiện **giữ bộ linh kiện chính**, chọn **DHT22** trong hai phương án SHT31/DHT22 của đề cương, ưu tiên **MOSFET** để điều khiển quạt 5V.
+BOM gốc được xác định trong BT02. **Điều chỉnh quan trọng:** BT02 đề xuất SHT31 hoặc DHT22, nhưng mảng firmware đã chọn **DHT11 có sẵn**, không mua DHT22 cho phần cứng thật. Các linh kiện khác giữ theo hướng đã thảo luận, ưu tiên **MOSFET** để điều khiển quạt 5V.
 
 | Linh kiện | Số lượng | Vai trò |
 | --- | ---: | --- |
 | ESP32 DevKit (ESP-WROOM-32) | 2 | Node A và Node B |
-| DHT22 (module) | 1 | Đo nhiệt độ, độ ẩm |
+| **DHT11 có sẵn** (kiểm tra bản 3/4 chân) | 1 | Đo nhiệt độ, độ ẩm trên Node A; không cần mua DHT22 |
 | BH1750 GY-302 | 1 | Đo độ sáng I2C |
 | PIR HC-SR501 | 1 | Phát hiện chuyển động |
 | Reed switch + nam châm | 1 bộ | Trạng thái cửa |
@@ -105,11 +106,13 @@ BOM gốc được xác định trong BT02. Kế hoạch kỹ thuật hiện **g
 
 **Vật tư phụ trợ cần chuẩn bị theo kế hoạch firmware:** hai breadboard (mỗi node một chiếc), 2 cáp USB truyền dữ liệu, dây jumper đủ kiểu đầu, điện trở 220–330Ω và 10kΩ, công tắc Home/Away, nguồn 5V đủ dòng cho tải, đồng hồ vạn năng và linh kiện dự phòng. Các khoản bổ sung **chưa có báo giá xác nhận**.
 
-**Dự toán gốc BT02: khoảng 555.000–850.000 VNĐ**, không tính laptop/router/điện thoại. Tổng mua thực tế có thể khác khi thêm vật tư phụ và dụng cụ. Không sử dụng điện lưới 220V trên breadboard.
+**Dự toán gốc BT02: khoảng 555.000–850.000 VNĐ** cho danh mục BT02 (gồm SHT31/DHT22), không tính laptop/router/điện thoại. Vì **DHT11 đã có sẵn** và một số vật tư phụ cần bổ sung nên tổng mua thực tế có thể khác; chưa có báo giá mới. Không sử dụng điện lưới 220V trên breadboard.
 
-**Tương ứng Wokwi:** DHT22, PIR, LED, buzzer, servo có linh kiện mô phỏng; **LDR thay BH1750**, **slide switch thay reed switch**, **LED/PWM thay quạt** khi kiểm tra logic. Đây là thay thế mô phỏng, không phải khẳng định phần cứng giống hệt nhau.
+**Tương ứng Wokwi:** Wokwi hiện có **DHT22 nhưng không liệt kê DHT11 trong danh mục chuẩn**. Khi mô phỏng dùng **DHT22 thay thế DHT11 ở tầng đọc cảm biến**, **LDR thay BH1750**, **slide switch thay reed switch**, **LED/PWM thay quạt**. Firmware thật phải cấu hình driver **DHT11**, firmware mô phỏng phải cấu hình driver **DHT22** hoặc nguồn dữ liệu mock; **mô phỏng DHT22 không thay cho kiểm thử DHT11 thật**. PIR, LED, buzzer, servo có linh kiện mô phỏng.
 
-BOM chi tiết, bảng GPIO, quy tắc cấp nguồn và hướng dẫn kiểm tra trước khi nối mạch: [docs/PLAN_PHAN_CUNG_FIRMWARE.md](docs/PLAN_PHAN_CUNG_FIRMWARE.md).
+**Lưu ý DHT11:** Sensor này có dải nhiệt độ tham khảo 0–50°C (sai số khoảng ±2°C), độ ẩm khoảng 20–80% RH (sai số khoảng ±5% RH); phù hợp demo nhà thông minh nhưng không phải thiết bị đo chính xác cao. Nên đọc cách nhau **ít nhất 2 giây** và publish MQTT độc lập theo chu kỳ đã chốt (ví dụ 5 giây). Cần kiểm tra thứ tự chân của module đang có; DATA kéo lên mức **3,3V**, không đưa 5V vào GPIO ESP32.
+
+BOM chi tiết, bảng GPIO, quy tắc cấp nguồn, phân biệt driver DHT11 thật/DHT22 mô phỏng và hướng dẫn kiểm tra trước khi nối mạch: [docs/PLAN_PHAN_CUNG_FIRMWARE.md](docs/PLAN_PHAN_CUNG_FIRMWARE.md).
 
 ## 7. Kế hoạch kiểm thử và nghiệm thu
 
@@ -155,7 +158,7 @@ IoT/
 
 ## 10. Hướng triển khai và kiểm chứng
 
-Kế hoạch phát triển chia thành các chặng: **(1)** nạp ESP32 và Serial Monitor; **(2)** hoàn thiện cảm biến Node A; **(3)** kết nối Mosquitto/MQTT; **(4)** điều khiển LED/quạt và edge rules; **(5)** hoàn thiện Node B với PIR/reed/buzzer/servo; **(6)** tích hợp backend–Android; **(7)** kiểm thử hệ thống và thu thập bằng chứng.
+Kế hoạch phát triển chia thành các chặng: **(1)** nạp ESP32 và Serial Monitor; **(2)** hoàn thiện **DHT11 thật** và BH1750 cho Node A (Wokwi dùng DHT22/LDR thay thế); **(3)** kết nối Mosquitto/MQTT; **(4)** điều khiển LED/quạt và edge rules; **(5)** hoàn thiện Node B với PIR/reed/buzzer/servo; **(6)** tích hợp backend–Android; **(7)** kiểm thử hệ thống và thu thập bằng chứng.
 
 Không đồng nhất **đã viết code**, **mô phỏng chạy** và **phần cứng thật đã nghiệm thu**. Theo BT02, dự kiến thử 20 lệnh điều khiển, 5 lần gián đoạn mạng, cảnh báo Away và hoạt động edge khi mất backend. Các ngưỡng độ trễ/chu kỳ truyền/reconnect và mục tiêu lưu trữ trong BT02 còn cần nhóm chốt; những con số trong file plan chỉ là đề xuất để thảo luận.
 
