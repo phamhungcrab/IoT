@@ -1,12 +1,14 @@
 #include <Arduino.h>
 #include <stdint.h>
 
+#include "command_guard.h"
 #include "node_automation.h"
 #include "node_profile.h"
 
 namespace {
 
 node_env::AutomationController g_automation;
+node_env::CommandGuard g_command_guard;
 uint32_t g_last_heartbeat_ms = 0;
 uint32_t g_heartbeat_seq = 0;
 
@@ -35,6 +37,10 @@ void logBootBanner() {
     Serial.print(auto_state.fan_on ? F("true") : F("false"));
     Serial.print(F(" sensor_health="));
     Serial.println(node_env::AutomationController::healthToString(auto_state.sensor_health));
+
+    Serial.print(F("command_guard: dedup_cap="));
+    Serial.print(static_cast<unsigned long>(g_command_guard.dedupCapacity()));
+    Serial.println(F(" dedup_storage=ram_volatile_lost_on_reboot"));
 
     Serial.print(F("cpu_freq_mhz="));
     Serial.print(getCpuFrequencyMhz());
