@@ -1,0 +1,56 @@
+# PlatformIO project and isolated core directories
+.pio/
+.pio-home/
+.pioenvs/
+.piolibdeps/
+build/
+cmake-build-*/
+
+# Compiled firmware and build artifacts
+*.bin
+*.elf
+*.hex
+*.map
+*.eep
+*.o
+*.obj
+*.a
+*.lib
+*.d
+*.lst
+
+# Secrets, credentials, and environment files
+.env
+.env.*
+!.env.example
+secrets.h
+**/secrets.h
+secrets.hpp
+**/secrets.hpp
+secrets.json
+**/secrets.json
+secrets.local.*
+*.secrets.*
+credentials.h
+**/credentials.h
+credentials.json
+**/credentials.json
+
+# Private keys, keystores, and sensitive certificate material
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.der
+*.csr
+*private_key*
+*privkey*
+certs/private/
+
+# OS and editor temporary files
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
