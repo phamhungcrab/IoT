@@ -1,5 +1,9 @@
 # Hợp đồng giao tiếp MQTT v1 (Node A & Node B)
 
+> **THÔNG BÁO CHUYỂN ĐỔI KIẾN TRÚC (LEGACY / KHÔNG CÒN MẶC ĐỊNH CHO THINGSBOARD):**  
+> Đặc tả custom MQTT (`smarthome/v1/{device_id}/...`, X.509 client certificates mTLS và Mosquitto ACL) dưới đây là **tài liệu tham chiếu lịch sử (legacy)** theo kiến trúc Mosquitto + Node.js cũ và **chưa áp dụng trực tiếp cho ThingsBoard**.  
+> Nhóm đang chuyển sang **ThingsBoard Device Provisioning** (`provisionDeviceKey` / `provisionDeviceSecret`) và **ThingsBoard MQTT API**. Vui lòng xem bản nháp đặc tả chuyển đổi tại **[contracts/thingsboard-v1.md](thingsboard-v1.md)** (`DRAFT / PROPOSED`). Toàn bộ nội dung lịch sử bên dưới và bộ 20 file mẫu trong [contracts/examples/](examples/) được giữ nguyên để đối chiếu ngữ nghĩa payload, biên an toàn và các test vector nội bộ.
+
 > **Trạng thái tài liệu:** Bản đặc tả hợp đồng giao tiếp cho nhánh **Thiết bị / Firmware ESP32** (`node-a`, `node-b`), làm cơ sở tích hợp với **Backend (Node.js/Mosquitto/PostgreSQL)** và **Android Kotlin**.  
 > **Các mục gắn nhãn `[PROPOSED]`** là phần đề xuất mở rộng hoặc chi tiết cần **Khương Anh Tài (Backend)** và **Bùi Trung Hoàng (Android)** rà soát và phê duyệt trước khi đóng băng triển khai chéo nhóm. Tài liệu này **không định nghĩa REST API hay schema SQL** của Backend.  
 > **Tài liệu tham chiếu gốc:** [README.md](../README.md), [docs/PLAN_PHAN_CUNG_FIRMWARE.md](../docs/PLAN_PHAN_CUNG_FIRMWARE.md), [docs/Bao_cao_BT02_IoT.docx](../docs/Bao_cao_BT02_IoT.docx).

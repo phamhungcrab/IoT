@@ -1,9 +1,14 @@
 # Tài liệu bàn giao kỹ thuật: Firmware ESP32 ↔ Backend ↔ Android
 
-> **Mục đích:** Tài liệu bàn giao giao diện tích hợp cho **Khương Anh Tài** (Backend, Mosquitto, PostgreSQL, Docker) và **Bùi Trung Hoàng** (Android Kotlin, Jetpack Compose, Kiểm thử) dựa trên đặc tả thiết bị do **Phạm Ngọc Hưng** phụ trách.  
-> **Nguồn chuẩn hợp đồng MQTT:** [contracts/mqtt-v1.md](../contracts/mqtt-v1.md) và bộ 20 mẫu JSON trong [contracts/examples/](../contracts/examples/).  
+> **CẢNH BÁO CHUYỂN ĐỔI KIẾN TRÚC SANG THINGSBOARD (QUAN TRỌNG):**  
+> Nhóm đã chuyển hướng từ mô hình **Mosquitto + X.509 mTLS + 12 topic custom `smarthome/v1/...`** sang **ThingsBoard Device Provisioning** (`provisionDeviceKey` / `provisionDeviceSecret`).  
+> Vì vậy, các mục về **X.509 client certificates, Mosquitto ACL theo `CN`, và danh sách topic `smarthome/v1/...`** trong Mục 3 và Mục 6 bên dưới **KHÔNG CÒN LÀ MẶC ĐỊNH**, mà được giữ lại làm tham chiếu lịch sử về ngữ nghĩa dữ liệu, an toàn biên và kiểm thử logic firmware.  
+> Đặc tả chuyển đổi chính đang ở trạng thái **`DRAFT / PROPOSED`** tại **[contracts/thingsboard-v1.md](../contracts/thingsboard-v1.md)** và tóm tắt triển khai tại **[Mục 10](#10-chuyển-đổi-sang-thingsboard-device-provisioning)** bên dưới.
+
+> **Mục đích:** Tài liệu bàn giao giao diện tích hợp cho **Khương Anh Tài** (Backend, ThingsBoard/Broker, PostgreSQL, Docker) và **Bùi Trung Hoàng** (Android Kotlin, Jetpack Compose, Kiểm thử) dựa trên đặc tả thiết bị do **Phạm Ngọc Hưng** phụ trách.  
+> **Nguồn chuẩn hợp đồng hiện hành:** Bản nháp chuyển đổi [contracts/thingsboard-v1.md](../contracts/thingsboard-v1.md) (`DRAFT / PROPOSED`), tài liệu legacy [contracts/mqtt-v1.md](../contracts/mqtt-v1.md) và bộ 20 mẫu JSON ngữ nghĩa trong [contracts/examples/](../contracts/examples/).  
 > **Tài liệu gốc đối chiếu:** [README.md](../README.md), [PLAN_PHAN_CUNG_FIRMWARE.md](PLAN_PHAN_CUNG_FIRMWARE.md), [Bao_cao_BT02_IoT.docx](Bao_cao_BT02_IoT.docx).  
-> **Trạng thái tích hợp:** Hợp đồng v1 phía thiết bị đã hoàn tất đặc tả; **mã nguồn Backend, PostgreSQL, Android và MQTT/TLS trên firmware hiện CHƯA triển khai**. Mọi điểm đánh dấu `[PROPOSED]` cần nhóm thống nhất trước khi đóng băng bản tích hợp.
+> **Trạng thái tích hợp:** Firmware đã có phần logic thuần C++ (`automation`/`security`, `command_guard`, `utc_time`) kèm unit test native; **phần mạng Wi-Fi, ThingsBoard provisioning, JSON codec, MQTT/TLS trên firmware và mã nguồn Backend/Android hiện CHƯA triển khai**. Mọi điểm đánh dấu `[PROPOSED]` / `TB-DEC-*` cần nhóm thống nhất trước khi đóng băng bản tích hợp.
 
 ---
 
@@ -43,7 +48,9 @@ Khi Backend gửi `command` hoặc nhận `telemetry`/`event`, cần phân tách
 
 ## 3. Yêu cầu dành cho Backend (Khương Anh Tài)
 
-### 3.1. Mosquitto Broker, X.509 mTLS & ACL theo danh tính
+> **Lưu ý chuyển đổi ThingsBoard (Legacy Notice cho 3.1 & 3.2):** Các mục **3.1 (Mosquitto, X.509 mTLS & ACL)** và **3.2 (Registry Gate trên Mosquitto)** dưới đây thuộc mô hình Mosquitto cũ nên **không còn là mặc định triển khai**; phần chuyển đổi sang ThingsBoard xem **[Mục 10](#10-chuyển-đổi-sang-thingsboard-device-provisioning)** và **[contracts/thingsboard-v1.md](../contracts/thingsboard-v1.md)**. Riêng các quy tắc nghiệp vụ ở **3.3** (lưu trữ ≥ 7 ngày, xử lý `time_synced: false`, chống trùng backfill và phân biệt `command-ack`) vẫn cần bảo toàn qua Rule Chain hoặc Backend Adapter.
+
+### 3.1. Mosquitto Broker, X.509 mTLS & ACL theo danh tính *(Legacy — không còn mặc định)*
 - **Bảo mật kết nối `REAL`:**
   - Bắt buộc **TLS 1.2+ với X.509 Mutual Authentication (mTLS)** (cổng khuyến nghị `8883`, `require_certificate true` trên Mosquitto).
   - Cấp cặp `(client_cert, private_key)` **riêng biệt** cho `node-a`, `node-b` và dịch vụ `backend-service`. **Tuyệt đối không chèn private key, chứng chỉ thật hoặc mật khẩu vào Git repository.**
@@ -132,7 +139,9 @@ Khi Backend gửi `command` hoặc nhận `telemetry`/`event`, cần phân tách
 
 ---
 
-## 6. Bảng mapping Topic, Hướng dữ liệu & 20 JSON Examples
+## 6. Bảng mapping Topic, Hướng dữ liệu & 20 JSON Examples *(Legacy Custom MQTT Reference)*
+
+> **Lưu ý:** 12 topic `smarthome/v1/...` bên dưới là đặc tả custom MQTT cũ và **không dùng trực tiếp trên ThingsBoard built-in MQTT API**. Bảng ánh xạ từ 12 topic này sang `v1/devices/me/{telemetry,attributes,rpc/request/+,rpc/response/{requestId}}` xem chi tiết tại [contracts/thingsboard-v1.md](../contracts/thingsboard-v1.md#4-ánh-xạ-api-mqtt-chuẩn-thingsboard--so-sánh-với-12-topic-custom-mqtt-v1md). Bộ 20 mẫu JSON vẫn giữ nguyên để tham chiếu cấu trúc dữ liệu nghiệp vụ.
 
 Tiền tố chung: `smarthome/v1/{device_id}/...`. Nguồn chuẩn trường JSON xem chi tiết tại [contracts/mqtt-v1.md](../contracts/mqtt-v1.md).
 
@@ -205,3 +214,43 @@ Tiền tố chung: `smarthome/v1/{device_id}/...`. Nguồn chuẩn trường JSO
 - [ ] **6. Phục hồi kết nối (`≤ 30 giây`, 5 lần ngắt/mở lại mạng):** Tắt/bật Router/AP hoặc Mosquitto 5 lần liên tiếp; đo thời gian từ lúc mạng bình thường trở lại đến khi `status` chuyển `online: true` và đồng bộ `state` mới nhất.
 - [ ] **7. An toàn & Chống node lạ gia nhập topology:** Thử kết nối bằng chứng chỉ sai CA, sai `CN` với `device_id` trong topic/payload, hoặc chứng chỉ hợp lệ nhưng `device_id` chưa có / đã `revoked` trong Backend Registry; xác minh Broker/Backend chặn đứng và không lộ dữ liệu trên Android.
 - [ ] **8. Lưu trữ lịch sử 7 ngày & Vận hành liên tục `≥ 24 giờ`:** Chạy hệ thống liên tục ≥ 24 giờ trên phần cứng thật (theo dõi `free_heap`, `uptime_ms`, `reconnect_count`, không treo/reset thủ công) và truy vấn API lịch sử 7 ngày từ Android khớp PostgreSQL.
+
+---
+
+## 10. Chuyển đổi sang ThingsBoard Device Provisioning
+
+> **Trạng thái mục này:** **`DRAFT / PROPOSED`** *(cập nhật bổ sung theo hướng chuyển đổi ThingsBoard; không xóa nội dung lịch sử Mục 1–9 để cả nhóm đối chiếu sự thay đổi).*  
+> **Đặc tả giao thức đầy đủ:** [contracts/thingsboard-v1.md](../contracts/thingsboard-v1.md).
+
+### 10.1. Thay đổi cốt lõi & Cảnh báo nội dung cũ không còn mặc định
+1. **Bỏ mặc định X.509 client certificates & Mosquitto ACL:** Nhóm sử dụng **ThingsBoard Device Provisioning** với cặp `provisionDeviceKey` và `provisionDeviceSecret` cấp ở mức **Device Profile** (không mặc định tự phát hành X.509 client cert + Mosquitto `use_identity_as_username` như Mục 3.1–3.2).
+2. **Tách biệt Provisioning Key/Secret với MQTT Credentials vận hành:**
+   - Khi chưa có credential trong NVS, ESP32 kết nối MQTT với `username = "provision"`, subscribe `/provision/response`, publish `/provision/request`, rồi nhận `credentialsType` (`ACCESS_TOKEN` hoặc `MQTT_BASIC`) và `credentialsValue`.
+   - **Tuyệt đối không** dùng `provisionDeviceKey`/`provisionDeviceSecret` để publish telemetry hay nhận RPC sau khi đăng ký.
+   - Hai nút `node-a` và `node-b` vẫn hoạt động độc lập và **bắt buộc có `deviceName` + runtime credentials riêng biệt** lưu bền vững trong NVS cho các lần reconnect/reboot sau.
+3. **Không dùng trực tiếp 12 topic `smarthome/v1/...`:** ThingsBoard sử dụng `v1/devices/me/telemetry`, `v1/devices/me/attributes`, `v1/devices/me/rpc/request/+`, `v1/devices/me/rpc/response/{requestId}`. Các tính năng Mosquitto như LWT (`.../status`) và broker-level `retain: true` (`.../state`) **không** hoạt động nguyên bản giống Mosquitto trên ThingsBoard built-in MQTT transport; cần thay thế bằng **Device State Service (`active`, `inactivityTimeout`)**, client attributes và Rule Chain / Backend adapter.
+4. **Bảo vệ bí mật cấu hình:** Mọi tài liệu/code chỉ dùng placeholder giả (`PUT_PROVISION_KEY_HERE`, `PUT_PROVISION_SECRET_HERE`, `REPLACE_WITH_PROVISIONED_ACCESS_TOKEN`). Cấm commit key/secret/token thật vào Git.
+
+### 10.2. Cập nhật trách nhiệm dự kiến của Backend, Android & Firmware
+
+| Thành phần | Trách nhiệm chuyển đổi cần chuẩn bị (`[PROPOSED]`) | Ranh giới & Lưu ý quan trọng |
+| --- | --- | --- |
+| **Backend / ThingsBoard Admin (Khương Anh Tài)** | - Dựng/chọn hạ tầng ThingsBoard (`CE` Docker hay `Cloud` theo `TB-DEC-01`).<br>- Tạo **Device Profile** có Provisioning; khuyến nghị dùng **`Check pre-provisioned devices`** (`TB-DEC-04`) và tạo trước thực thể cho `node-a`, `node-b` để chặn node lạ tự sinh.<br>- Thiết lập Rule Chain / Backend Adapter: xử lý `Connect`/`Disconnect`/`Inactivity` + `inactivityTimeout` thay LWT; giữ các trường hợp đồng `command_id`, `issued_at`, `expires_at` (chuẩn 20 ký tự `"YYYY-MM-DDTHH:MM:SSZ"`, không chứa `.sssZ`), `ttl_ms`, `require_time_sync` trong `params` của Server-side RPC; chống trùng `(device_id, boot_id, seq)`; xử lý `time_synced=false` + `buffered=true`.<br>- Đảm bảo **lưu lịch sử ≥ 7 ngày** (ThingsBoard TSDB TTL hoặc PostgreSQL BFF riêng theo `TB-DEC-08`). | Nếu chọn mô hình giữ Node.js + PostgreSQL làm BFF trước Android (`TB-DEC-07`), Backend chịu trách nhiệm đồng bộ Telemetry/Attribute/Alarm/RPC giữa ThingsBoard và Android API/WS. |
+| **Android (Bùi Trung Hoàng)** | - **Giữ nguyên toàn bộ hành vi UI/UX đã bàn ở Mục 4:** phân biệt `desired` → `pending` → `reported state` (chỉ xác nhận khi có `command-ack`/RPC response + `state` mới); cấm ép `null` thành `0°C` hay `0 lux`; xử lý `offline`/`stale`, `alarm_triggered` vs `motion_detected`, lịch sử 7 ngày.<br>- Cập nhật tầng kết nối (Repository/Retrofit/WebSocket) theo `TB-DEC-07`: kết nối tới Backend BFF **hoặc** trực tiếp ThingsBoard REST (`/api/auth/login`, `/api/plugins/telemetry/...`, `/api/rpc/twoway/...`) & WebSocket (`/api/ws`). | Không thay đổi logic kiểm chứng an toàn của ứng dụng Android; chỉ thay đổi endpoint/schema dữ liệu đầu vào tùy quyết định `TB-DEC-07`. |
+| **Firmware ESP32 (Phạm Ngọc Hưng)** | - Hiện tại trong repo đã hoàn thiện & unit-test các module thuần C++ (`automation`/`security`, `command_guard`, `utc_time`); **chưa** triển khai Wi-Fi, ThingsBoard provisioning, JSON codec, MQTT và TLS.<br>- Ở các task tiếp theo sau khi chốt `TB-DEC-01`..`TB-DEC-09`, sẽ viết lớp provisioning + lưu NVS + adapter ánh xạ ThingsBoard MQTT API nối vào `CommandGuard`/`UtcParser` và state machine hiện có. | Giữ nguyên quy tắc an toàn biên (`dht/bh1750` lỗi → `null`, `SG90` trong biên, `pir_triggers_alarm_in_away=false`, `HOME/AWAY` ưu tiên an toàn). |
+
+### 10.3. Danh sách quyết định cần nhóm chốt trước khi code tích hợp (`[PROPOSED / OPEN]`)
+
+> Toàn bộ 9 quyết định dưới đây đang ở trạng thái **`CHƯA ĐƯỢC PHÊ DUYỆT`**, đồng bộ với Mục 6 của [contracts/thingsboard-v1.md](../contracts/thingsboard-v1.md):
+
+| Mã | Quyết định cần thống nhất | Lựa chọn đang mở |
+| --- | --- | --- |
+| **`TB-DEC-01`** | Nền tảng ThingsBoard | ThingsBoard CE (Docker LAN/VPS) vs ThingsBoard Cloud vs PE |
+| **`TB-DEC-02`** | Kênh Provisioning | MQTT (`/provision/request` + `/provision/response`, `username="provision"`) vs HTTP (`POST /api/v1/provision`) |
+| **`TB-DEC-03`** | Loại Credential vận hành | `ACCESS_TOKEN` (khuyến nghị gọn nhẹ) vs `MQTT_BASIC` (`clientId`/`userName`/`password`) |
+| **`TB-DEC-04`** | Chiến lược chống node lạ & số Profile | `Check pre-provisioned devices` (đề xuất ưu tiên) vs `Allow creating new devices`; 1 hay 2 Device Profile |
+| **`TB-DEC-05`** | Quy ước đặt `deviceName` | Tên cố định vs có tiền tố/MAC tránh trùng tenant; mapping về `device_id` (`"node-a"`/`"node-b"`) cho `CommandGuard` |
+| **`TB-DEC-06`** | TLS (`8883`) & Đồng bộ đồng hồ (SNTP) | Pin Server Root CA trên `REAL` (cấm `setInsecure()`) vs LAN `SIM`; nguồn SNTP / local NTP cho TLS & `UtcParser` |
+| **`TB-DEC-07`** | Kiến trúc Backend & Android | Android gọi qua Node.js BFF (bọc sẵn RPC envelope & lưu DB) vs gọi thẳng ThingsBoard REST/WS + Rule Chain |
+| **`TB-DEC-08`** | Chính sách lưu trữ 7 ngày (BT02) | ThingsBoard TSDB (PostgreSQL/TTL hoặc quota Cloud DPSD) vs PostgreSQL riêng của Backend BFF |
+| **`TB-DEC-09`** | Chuyển hóa `PROP-01`..`PROP-08` | Chốt mapping `command-ack`, xử lý lệnh khi `time_synced=false`, cập nhật `thresholds` (RPC vs Shared Attributes), `PIR`, `LDR_SIM` |
