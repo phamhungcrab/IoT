@@ -6,6 +6,8 @@ namespace node_env {
 
 namespace {
 
+constexpr const char* kDefaultNodeADeviceId = "node-a";
+
 bool isAllowedIdChar(char c) {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
            c == '_' || c == '-';
@@ -47,11 +49,54 @@ CommandGuard::CommandGuard(const CommandGuardConfig& config) {
     resetDedupHistory();
 }
 
+CommandGuard::CommandGuard(const CommandGuard& other) {
+    copyFrom(other);
+}
+
+CommandGuard& CommandGuard::operator=(const CommandGuard& other) {
+    if (this != &other) {
+        copyFrom(other);
+    }
+    return *this;
+}
+
+CommandGuard::CommandGuard(CommandGuard&& other) noexcept {
+    copyFrom(other);
+}
+
+CommandGuard& CommandGuard::operator=(CommandGuard&& other) noexcept {
+    if (this != &other) {
+        copyFrom(other);
+    }
+    return *this;
+}
+
+void CommandGuard::copyFrom(const CommandGuard& other) {
+    config_ = other.config_;
+    std::memcpy(expected_device_id_, other.expected_device_id_, sizeof(expected_device_id_));
+    expected_device_id_[kMaxDeviceIdLen] = '\0';
+    config_.expected_device_id = expected_device_id_;
+    std::memcpy(ring_, other.ring_, sizeof(ring_));
+    active_capacity_ = other.active_capacity_;
+    write_index_ = other.write_index_;
+    count_ = other.count_;
+}
+
 void CommandGuard::sanitizeConfig(const CommandGuardConfig& raw_config) {
-    config_.expected_device_id =
+    const char* source_id =
         isValidSafeIdentifier(raw_config.expected_device_id, 1U, kMaxDeviceIdLen)
             ? raw_config.expected_device_id
-            : "node-a";
+            : kDefaultNodeADeviceId;
+
+    size_t id_len = 0U;
+    if (!safeStrLenBounded(source_id, kMaxDeviceIdLen, &id_len) || id_len > kMaxDeviceIdLen) {
+        source_id = kDefaultNodeADeviceId;
+        id_len = std::strlen(kDefaultNodeADeviceId);
+    }
+    std::memset(expected_device_id_, 0, sizeof(expected_device_id_));
+    std::memcpy(expected_device_id_, source_id, id_len);
+    expected_device_id_[id_len] = '\0';
+    config_.expected_device_id = expected_device_id_;
 
     if (raw_config.dedup_capacity >= 1U && raw_config.dedup_capacity <= kMaxDedupCapacity) {
         config_.dedup_capacity = raw_config.dedup_capacity;
@@ -71,7 +116,7 @@ AdmissionResult CommandGuard::validate(const CommandEnvelope& cmd, const ClockCo
         return makeReject(CommandAckStatus::REJECTED, CommandGuardReason::INVALID_SCHEMA_VERSION);
     }
 
-    if (!safeStrEquals(cmd.device_id, config_.expected_device_id, kMaxDeviceIdLen)) {
+    if (!safeStrEquals(cmd.device_id, expected_device_id_, kMaxDeviceIdLen)) {
         return makeReject(CommandAckStatus::REJECTED, CommandGuardReason::INVALID_DEVICE_ID);
     }
 

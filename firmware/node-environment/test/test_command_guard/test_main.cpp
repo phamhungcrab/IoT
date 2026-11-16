@@ -45,6 +45,21 @@ ClockContext makeSyncedClock(int64_t now_utc_ms) {
     return clk;
 }
 
+CommandGuard makeGuardFromScopedStackBuffer(const char* src_id) {
+    char scoped_buf[CommandGuard::kMaxDeviceIdLen + 2U]{};
+    const size_t len = std::strlen(src_id);
+    if (len < sizeof(scoped_buf)) {
+        std::memcpy(scoped_buf, src_id, len + 1U);
+    }
+    CommandGuardConfig cfg;
+    cfg.expected_device_id = scoped_buf;
+    CommandGuard guard(cfg);
+    // Mutate local buffer before scope ends; returned guard must remain self-contained.
+    std::memset(scoped_buf, 'Z', sizeof(scoped_buf) - 1U);
+    scoped_buf[sizeof(scoped_buf) - 1U] = '\0';
+    return guard;
+}
+
 }  // namespace
 
 void setUp(void) {}
@@ -350,6 +365,132 @@ void test_constructor_invalid_config_falls_back_safely_and_unapplied_command_not
     TEST_ASSERT_EQUAL_UINT32(0U, static_cast<uint32_t>(guard.dedupCount()));
 }
 
+void test_expected_device_id_copied_and_independent_of_caller_buffer_mutation(void) {
+    char caller_buf[24] = "node-a-sim01";
+    CommandGuardConfig cfg;
+    cfg.expected_device_id = caller_buf;
+
+    CommandGuard guard(cfg);
+    TEST_ASSERT_EQUAL_STRING("node-a-sim01", guard.expectedDeviceId());
+    TEST_ASSERT_EQUAL_STRING("node-a-sim01", guard.config().expected_device_id);
+    TEST_ASSERT_EQUAL_PTR(guard.expectedDeviceId(), guard.config().expected_device_id);
+    TEST_ASSERT_TRUE(guard.expectedDeviceId() != caller_buf);
+
+    // Mutate caller buffer in place after construction (no UAF/UB; stays valid memory).
+    std::memcpy(caller_buf, "node-b", sizeof("node-b"));
+    const ClockContext clk = makeSyncedClock(kIssuedUtcMs + 1000LL);
+
+    TEST_ASSERT_EQUAL_STRING("node-a-sim01", guard.expectedDeviceId());
+    TEST_ASSERT_EQUAL_STRING("node-a-sim01", guard.config().expected_device_id);
+
+    CommandEnvelope custom_cmd = makeValidEnvelope("cmd-mut-0001");
+    custom_cmd.device_id = "node-a-sim01";
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardDecision::ADMIT),
+                            static_cast<uint8_t>(guard.validate(custom_cmd, clk).decision));
+    TEST_ASSERT_TRUE(guard.recordProcessed(custom_cmd.command_id));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandAckStatus::DUPLICATE),
+                            static_cast<uint8_t>(guard.validate(custom_cmd, clk).ack_status));
+
+    // Mutated buffer content and default "node-a" must both be rejected.
+    CommandEnvelope wrong_mut_cmd = makeValidEnvelope("cmd-mut-0002");
+    wrong_mut_cmd.device_id = caller_buf;
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardReason::INVALID_DEVICE_ID),
+                            static_cast<uint8_t>(guard.validate(wrong_mut_cmd, clk).reason));
+
+    CommandEnvelope default_cmd = makeValidEnvelope("cmd-mut-0003");
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardReason::INVALID_DEVICE_ID),
+                            static_cast<uint8_t>(guard.validate(default_cmd, clk).reason));
+}
+
+void test_expected_device_id_survives_caller_scope_and_guard_copy(void) {
+    CommandGuard assigned_guard;
+    const ClockContext clk = makeSyncedClock(kIssuedUtcMs + 1000LL);
+
+    {
+        CommandGuard scoped_guard = makeGuardFromScopedStackBuffer("node-a-env_02");
+        TEST_ASSERT_EQUAL_STRING("node-a-env_02", scoped_guard.expectedDeviceId());
+        TEST_ASSERT_EQUAL_PTR(scoped_guard.expectedDeviceId(), scoped_guard.config().expected_device_id);
+
+        CommandGuard copy_constructed(scoped_guard);
+        TEST_ASSERT_EQUAL_STRING("node-a-env_02", copy_constructed.expectedDeviceId());
+        TEST_ASSERT_EQUAL_PTR(copy_constructed.expectedDeviceId(),
+                              copy_constructed.config().expected_device_id);
+        TEST_ASSERT_TRUE(copy_constructed.expectedDeviceId() != scoped_guard.expectedDeviceId());
+
+        assigned_guard = copy_constructed;
+        TEST_ASSERT_EQUAL_PTR(assigned_guard.expectedDeviceId(),
+                              assigned_guard.config().expected_device_id);
+        TEST_ASSERT_TRUE(assigned_guard.expectedDeviceId() != copy_constructed.expectedDeviceId());
+    }
+
+    // Both temporary factory buffer and inner CommandGuard copies are out of scope now.
+    CommandEnvelope ok_cmd = makeValidEnvelope("cmd-scope-0001");
+    ok_cmd.device_id = "node-a-env_02";
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardDecision::ADMIT),
+                            static_cast<uint8_t>(assigned_guard.validate(ok_cmd, clk).decision));
+
+    CommandEnvelope wrong_cmd = makeValidEnvelope("cmd-scope-0002");
+    wrong_cmd.device_id = "node-a";
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardReason::INVALID_DEVICE_ID),
+                            static_cast<uint8_t>(assigned_guard.validate(wrong_cmd, clk).reason));
+
+    // Exact max boundary length kMaxDeviceIdLen (32 chars) must be accepted and copied.
+    char max_id_buf[CommandGuard::kMaxDeviceIdLen + 1U];
+    std::memset(max_id_buf, 'N', CommandGuard::kMaxDeviceIdLen);
+    max_id_buf[CommandGuard::kMaxDeviceIdLen] = '\0';
+
+    char expected_max[CommandGuard::kMaxDeviceIdLen + 1U];
+    std::memcpy(expected_max, max_id_buf, sizeof(expected_max));
+
+    CommandGuardConfig max_cfg;
+    max_cfg.expected_device_id = max_id_buf;
+    CommandGuard max_guard(max_cfg);
+    std::memset(max_id_buf, 'X', CommandGuard::kMaxDeviceIdLen);
+
+    TEST_ASSERT_EQUAL_STRING(expected_max, max_guard.expectedDeviceId());
+    CommandEnvelope max_cmd = makeValidEnvelope("cmd-max32-0001");
+    max_cmd.device_id = expected_max;
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardDecision::ADMIT),
+                            static_cast<uint8_t>(max_guard.validate(max_cmd, clk).decision));
+}
+
+void test_invalid_expected_device_id_configs_fallback_safely(void) {
+    char too_long[CommandGuard::kMaxDeviceIdLen + 2U];
+    std::memset(too_long, 'a', CommandGuard::kMaxDeviceIdLen + 1U);
+    too_long[CommandGuard::kMaxDeviceIdLen + 1U] = '\0';
+
+    const char* bad_device_ids[] = {
+        nullptr,
+        "",
+        too_long,
+        "node a",
+        "node.a",
+        "node/a",
+        "node-a!",
+        "node$a",
+    };
+
+    const ClockContext clk = makeSyncedClock(kIssuedUtcMs + 1000LL);
+    for (size_t i = 0; i < sizeof(bad_device_ids) / sizeof(bad_device_ids[0]); ++i) {
+        CommandGuardConfig cfg;
+        cfg.expected_device_id = bad_device_ids[i];
+        CommandGuard guard(cfg);
+
+        TEST_ASSERT_EQUAL_STRING("node-a", guard.expectedDeviceId());
+        TEST_ASSERT_EQUAL_STRING("node-a", guard.config().expected_device_id);
+        TEST_ASSERT_EQUAL_PTR(guard.expectedDeviceId(), guard.config().expected_device_id);
+
+        CommandEnvelope valid_default = makeValidEnvelope("cmd-fallback-0001");
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardDecision::ADMIT),
+                                static_cast<uint8_t>(guard.validate(valid_default, clk).decision));
+
+        CommandEnvelope other = makeValidEnvelope("cmd-fallback-0002");
+        other.device_id = (bad_device_ids[i] != nullptr) ? bad_device_ids[i] : "node-b";
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandGuardReason::INVALID_DEVICE_ID),
+                                static_cast<uint8_t>(guard.validate(other, clk).reason));
+    }
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -363,5 +504,8 @@ int main(int argc, char** argv) {
     RUN_TEST(test_invalid_time_values_and_overflow_safety);
     RUN_TEST(test_opt_in_unsynced_session_ttl_checks_boot_id_and_uptime);
     RUN_TEST(test_constructor_invalid_config_falls_back_safely_and_unapplied_command_not_marked);
+    RUN_TEST(test_expected_device_id_copied_and_independent_of_caller_buffer_mutation);
+    RUN_TEST(test_expected_device_id_survives_caller_scope_and_guard_copy);
+    RUN_TEST(test_invalid_expected_device_id_configs_fallback_safely);
     return UNITY_END();
 }

@@ -87,6 +87,10 @@ public:
 
     CommandGuard();
     explicit CommandGuard(const CommandGuardConfig& config);
+    CommandGuard(const CommandGuard& other);
+    CommandGuard& operator=(const CommandGuard& other);
+    CommandGuard(CommandGuard&& other) noexcept;
+    CommandGuard& operator=(CommandGuard&& other) noexcept;
 
     // Pure read-only admission check; does NOT mutate dedup history.
     AdmissionResult validate(const CommandEnvelope& cmd, const ClockContext& clock) const;
@@ -100,6 +104,7 @@ public:
     bool isDuplicate(const char* command_id) const;
     size_t dedupCapacity() const { return active_capacity_; }
     size_t dedupCount() const { return count_; }
+    const char* expectedDeviceId() const { return expected_device_id_; }
     const CommandGuardConfig& config() const { return config_; }
 
     static bool isValidCommandId(const char* command_id);
@@ -114,11 +119,13 @@ private:
     };
 
     CommandGuardConfig config_{};
+    char expected_device_id_[kMaxDeviceIdLen + 1U]{};
     DedupSlot ring_[kMaxDedupCapacity]{};
     size_t active_capacity_ = kDefaultDedupCapacity;
     size_t write_index_ = 0U;
     size_t count_ = 0U;
 
+    void copyFrom(const CommandGuard& other);
     void sanitizeConfig(const CommandGuardConfig& raw_config);
     AdmissionResult validateUnsyncedSessionTtl(const CommandEnvelope& cmd,
                                                const ClockContext& clock) const;
