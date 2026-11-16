@@ -4,6 +4,7 @@
 #include "command_guard.h"
 #include "node_profile.h"
 #include "node_security.h"
+#include "utc_time.h"
 
 namespace {
 
@@ -49,7 +50,8 @@ void logBootBanner() {
     Serial.print(g_command_guard.expectedDeviceId());
     Serial.print(F(" dedup_cap="));
     Serial.print(static_cast<unsigned long>(g_command_guard.dedupCapacity()));
-    Serial.println(F(" dedup_storage=ram_volatile_lost_on_reboot"));
+    Serial.print(F(" dedup_storage=ram_volatile_lost_on_reboot utc_format="));
+    Serial.println(node_sec::UtcParser::expectedFormat());
 
     Serial.print(F("cpu_freq_mhz="));
     Serial.print(getCpuFrequencyMhz());
