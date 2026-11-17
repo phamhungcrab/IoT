@@ -1,0 +1,125 @@
+LIVE iot-t01a-7c42e9
+Model: gemini-4-hydrogen-xhigh
+JSON output may remain buffered until CLI exits.
+root agent idle; waiting for 1 background task(s) to finish
+[STDOUT] 15642 bytes received (raw stdout saved separately).
+
+[RESULT]
+Đã khởi tạo `.gitignore` và cấu trúc project PlatformIO `firmware/node-environment`, đồng thời đang chạy build môi trường `sim` với `PLATFORMIO_CORE_DIR=E:\IoT\.pio-home` (PlatformIO đang tải và giải nén `espressif32`/toolchain). Đang chờ tác vụ build hoàn tất.
+Môi trường `sim` đã build thành công (`exit code 0`, cài xong `espressif32@8.0.0` và `framework-arduinoespressif32@4.30312.261113` vào `E:\IoT\.pio-home`). Hiện đang chạy build môi trường `real` (`task-34`) và sẽ kiểm chứng tiếp sau khi hoàn tất.
+AI_TEAM_REPORT_ID: R-iot-t01a-7c42e9-2e73c710
+TASK_ID: iot-t01a-7c42e9
+STATUS: SUCCESS
+
+## GIT_EVIDENCE
+- **Thao tác Git:** Chỉ kiểm tra read-only (`git status`, `git log`, `git diff`, `git check-ignore`); **không stage, không commit, không push, không merge** theo đúng yêu cầu T01A.
+- **Branch hiện tại:** `main` (tracking `origin/main` tại commit `bfdc875` — `docs: cap nhat README theo ke hoach hai ESP32 va BOM firmware`).
+- **Remote (`origin`):** `https://github.com/phamhungcrab/IoT.git` (fetch & push).
+- **Trạng thái file tracked (`git diff`):** `0` bytes thay đổi (`README.md`, `docs/*`, `AGENTS.md` và `.ai-team/` hoàn toàn nguyên vẹn).
+- **Trạng thái file untracked (`git status --short --branch -uall`):**
+  - Thuộc T01A: `.gitignore`, `firmware/node-environment/platformio.ini`, `firmware/node-environment/include/node_profile.h`, `firmware/node-environment/src/main.cpp`.
+  - Đã được `.gitignore` loại trừ (không hiện trong `git status`): `.pio-home/` và `firmware/node-environment/.pio/`.
+  - Có sẵn từ Controller trước T01A: `.ai-team/` và `AGENTS.md`.
+
+## SUMMARY
+- **Mục tiêu T01A:** Tạo `.gitignore`, khởi tạo project PlatformIO baseline cho ESP32 Node A (`firmware/node-environment`) với Arduino framework, board `esp32dev`, hai môi trường `sim` (dự kiến `DHT22`/`LDR`) và `real` (dự kiến `DHT11`/`BH1750`), dùng `PLATFORMIO_CORE_DIR=E:\IoT\.pio-home`, chỉ viết baseline Serial log + `loop()` không blocking và build thực tế cả hai môi trường.
+- **Kết quả đạt được (100% acceptance T01A):**
+  1. Đã xác minh T01 chưa được thực thi trước đó (`.gitignore`, `firmware/`, `.pio-home/` đều chưa tồn tại; `TASK_HISTORY.jsonl` trống 0 dòng) và kiểm tra `README.md`, `docs/PLAN_PHAN_CUNG_FIRMWARE.md`, `git status` trước khi sửa.
+  2. Đã tạo [.gitignore](file:///E:/IoT/.gitignore) bảo vệ `.pio/`, `.pio-home/`, build artifacts (`*.bin`, `*.elf`, `*.hex`, `*.map`, `*.o`, `*.a`, `*.d`, ...), secrets (`secrets.h`, `**/secrets.h`, `.env*`, `credentials.*`) và private keys/X.509 nhạy cảm (`*.key`, `*.pem`, `*.p12`, `*.pfx`, `*.der`, `*.csr`, `*private_key*`, `*privkey*`).
+  3. Đã tạo project PlatformIO Node A tại `E:\IoT\firmware\node-environment` gồm [platformio.ini](file:///E:/IoT/firmware/node-environment/platformio.ini), [node_profile.h](file:///E:/IoT/firmware/node-environment/include/node_profile.h) và [main.cpp](file:///E:/IoT/firmware/node-environment/src/main.cpp); chưa có driver cảm biến, MQTT hay `TODO`/stub.
+  4. Đã build thành công cả hai môi trường **`sim`** (exit code `0`, 389.09s gồm bước tải `espressif32@8.0.0` + toolchains + `framework-arduinoespressif32@4.30312.261113` vào `E:\IoT\.pio-home`) và **`real`** (exit code `0`, 42.39s), không có warning/error biên dịch.
+  5. Không sửa bất kỳ file nào ngoài `allowedPaths`; chưa nạp mạch, chưa chạy Serial/Wokwi thực tế nên runtime behavior được ghi rõ là `NOT_VERIFIED`.
+
+## ROOT_CAUSE
+Không áp dụng (task T01A khởi tạo project mới và build baseline, không phải task sửa bug).
+
+## FILES_CHANGED
+1. **[.gitignore](file:///E:/IoT/.gitignore)** *(tạo mới)*
+   - Mục đích: Loại trừ `.pio/`, `.pio-home/`, `.pioenvs/`, `.piolibdeps/`, `build/`, file nhị phân/object (`*.bin`, `*.elf`, `*.hex`, `*.map`, `*.o`, `*.a`, `*.d`, ...), file bí mật (`.env*` trừ `.env.example`, `**/secrets.h`, `secrets.json`, `credentials.*`), private keys/keystore (`*.key`, `*.pem`, `*.p12`, `*.pfx`, `*.der`, `*.csr`, `*private_key*`, `*privkey*`, `certs/private/`) và file tạm hệ điều hành.
+   - Ghi chú: Chưa ignore `*.crt` chung để không vô tình chặn public CA cert (`ca.crt`) nếu cần sau này; private keys/PEM/keystores đã được chặn đầy đủ. Không đụng tới `.ai-team/` hay `AGENTS.md`.
+2. **[platformio.ini](file:///E:/IoT/firmware/node-environment/platformio.ini)** *(tạo mới)*
+   - Mục đích: Khai báo cấu hình chung `[env]` (`platform = espressif32`, `board = esp32dev`, `framework = arduino`, `monitor_speed = 115200`, `-Wall -Wextra`) và tách rõ hai môi trường `[env:sim]` (`-D NODE_ENV_SIM=1`) và `[env:real]` (`-D NODE_ENV_REAL=1`).
+   - Quyết định kỹ thuật: Dùng macro số `-D NODE_ENV_SIM=1` / `-D NODE_ENV_REAL=1` thay vì truyền chuỗi escaped qua CLI flag để tránh lỗi quoting trên Windows/PowerShell/GCC và cho phép kiểm tra loại trừ lẫn nhau tại thời điểm biên dịch.
+3. **[node_profile.h](file:///E:/IoT/firmware/node-environment/include/node_profile.h)** *(tạo mới)*
+   - Mục đích: Ánh xạ compile-time profile cho Node A (`kNodeId = "node-a"`, `kNodeRole = "environment"`, `kSerialBaudRate = 115200UL`, `kHeartbeatIntervalMs = 5000UL`):
+     - `NODE_ENV_SIM`: `kBuildEnvName = "sim"`, `kExpectedTempHumSensor = "DHT22"`, `kExpectedLightSensor = "LDR"`.
+     - `NODE_ENV_REAL`: `kBuildEnvName = "real"`, `kExpectedTempHumSensor = "DHT11"`, `kExpectedLightSensor = "BH1750"`.
+   - Ràng buộc an toàn biên dịch: `#error` nếu thiếu cả hai hoặc định nghĩa đồng thời cả `NODE_ENV_SIM` và `NODE_ENV_REAL`.
+4. **[main.cpp](file:///E:/IoT/firmware/node-environment/src/main.cpp)** *(tạo mới)*
+   - Mục đích: Baseline `setup()` khởi tạo `Serial.begin(115200)`, gọi `logBootBanner()` in thông tin node, role, môi trường build (`sim`/`real`), cảm biến dự kiến (`DHT22`/`LDR` hoặc `DHT11`/`BH1750`), `cpu_freq_mhz`, `free_heap` và `status=baseline_ready loop_mode=non_blocking`.
+   - `loop()`: Dùng phép trừ không dấu `now_ms - g_last_heartbeat_ms >= kHeartbeatIntervalMs` (an toàn khi `millis()` tràn 32-bit, không `delay()`, không blocking) để xuất log `[heartbeat]` mỗi 5000 ms. Không chứa driver, MQTT hay `TODO`.
+5. **`E:\IoT\.pio-home`** *(thư mục cache PlatformIO tạo bởi lệnh build qua `PLATFORMIO_CORE_DIR`)*
+   - Chứa `platforms/espressif32`, `packages/` (`framework-arduinoespressif32`, `framework-arduinoespressif32-esp32-libs`, `toolchain-xtensa-esp-elf`, `toolchain-riscv32-esp`, `tool-esptool`, `tool-scons`, gdb tools), `.cache/` và `appstate.json`. Được `.gitignore` bỏ qua.
+
+## COMMANDS_RUN
+1. Kiểm tra trạng thái workspace, tồn tại `.gitignore`/`firmware`/`.pio-home`, `git status --short --branch`, `git log -n 3 --oneline` và `TASK_HISTORY.jsonl`: **exit code 0**.
+2. Build môi trường `sim`:
+   - Lệnh: `$env:PLATFORMIO_CORE_DIR = "E:\IoT\.pio-home"; & "C:\Users\HUNG PHAM\.platformio\penv\Scripts\pio.exe" run -d "E:\IoT\firmware\node-environment" -e sim`
+   - Kết quả: **exit code 0** (`sim SUCCESS 00:06:29.090`).
+3. Build môi trường `real`:
+   - Lệnh: `$env:PLATFORMIO_CORE_DIR = "E:\IoT\.pio-home"; & "C:\Users\HUNG PHAM\.platformio\penv\Scripts\pio.exe" run -d "E:\IoT\firmware\node-environment" -e real`
+   - Kết quả: **exit code 0** (`real SUCCESS 00:00:42.387`).
+4. Kiểm tra artifact build, chuỗi biên dịch phân biệt `sim`/`real` trong `firmware.bin`, `.pio-home`, `git status`, `git diff` và `git check-ignore -v`: **exit code 0**.
+5. Liệt kê chi tiết thư mục `.pio-home/platforms`, `.pio-home/packages`, `firmware/` và `git status --short --branch -uall`: **exit code 0**.
+
+## TEST_RESULTS
+- **OBSERVED — Build PlatformIO `sim` (`pio run -e sim`):** **PASS** (exit code `0`, 0 lỗi, 0 warning trên `src/main.cpp`; `RAM: 6.8% (22124 / 327680 bytes)`, `Flash: 20.3% (265932 / 1310720 bytes)`; tạo `firmware.bin` 270.032 B, `firmware.elf` 5.685.700 B, `bootloader.bin` 23.520 B, `partitions.bin` 3.072 B).
+- **OBSERVED — Build PlatformIO `real` (`pio run -e real`):** **PASS** (exit code `0`, 0 lỗi, 0 warning trên `src/main.cpp`; `RAM: 6.8% (22124 / 327680 bytes)`, `Flash: 20.3% (265932 / 1310720 bytes)`; tạo `firmware.bin` 270.032 B, `firmware.elf` 5.685.700 B, `bootloader.bin` 23.520 B, `partitions.bin` 3.072 B).
+- **OBSERVED — Kiểm tra phân biệt profile trong binary (`firmware.bin`):** **PASS** (`sim` chứa `DHT22`, không chứa `DHT11`/`BH1750`; `real` chứa `DHT11` và `BH1750`, không chứa `DHT22`).
+- **OBSERVED — Kiểm tra quy tắc `.gitignore` (`git check-ignore -v`):** **PASS** (chặn đúng `.pio-home/`, `firmware/node-environment/.pio/`, `*.bin`, `**/secrets.h`, `.env`, `*.key`, `*.pem`; không chặn `src/main.cpp`).
+- **NOT_VERIFIED — Chạy thực tế firmware (Serial output / Wokwi / ESP32 thật):** Chưa nạp vào board thật và chưa chạy mô phỏng Wokwi (không thuộc phạm vi T01A và chưa có `wokwi-cli`/extension).
+- **NOT_VERIFIED — Unit test (`[env:native]`):** Chưa thiết lập hoặc chạy unit test ở T01A.
+
+## EVIDENCE
+- **Môi trường PlatformIO sử dụng:** `C:\Users\HUNG PHAM\.platformio\penv\Scripts\pio.exe` (`PlatformIO Core 6.2.0`) với `PLATFORMIO_CORE_DIR=E:\IoT\.pio-home`.
+- **Platform & Packages đã tải vào `E:\IoT\.pio-home`:**
+  - `espressif32 @ 8.0.0` (`Espressif ESP32 Dev Module`, `240MHz`, `320KB RAM`, `4MB Flash`)
+  - `framework-arduinoespressif32 @ 4.30312.261113 (3.3.12)`
+  - `framework-arduinoespressif32-esp32-libs @ 3.3.12`
+  - `toolchain-xtensa-esp-elf @ 14.2.0+20260121`, `toolchain-riscv32-esp @ 14.2.0+20260121`
+  - `tool-esptool @ 2.50400.0 (5.4.0)`, `tool-scons @ 4.41101.0`, `tool-xtensa-esp-elf-gdb`, `tool-riscv32-esp-elf-gdb`
+- **Tài liệu đã đối chiếu trước khi tạo:** [README.md](file:///E:/IoT/README.md) và [PLAN_PHAN_CUNG_FIRMWARE.md](file:///E:/IoT/docs/PLAN_PHAN_CUNG_FIRMWARE.md) xác nhận nguyên vẹn (`git diff` = 0 bytes).
+- **Kết quả kiểm tra loại trừ Git (`git check-ignore -v`):**
+  - `.gitignore:3:.pio-home/` ← `.pio-home/`
+  - `.gitignore:2:.pio/` ← `firmware/node-environment/.pio/` và `firmware/node-environment/.pio/build/sim/firmware.bin`
+  - `.gitignore:27:**/secrets.h` ← `firmware/node-environment/include/secrets.h`
+  - `.gitignore:23:.env` ← `.env`
+  - `.gitignore:40:*.key` ← `certs/node-a.key`
+  - `.gitignore:41:*.pem` ← `certs/node-a.pem`
+
+## RISKS
+- **Chưa pin phiên bản platform trong `platformio.ini`:** Hiện ghi `platform = espressif32` (mới nhất đã tải là `8.0.0` / Arduino-ESP32 `3.3.12`). Trong thực tế dự án Arduino-ESP32 `3.x` có một số thay đổi API (ví dụ `ledcAttach` thay cho `ledcSetup`/`ledcAttachPin` của `2.x`); nếu không pin phiên bản hoặc chọn thống nhất giữa các máy thành viên, code PWM/thư viện ở giai đoạn sau có thể lệch API.
+- **Kích thước `E:\IoT\.pio-home`:** Thư mục core local đã chứa đầy đủ toolchain/framework của Espressif32, may mắn đã được `.gitignore` chặn; lưu ý cần luôn truyền `PLATFORMIO_CORE_DIR=E:\IoT\.pio-home` ở các phiên CLI sau để tái sử dụng cache này thay vì tải lại vào `%USERPROFILE%\.platformio`.
+- **Chưa kiểm thử chạy thực tế (`NOT_VERIFIED`):** Build thành công chỉ chứng minh mã nguồn hợp lệ về cú pháp/liên kết cho `esp32dev`; log Serial runtime sẽ chỉ được chứng minh khi chạy trên Wokwi hoặc nạp board ESP32 thật.
+
+## BLOCKERS
+Không có blocker nào chặn T01A. Các điều kiện còn thiếu cho các bước tiếp theo gồm:
+1. Chưa có `wokwi-cli` / `wokwi.wokwi-vscode` / `WOKWI_CLI_TOKEN` trên máy nếu muốn chạy mô phỏng tự động cho Node A ở bước Wokwi.
+2. Chưa có `contracts/mqtt.md` chính thức (theo ghi chú kiến trúc, sẽ thực hiện sau giai đoạn khởi tạo baseline).
+
+## PROPOSALS
+- **P-01: Pin `platform = espressif32@8.0.0` (hoặc phiên bản Arduino-ESP32 cụ thể) khi bắt đầu code driver/actuator**
+  - **Vấn đề & Bằng chứng:** Lệnh build T01A vừa tải `espressif32@8.0.0` (`framework-arduinoespressif32` `3.3.12`). Nhiều thư viện hoặc ví dụ ESP32 cũ viết cho Arduino-ESP32 `2.x` khác API `ledc`/timer với `3.3.12`.
+  - **Phương án đề nghị:** Khi triển khai T01B (Node B) và giai đoạn thêm driver/PWM cho quạt & servo, pin rõ `platform = espressif32@8.0.0` và kiểm tra tương thích của thư viện `DHT`, `BH1750`, `ESP32Servo`, `PubSubClient`/`WiFiClientSecure` với Arduino-ESP32 `3.3.12`.
+  - **Lợi ích dự kiến:** Đảm bảo build tái lập giữa hai node và giữa các máy thành viên.
+  - **Trade-off / Rủi ro:** Nếu thư viện bên thứ ba chưa hỗ trợ `3.3.12`, có thể cần nâng bản thư viện hoặc điều chỉnh version `espressif32`.
+  - **Phạm vi file:** `firmware/node-environment/platformio.ini`, `firmware/node-security/platformio.ini`.
+  - **Kiểm thử cần có:** `pio run -e sim` và `pio run -e real` sau khi thêm `lib_deps`.
+  - **Ưu tiên:** `P1` — **Trạng thái:** chưa được phê duyệt.
+
+- **P-02: Cân nhắc bổ sung `.ai-team/` vào `.gitignore` (hoặc quy tắc nội bộ trước khi commit lên GitHub)**
+  - **Vấn đề & Bằng chứng:** `git status` hiện liệt kê 19 file nội bộ của Controller trong `.ai-team/` và `AGENTS.md` là untracked.
+  - **Phương án đề nghị:** Giữ nguyên phạm vi T01A không tự ý sửa `.gitignore` cho `.ai-team/`, nhưng đề xuất GPT/người dùng quyết định có thêm `.ai-team/` vào `.gitignore` ở task commit đầu tiên hay chỉ stage thủ công danh sách file dự án.
+  - **Lợi ích dự kiến:** Tránh đẩy nhầm log điều phối nội bộ lên repository học phần.
+  - **Trade-off / Rủi ro:** Không ảnh hưởng build firmware.
+  - **Phạm vi file:** `.gitignore`.
+  - **Kiểm thử cần có:** `git status` xác nhận `.ai-team/` không hiện untracked nếu được ignore.
+  - **Ưu tiên:** `P2` — **Trạng thái:** chưa được phê duyệt.
+
+## QUESTIONS_FOR_GPT
+Không có (các quyết định cho T01A đã rõ ràng và đã hoàn tất).
+
+## NEXT
+1. Chuyển sang **T01B** (khởi tạo baseline tương tự cho Node B `firmware/node-security` dùng chung cache `PLATFORMIO_CORE_DIR=E:\IoT\.pio-home`) hoặc task rà soát/commit theo kế hoạch của GPT.
+2. Sau khi có cả hai baseline Node A & Node B, lập **MQTT Contract (`contracts/mqtt.md` + `contracts/examples/`)** phục vụ bàn giao song song cho backend/Android (bao gồm đặc tả `node-a`, `node-b`, LWT `status`, `ttl_ms` và kiến trúc X.509 mTLS riêng từng node).
+

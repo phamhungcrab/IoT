@@ -1,0 +1,8 @@
+{
+  "v": 2,
+  "response": "{\"protocol\":\"AI_TEAM_SESSION_READY_V1\",\"rolloverId\":\"ROLLOVER-412cc260-3c64-449f-8126-2bea929f7602\",\"handoffHash\":\"3f043dec9e4e92c662d996673b80a0a3a8a0a380780184420e1aba17c78051d7\",\"projectId\":\"P-16368346d48b50bf8950\",\"readOnly\":true}\n",
+  "conversationId": "13c42f9d-706b-49b6-8302-7c010a2dfebe",
+  "code": 0,
+  "signal": null,
+  "createdAt": "2026-11-16T21:34:46.552Z"
+}

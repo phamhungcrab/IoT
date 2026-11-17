@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "ROLLOVER-412cc260-3c64-449f-8126-2bea929f7602",
+  "idempotencyKey": "P-16368346d48b50bf8950:iot-t06c-8a51d9:0",
+  "status": "ROLLOVER_COMMITTED",
+  "oldSessionId": "a86e311f-2e6a-4440-afe1-0b0f3a98b440",
+  "newSessionId": "13c42f9d-706b-49b6-8302-7c010a2dfebe",
+  "model": "gemini-4-hydrogen-xhigh",
+  "fromGeneration": 0,
+  "targetGeneration": 1,
+  "taskId": "iot-t06c-8a51d9",
+  "reportId": null,
+  "checkpointVersion": 5,
+  "reason": "SESSION_HEALTH: MALFORMED_FUNCTION_CALL 8/8 lượt gần nhất",
+  "createdAt": "2026-11-16T21:34:17.525Z",
+  "handshakeAttempts": 1,
+  "manifest": ".ai-team\\session-rollovers\\ROLLOVER-412cc260-3c64-449f-8126-2bea929f7602\\SESSION_HANDOFF.json",
+  "handoffHash": "3f043dec9e4e92c662d996673b80a0a3a8a0a380780184420e1aba17c78051d7",
+  "updatedAt": "2026-11-16T21:34:18.176Z",
+  "launchIntent": {
+    "at": "2026-11-16T21:34:18.197Z",
+    "attempt": 1
+  },
+  "activeCli": null,
+  "sessionReadyAt": "2026-11-16T21:34:46.573Z",
+  "committedAt": "2026-11-16T21:34:46.598Z"
+}

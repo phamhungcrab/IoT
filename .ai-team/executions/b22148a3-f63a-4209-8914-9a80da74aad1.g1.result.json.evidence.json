@@ -1,0 +1,284 @@
+{
+  "summary": {
+    "schemaVersion": 1,
+    "taskId": "iot-t06c-8a51d9",
+    "reportId": "R-iot-t06c-8a51d9-1dc79f9c",
+    "generation": 1,
+    "rawSha256": "81a32a9555560408e4ef5b8bf190a42955ddf6e692e73bb80fdfb84751b7b440",
+    "provenance": "CLI_TOOL_RECEIPTS_OBSERVED",
+    "independentOSVerification": false,
+    "structured": {
+      "confidence": "DECLARED_STRUCTURED",
+      "commandCount": 11,
+      "testCount": 61,
+      "checkCount": 2
+    },
+    "commands": [
+      {
+        "id": "cmd-1",
+        "confidence": "CLI_TOOL_RECEIPT",
+        "correlation": "COMMAND_HASH_AND_OCCURRENCE",
+        "stepIndex": 5,
+        "exitCode": 0
+      },
+      {
+        "id": "cmd-2",
+        "confidence": "CLI_TOOL_RECEIPT",
+        "correlation": "COMMAND_HASH_AND_OCCURRENCE",
+        "stepIndex": 17,
+        "exitCode": 1
+      },
+      {
+        "id": "cmd-3",
+        "confidence": "CLI_TOOL_RECEIPT",
+        "correlation": "COMMAND_HASH_AND_OCCURRENCE",
+        "stepIndex": 19,
+        "exitCode": 0
+      },
+      {
+        "id": "cmd-4",
+        "confidence": "CLI_TOOL_RECEIPT",
+        "correlation": "COMMAND_HASH_AND_OCCURRENCE",
+        "stepIndex": 21,
+        "exitCode": 0
+      },
+      {
+        "id": "cmd-5",
+        "confidence": "CLI_TOOL_RECEIPT",
+        "correlation": "COMMAND_HASH_AND_OCCURRENCE",
+        "stepIndex": 29,
+        "exitCode": 1
+      },
+      {
+        "id": "cmd-6",
+        "confidence": "CLI_TOOL_RECEIPT",
+        "correlation": "COMMAND_HASH_AND_OCCURRENCE",
+        "stepIndex": 40,
+        "exitCode": 0
+      },
+      {
+        "id": "cmd-7",
+        "confidence": "CLI_TOOL_RECEIPT",
+        "correlation": "COMMAND_HASH_AND_OCCURRENCE",
+        "stepIndex": 42,
+        "exitCode": 0
+      },
+      {
+        "id": "cmd-8",
+        "confidence": "CLI_TOOL_RECEIPT",
+        "correlation": "COMMAND_HASH_AND_OCCURRENCE",
+        "stepIndex": 46,
+        "exitCode": 0
+      },
+      {
+        "id": "cmd-9",
+        "confidence": "CLI_TOOL_RECEIPT",
+        "correlation": "COMMAND_HASH_AND_OCCURRENCE",
+        "stepIndex": 50,
+        "exitCode": 0
+      },
+      {
+        "id": "cmd-10",
+        "confidence": "CLI_TOOL_RECEIPT",
+        "correlation": "COMMAND_HASH_AND_OCCURRENCE",
+        "stepIndex": 52,
+        "exitCode": 1
+      },
+      {
+        "id": "cmd-11",
+        "confidence": "NOT_VERIFIED",
+        "correlation": null,
+        "stepIndex": null,
+        "exitCode": null
+      }
+    ],
+    "testSummaries": [
+      {
+        "stepIndex": 21,
+        "exitCode": 0,
+        "format": "PLATFORMIO_SUMMARY",
+        "total": 23,
+        "passed": 23,
+        "failed": 0,
+        "skipped": 0,
+        "unclassified": 0
+      },
+      {
+        "stepIndex": 29,
+        "exitCode": 1,
+        "format": "PLATFORMIO_SUMMARY",
+        "total": 13,
+        "passed": 9,
+        "failed": 3,
+        "skipped": 0,
+        "unclassified": 1
+      },
+      {
+        "stepIndex": 40,
+        "exitCode": 0,
+        "format": "PLATFORMIO_SUMMARY",
+        "total": 26,
+        "passed": 26,
+        "failed": 0,
+        "skipped": 0,
+        "unclassified": 0
+      }
+    ],
+    "conflicts": []
+  },
+  "receipts": [
+    {
+      "source": "CLI_TOOL_RECEIPT",
+      "stepIndex": 5,
+      "toolName": "run_command",
+      "commandId": null,
+      "command": "git status -sb; git log -n 5 --oneline; git show bbe222c --stat; git show bbe222c; Get-ChildItem -Recurse -File firmware/node-security | Select-Object FullName",
+      "commandHash": "ebc50a235152e5e06829525c3c4662e4a0a18628a32147cd3e3abd438ea68d57",
+      "exitCode": 0,
+      "outputHash": "fc8a8d5793d43010ef22d5c98800e5a38c071663b4c18f9cf7d5a55d603805de",
+      "testSummary": null,
+      "durationSeconds": 3.2429686
+    },
+    {
+      "source": "CLI_TOOL_RECEIPT",
+      "stepIndex": 17,
+      "toolName": "run_command",
+      "commandId": null,
+      "command": "$env:PLATFORMIO_CORE_DIR=\"E:\\IoT\\.pio-home\"; pio --version; pio test -d firmware/node-security -e native -v",
+      "commandHash": "4bd955024ef203b84aec2f72eca7b4c3f48455e963748ddc1c15eb1a33da4f1e",
+      "exitCode": 1,
+      "outputHash": "be8b8bb4b8541856680155dbfa1d30820e8ac30eb2721017dcc48d26a4016b70",
+      "testSummary": null,
+      "durationSeconds": 2.8007471
+    },
+    {
+      "source": "CLI_TOOL_RECEIPT",
+      "stepIndex": 19,
+      "toolName": "run_command",
+      "commandId": null,
+      "command": "Get-ChildItem -Path \"E:\\IoT\\.pio-home\", \"$env:USERPROFILE\\.platformio\" -Filter \"pio.exe\" -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName; Get-Command g++ -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source",
+      "commandHash": "125f57d58b6379a69b94cba60da9f53a36ce222397851ea8f2ffc1aa6f46a910",
+      "exitCode": 0,
+      "outputHash": "595395ffd6e0a4d32ac8478b1545bcd8ee1bb8b431241d5153e3966d2e47eb30",
+      "testSummary": null,
+      "durationSeconds": 3.934136
+    },
+    {
+      "source": "CLI_TOOL_RECEIPT",
+      "stepIndex": 21,
+      "toolName": "run_command",
+      "commandId": null,
+      "command": "$env:PLATFORMIO_CORE_DIR=\"E:\\IoT\\.pio-home\"; g++ --version; & \"C:\\Users\\HUNG PHAM\\.platformio\\penv\\Scripts\\pio.exe\" --version; & \"C:\\Users\\HUNG PHAM\\.platformio\\penv\\Scripts\\pio.exe\" test -d firmware/node-security -e native -v",
+      "commandHash": "4ffff10c66092043b59ae1193b8ca7a6eef42071fc72950bbd01f80c4f310330",
+      "exitCode": 0,
+      "outputHash": "e433e7d0d16c1132e454a815abed70810f9ba25ea1e9feb55e5fb01bd6caaee9",
+      "testSummary": {
+        "format": "PLATFORMIO_SUMMARY",
+        "total": 23,
+        "passed": 23,
+        "failed": 0,
+        "skipped": 0,
+        "unclassified": 0
+      },
+      "durationSeconds": 11.4553089
+    },
+    {
+      "source": "CLI_TOOL_RECEIPT",
+      "stepIndex": 29,
+      "toolName": "run_command",
+      "commandId": null,
+      "command": "$env:PLATFORMIO_CORE_DIR=\"E:\\IoT\\.pio-home\"; & \"C:\\Users\\HUNG PHAM\\.platformio\\penv\\Scripts\\pio.exe\" test -d firmware/node-security -e native -v -f test_command_guard",
+      "commandHash": "47c7646f048b88bf296507f369cfe2541833a154849dfc30bf0c69a44544431d",
+      "exitCode": 1,
+      "outputHash": "362482e25d3d13f8fa8906fd2492bd743cd2cae97905e0a3acaec1e026473a98",
+      "testSummary": {
+        "format": "PLATFORMIO_SUMMARY",
+        "total": 13,
+        "passed": 9,
+        "failed": 3,
+        "skipped": 0,
+        "unclassified": 1
+      },
+      "durationSeconds": 6.4662555
+    },
+    {
+      "source": "CLI_TOOL_RECEIPT",
+      "stepIndex": 40,
+      "toolName": "run_command",
+      "commandId": null,
+      "command": "$env:PLATFORMIO_CORE_DIR=\"E:\\IoT\\.pio-home\"; & \"C:\\Users\\HUNG PHAM\\.platformio\\penv\\Scripts\\pio.exe\" test -d firmware/node-security -e native -v",
+      "commandHash": "96829586dce7b1c34c04b56a1b9ff9cc061d7c6ebe857015521ba7d9a5d20a4a",
+      "exitCode": 0,
+      "outputHash": "51afde892d0288911a271f5e1c5e56a27b35a2ea371d520d237f4fb664a4cdcd",
+      "testSummary": {
+        "format": "PLATFORMIO_SUMMARY",
+        "total": 26,
+        "passed": 26,
+        "failed": 0,
+        "skipped": 0,
+        "unclassified": 0
+      },
+      "durationSeconds": 10.1272931
+    },
+    {
+      "source": "CLI_TOOL_RECEIPT",
+      "stepIndex": 42,
+      "toolName": "run_command",
+      "commandId": null,
+      "command": "$env:PLATFORMIO_CORE_DIR=\"E:\\IoT\\.pio-home\"; & \"C:\\Users\\HUNG PHAM\\.platformio\\penv\\Scripts\\pio.exe\" run -d firmware/node-security -e sim",
+      "commandHash": "5af07d6f643cd0ccb28e27e68413f68b3bc54b86e9750c8b8054611373f93234",
+      "exitCode": 0,
+      "outputHash": "0facdb95f56967870847b8a5cd69fd8f8c88deb5f6674e81b46cfe995edc6346",
+      "testSummary": null,
+      "durationSeconds": 19.6389438
+    },
+    {
+      "source": "CLI_TOOL_RECEIPT",
+      "stepIndex": 46,
+      "toolName": "run_command",
+      "commandId": null,
+      "command": "$env:PLATFORMIO_CORE_DIR=\"E:\\IoT\\.pio-home\"; & \"C:\\Users\\HUNG PHAM\\.platformio\\penv\\Scripts\\pio.exe\" run -d firmware/node-security -e real",
+      "commandHash": "5ed64e96aadb5b43ca54a2c1b8fda4caf742f51520149f2097d47fb6d9e3af95",
+      "exitCode": 0,
+      "outputHash": "a28fc05dbffd578f63ea53f6b8f3fe7e2530585d15ccad229122c048229979e3",
+      "testSummary": null,
+      "durationSeconds": 18.5222349
+    },
+    {
+      "source": "CLI_TOOL_RECEIPT",
+      "stepIndex": 50,
+      "toolName": "run_command",
+      "commandId": null,
+      "command": "git status -sb; git diff --stat; git diff",
+      "commandHash": "7aab1cd9b7c7ee922235a4d368da6585c86d1f49fe27e12ea4aec59297f97d45",
+      "exitCode": 0,
+      "outputHash": "45965a58b7229f60418788ea258f1fcedc143cc57a6e4748d4bb21bd1f410ecb",
+      "testSummary": null,
+      "durationSeconds": 2.103168
+    },
+    {
+      "source": "CLI_TOOL_RECEIPT",
+      "stepIndex": 52,
+      "toolName": "run_command",
+      "commandId": null,
+      "command": "git add firmware/node-security/lib/command_guard/src/command_guard.h firmware/node-security/lib/command_guard/src/command_guard.cpp firmware/node-security/test/test_command_guard/test_main.cpp && git diff --cached --stat && git diff --cached --check && git commit -m \"fix(node-b): rebind CommandGuard expected_device_id on copy and move\" && git log -n 2 --stat && git status -sb && git remote -v",
+      "commandHash": "bcd51f80310d5d6cdbf6ba86c7290542c36bc206fe1db0019dac028b107b4455",
+      "exitCode": 1,
+      "outputHash": "43dc543c2d43c806cb5ee8e6ad7be2213651cbd1900c33de69de5a62718a6f16",
+      "testSummary": null,
+      "durationSeconds": 2.6776575
+    },
+    {
+      "source": "CLI_TOOL_RECEIPT",
+      "stepIndex": 54,
+      "toolName": "run_command",
+      "commandId": null,
+      "command": "git add firmware/node-security/lib/command_guard/src/command_guard.h firmware/node-security/lib/command_guard/src/command_guard.cpp firmware/node-security/test/test_command_guard/test_main.cpp\nif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit diff --cached --stat\nif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit diff --cached --check\nif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m \"fix(node-b): rebind CommandGuard expected_device_id on copy and move\"\nif ($LASTEXITCODE -ne 0) { exit $LASTEX…",
+      "commandHash": "c6a3b669c3943aea12dbdf6fc5d9fb6fc52fe3b24d2bd6a4c3d974c97372d2af",
+      "exitCode": 0,
+      "outputHash": "a8c5a4161dd10a8a2491c893623c61f8f0dc6fe44d477c045e1b3895330b74c9",
+      "testSummary": null,
+      "durationSeconds": 3.1396452
+    }
+  ]
+}

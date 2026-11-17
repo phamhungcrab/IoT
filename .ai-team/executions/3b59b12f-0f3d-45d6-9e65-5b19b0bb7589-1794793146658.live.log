@@ -1,0 +1,111 @@
+LIVE iot-t03a-71c8e4
+Model: gemini-4-hydrogen-xhigh
+JSON output may remain buffered until CLI exits.
+root agent idle; waiting for 1 background task(s) to finish
+[STDOUT] 14026 bytes received (raw stdout saved separately).
+
+[RESULT]
+Đã triển khai module C++ thuần `lib/automation` (`node_automation.h`/`.cpp`), bộ unit test Unity tại `test/test_automation/test_main.cpp`, cập nhật `platformio.ini` (ghim `espressif32@8.0.0`, thêm `[env:native]`) và tích hợp khởi tạo an toàn vào `src/main.cpp`. Hiện `pio test -d firmware/node-environment -e native -v` (`task-124`) đang chạy; đang chờ kết quả.
+`pio test -e native -v` đã chạy xong (`8/8 test cases PASSED`, exit code `0`). Hiện đang chạy build môi trường `sim` của Node A (`task-128`) sau khi tích hợp `lib/automation`. Đang chờ kết quả build.
+Môi trường `sim` của Node A đã build thành công (`exit code 0`, `RAM: 6.8%`, `Flash: 20.3%`, liên kết `lib/automation`). Hiện đang chạy build môi trường `real` (`task-132`) và chờ hoàn tất.
+AI_TEAM_REPORT_ID: R-iot-t03a-71c8e4-69ff61f2
+TASK_ID: iot-t03a-71c8e4
+STATUS: SUCCESS
+
+## GIT_EVIDENCE
+- **Thao tác Git:** Chỉ kiểm tra read-only (`git status --short --branch`, `git diff`); **không stage, không commit, không push, không merge**.
+- **Branch hiện tại:** `main` (tracking `origin/main` tại commit `bfdc875` — `docs: cap nhat README theo ke hoach hai ESP32 va BOM firmware`).
+- **Remote (`origin`):** `https://github.com/phamhungcrab/IoT.git`.
+- **Thay đổi file tracked (`git diff`):** `0` bytes (`README.md`, `docs/*` nguyên vẹn).
+- **Trạng thái file untracked (`git status --short --branch`):**
+  - Cập nhật/tạo mới trong `E:\IoT\firmware\node-environment\`: `platformio.ini`, `src/main.cpp`, `lib/automation/src/node_automation.h`, `lib/automation/src/node_automation.cpp`, `test/test_automation/test_main.cpp`.
+  - Bảo toàn nguyên vẹn ngoài scope: `firmware/node-security/` (`LastWriteTime` giữ nguyên `16/11/2026 01:35`), `contracts/`, `docs/HANDOFF_BACKEND_ANDROID.md`, `.gitignore`, `AGENTS.md`, `.ai-team/`.
+
+## SUMMARY
+- **Mục tiêu T03A:** Xây dựng module logic điều khiển `AUTO`/`MANUAL` + hysteresis + xử lý an toàn lỗi cảm biến bằng C++ thuần (độc lập `Arduino.h`) cho Node A (`firmware/node-environment`), viết unit test PlatformIO Unity trên môi trường `native`, ghim `espressif32@8.0.0`, chạy unit test và build lại cả `sim` lẫn `real`.
+- **Kết quả thực tế & Đối chiếu Acceptance:**
+  1. Đã tạo thư viện thuần C++ [node_automation.h](file:///E:/IoT/firmware/node-environment/lib/automation/src/node_automation.h) và [node_automation.cpp](file:///E:/IoT/firmware/node-environment/lib/automation/src/node_automation.cpp) hoàn toàn không phụ thuộc `Arduino.h`:
+     - Trạng thái khởi động an toàn: `mode = AUTO`, `lamp_on = false`, `fan_on = false`, `sensor_health = UNINITIALIZED`.
+     - Ngưỡng hysteresis `AUTO`: đèn bật khi `lux < 100.0`, tắt khi `lux > 150.0`, giữ nguyên trong `[100.0, 150.0]`; quạt bật khi `temp_c >= 30.0`, tắt khi `temp_c < 28.0`, giữ nguyên trong `[28.0, 30.0)`.
+     - Độc lập từng cảm biến và an toàn trước lỗi/NaN/Inf/giá trị ngoài biên (`< -50°C`, `> 125°C`, `< 0 lux`, hoặc `valid=false`): giữ nguyên trạng thái actuator bị ảnh hưởng, không bật/tắt ngoài ý muốn; cập nhật `sensor_health` (`OK` / `DEGRADED` / `FAULT`).
+     - Hỗ trợ `AUTO`/`MANUAL`, điều khiển thủ công `lamp`/`fan`, cập nhật `thresholds` có kiểm tra điều kiện hysteresis dương, từ chối chuỗi mode không hợp lệ và lệnh mâu thuẫn (`target=LAMP/FAN` kèm `mode=AUTO`).
+     - Không đồng nhất LDR raw với `lux`: đầu vào chỉ nhận `light_lux` kèm cờ `light_lux_valid`.
+  2. Đã cấu hình `[env:native]` (`platform = native`, `test_framework = unity`) và ghim `platform = espressif32@8.0.0` trong [platformio.ini](file:///E:/IoT/firmware/node-environment/platformio.ini); chạy `pio test -e native -v`: **8/8 Unity test cases PASS** (`0` Failures, `0` Ignored, exit code `0`).
+  3. Đã tích hợp `AutomationController` vào [main.cpp](file:///E:/IoT/firmware/node-environment/src/main.cpp) để khởi tạo trạng thái an toàn khi boot và in trạng thái trong Serial baseline (không dùng driver giả hay MQTT/TLS) và build thành công cả `sim` (exit code `0`) và `real` (exit code `0`).
+
+## ROOT_CAUSE
+Không áp dụng (T03A là task triển khai module logic mới và unit test, không phải task sửa bug).
+
+## FILES_CHANGED
+1. **[node_automation.h](file:///E:/IoT/firmware/node-environment/lib/automation/src/node_automation.h)** *(tạo mới, 3476 bytes)*
+   - Khai báo `DeviceMode`, `SensorHealth`, `CommandTarget`, `CommandAction`, `CommandStatus`, `CommandRejectReason`, `AutomationThresholds`, `SensorReading`, `AutomationState`, `CommandResult`, `NodeACommand`, và lớp `AutomationController`. Không include `Arduino.h`.
+2. **[node_automation.cpp](file:///E:/IoT/firmware/node-environment/lib/automation/src/node_automation.cpp)** *(tạo mới, 8116 bytes)*
+   - Cài đặt thuật toán hysteresis đúng biên `lux < 100 / > 150` và `temp >= 30 / < 28`, kiểm tra `std::isfinite` và ngưỡng vật lý cho cả số đo lẫn thresholds, tách đánh giá đèn và quạt độc lập khi một cảm biến lỗi, xử lý lệnh `applyCommand` và fallback về ngưỡng mặc định an toàn nếu constructor nhận ngưỡng lỗi.
+3. **[test_main.cpp](file:///E:/IoT/firmware/node-environment/test/test_automation/test_main.cpp)** *(tạo mới, 13230 bytes)*
+   - Bộ kiểm thử PlatformIO Unity gồm 8 test cases kiểm tra: trạng thái boot an toàn, constructor fallback khi thresholds lỗi, toàn bộ biên chính xác & hysteresis của đèn (`99.9`, `100.0`, `125.0`, `150.0`, `150.1`, `0.0`), toàn bộ biên của quạt (`27.9`, `28.0`, `29.9`, `30.0`, `34.5`), chế độ `MANUAL` không bị `AUTO` ghi đè, chuyển chế độ & từ chối mode sai (`nullptr`, `"auto"`, enum lạ), kiểm tra lệnh hợp lệ/mâu thuẫn/thresholds, và các lỗi cảm biến (`NaN`, `+Inf`, `-5.0 lux`, `-60°C`, `+130°C`, `valid=false`, lỗi một phần `DEGRADED` vs `FAULT`).
+4. **[platformio.ini](file:///E:/IoT/firmware/node-environment/platformio.ini)** *(sửa, 529 bytes)*
+   - Tách `[esp32_base]` ghim `platform = espressif32@8.0.0` cho `[env:sim]` và `[env:real]` (`extends = esp32_base`), bổ sung `[env:native]` (`platform = native`, `test_framework = unity`, `test_build_src = no`, `-std=c++17`).
+5. **[main.cpp](file:///E:/IoT/firmware/node-environment/src/main.cpp)** *(sửa, 2774 bytes)*
+   - Khởi tạo `node_env::AutomationController g_automation;` với trạng thái an toàn (`AUTO`, `lamp_on=false`, `fan_on=false`, `sensor_health=uninitialized`), log ra Serial trong `logBootBanner()` và `[heartbeat]` non-blocking. Không thêm driver cảm biến, MQTT/TLS hay `TODO`.
+6. **Cache mới trong `E:\IoT\.pio-home` & `firmware/node-environment/.pio/`** *(tạo bởi PlatformIO)*
+   - Tải `native@1.2.1` vào `E:\IoT\.pio-home\platforms\` và `throwtheswitch/Unity@2.6.1` vào `.pio/libdeps/` (đã được `.gitignore` loại trừ).
+
+## COMMANDS_RUN
+1. Kiểm tra cấu trúc Node A hiện có, `platforms/` trong `E:\IoT\.pio-home`, `git status --short --branch`, `git diff`, và `g++ --version`: **exit code 0**.
+2. Chạy unit test native Unity:
+   - Lệnh: `$env:PLATFORMIO_CORE_DIR = "E:\IoT\.pio-home"; & "C:\Users\HUNG PHAM\.platformio\penv\Scripts\pio.exe" test -d "E:\IoT\firmware\node-environment" -e native -v`
+   - Kết quả: **exit code 0** (`8 test cases: 8 succeeded in 00:00:19.392`).
+3. Build Node A `sim`:
+   - Lệnh: `$env:PLATFORMIO_CORE_DIR = "E:\IoT\.pio-home"; & "C:\Users\HUNG PHAM\.platformio\penv\Scripts\pio.exe" run -d "E:\IoT\firmware\node-environment" -e sim`
+   - Kết quả: **exit code 0** (`sim SUCCESS 00:01:17.709`).
+4. Build Node A `real`:
+   - Lệnh: `$env:PLATFORMIO_CORE_DIR = "E:\IoT\.pio-home"; & "C:\Users\HUNG PHAM\.platformio\penv\Scripts\pio.exe" run -d "E:\IoT\firmware\node-environment" -e real`
+   - Kết quả: **exit code 0** (`real SUCCESS 00:00:41.055`).
+5. Kiểm tra không có `Arduino.h` trong `lib/automation` và `test/`, kích thước artifact build, liệt kê file Node A, `git status`, `git diff` (`0` B) và xác nhận Node B không đổi: **exit code 0**.
+
+## TEST_RESULTS
+- **OBSERVED — Unit Test (`pio test -d firmware/node-environment -e native -v`, PlatformIO `native@1.2.1` + `Unity@2.6.1` + `g++ 10.3.0`):** **8/8 PASS** (`0` Failures, `0` Ignored, exit code `0`):
+  1. `test_initial_safe_state`: PASS
+  2. `test_constructor_invalid_thresholds_fall_back_to_safe_defaults`: PASS
+  3. `test_lamp_auto_exact_boundaries_and_hysteresis`: PASS
+  4. `test_fan_auto_exact_boundaries_and_hysteresis`: PASS
+  5. `test_manual_mode_overrides_and_blocks_auto_override`: PASS
+  6. `test_mode_transitions_and_invalid_mode_rejection`: PASS
+  7. `test_command_validation_and_threshold_updates`: PASS
+  8. `test_sensor_errors_nan_inf_and_partial_faults_are_safe`: PASS
+- **OBSERVED — Build Firmware `sim` (`pio run -e sim`):** **PASS** (exit code `0`, `0` warning, `Dependency Graph: |-- automation`, `RAM: 6.8% (22148 / 327680 B)`, `Flash: 20.3% (266492 / 1310720 B)`, `firmware.bin` = `270.656` B).
+- **OBSERVED — Build Firmware `real` (`pio run -e real`):** **PASS** (exit code `0`, `0` warning, `Dependency Graph: |-- automation`, `RAM: 6.8% (22148 / 327680 B)`, `Flash: 20.3% (266508 / 1310720 B)`, `firmware.bin` = `270.672` B).
+- **NOT_VERIFIED — Chạy trên phần cứng ESP32 thật (`DHT11` / `BH1750` / quạt MOSFET) hoặc Wokwi (`DHT22` / `LDR`):** Chưa có driver cảm biến/actuator và chưa chạy mô phỏng hoặc nạp bo thật.
+- **NOT_VERIFIED — Tầng MQTT / JSON / X.509 mTLS:** Không thuộc phạm vi T03A.
+
+## EVIDENCE
+- Log Unity test chạy trên host (`native@1.2.1`): `8 Tests 0 Failures 0 Ignored OK` (`19.39s`).
+- Build graph cả `sim` và `real` đều biên dịch `lib/automation/src/node_automation.cpp` thành `libautomation.a` và liên kết thành công vào `firmware.elf` / `firmware.bin`.
+- Kiểm tra tĩnh xác nhận `Arduino.h` không xuất hiện trong `node_automation.h`, `node_automation.cpp` và `test_main.cpp`.
+- `git diff` độ dài `0`, `firmware/node-security` giữ nguyên `LastWriteTime` `16/11/2026 01:35`.
+
+## RISKS
+- **Khoảng trôi giá trị biên kiểu `float` (`float` vs số thập phân như `28.0f`, `30.0f`, `100.0f`, `150.0f`):** Các giá trị nguyên (`28.0`, `30.0`, `100.0`, `150.0`) biểu diễn chính xác trong IEEE-754 `float`; tuy nhiên với phép đo thực từ DHT11 (độ phân giải thường 1°C hoặc 0,1°C tùy phiên bản cảm biến/thư viện, sai số ±2°C), nếu nhiệt độ dao động quanh ngưỡng 28–30°C cần kiểm tra thực tế có nên nới dải hysteresis hay không khi thử mạch thật.
+- **Tích hợp ngưỡng `SIM` (`LDR_SIM`):** Vì `AutomationController` chỉ nhận `light_lux`, ở task driver `SIM` sắp tới cần viết tầng chuyển đổi rõ ràng (hoặc mapping ước lượng chỉ dùng nội bộ mô phỏng trong `SIM`, không đánh tráo `light_lux` trong bản tin MQTT thành phép đo lux chuẩn như đã quy định ở `contracts/mqtt-v1.md`).
+- **Tài nguyên `.pio/libdeps/` tải `Unity` cho `sim`/`real`:** Không ảnh hưởng binary nhờ LDF chỉ link `automation`, nhưng có thể cấu hình gọn hơn nếu tách `lib_ignore` sau này.
+
+## BLOCKERS
+Không có blocker nào chặn T03A (đã hoàn tất và pass toàn bộ native tests + build `sim`/`real`).
+
+## PROPOSALS
+- **P-01: Tách cấu hình `test_framework` / `lib_deps` sạch giữa `[env:native]` và `[esp32_base]` nếu muốn tránh tải `Unity` vào `.pio/libdeps/{sim,real}`**
+  - **Vấn đề & Bằng chứng:** Khi chạy `pio run -e sim` và `pio run -e real`, log cho thấy PlatformIO kiểm tra/cài đặt `throwtheswitch/Unity @ ^2.6.1` vào `.pio/libdeps/{sim,real}` (dù không biên dịch hay link vào `firmware.elf`).
+  - **Phương án đề nghị:** Có thể cấu hình `lib_ignore = Unity` dưới `[esp32_base]` (hoặc bỏ qua nếu không dùng `pio test` trực tiếp trên chip ESP32) ở lần chỉnh sửa `platformio.ini` tiếp theo.
+  - **Lợi ích dự kiến:** Rút ngắn thời gian resolve thư viện cho build `sim`/`real` và giữ `.pio/libdeps` gọn gàng.
+  - **Trade-off / Rủi ro:** Nếu sau này muốn chạy on-target Unity test (`pio test -e real`) thì cần mở lại Unity cho môi trường ESP32.
+  - **Phạm vi file:** `firmware/node-environment/platformio.ini`.
+  - **Kiểm thử cần có:** `pio test -e native`, `pio run -e sim`, `pio run -e real`.
+  - **Ưu tiên:** `P2` — **Trạng thái:** chưa được phê duyệt.
+
+## QUESTIONS_FOR_GPT
+Không có.
+
+## NEXT
+1. Chuyển sang **T03B**: triển khai module logic an ninh thuần C++ độc lập `Arduino.h` cho **Node B** (`firmware/node-security/lib/security_logic/`): state machine `HOME`/`AWAY`, edge rules cửa mở trong `AWAY`, xử lý công tắc/debounce, giới hạn an toàn góc `servo`, khởi tạo an toàn và bộ unit test Unity `[env:native]` tương tự T03A.
+2. Sau khi xong logic thuần của cả hai node, triển khai lớp `codec/validation` (JSON + `command_id` dedup + quy tắc `time_synced=false`) và tách driver phần cứng (`SIM` vs `REAL`).
+
