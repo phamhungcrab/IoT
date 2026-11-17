@@ -15,6 +15,12 @@ constexpr const char* kNodeRole = "security";
 constexpr uint32_t kSerialBaudRate = 115200UL;
 constexpr uint32_t kHeartbeatIntervalMs = 5000UL;
 
+// Digital input pins (ESP-WROOM-32 DevKit; 3.3V logic only, NEVER apply 5V directly to GPIO).
+// Physical HOME/AWAY switch (planned GPIO33) remains disabled until switch arbitration is approved.
+constexpr uint8_t kPirInputPin = 27U;
+constexpr uint8_t kReedSwitchInputPin = 32U;
+constexpr uint32_t kInputSampleIntervalMs = 10UL;
+
 #if defined(NODE_ENV_SIM)
 constexpr const char* kBuildEnvName = "sim";
 constexpr const char* kExpectedMotionSensor = "PIR";
@@ -22,6 +28,12 @@ constexpr const char* kExpectedDoorSensor = "SLIDE_SWITCH_REED_SIM";
 constexpr const char* kExpectedModeSwitch = "NONE";
 constexpr const char* kExpectedBuzzer = "BUZZER";
 constexpr const char* kExpectedServo = "SERVO";
+// Centralized input polarity for SIM:
+// - PIR digital output: HIGH => motion detected.
+// - Door switch to GND with INPUT_PULLUP: LOW => CLOSED (door_open=false), HIGH => OPEN (door_open=true).
+constexpr bool kPirMotionActiveHigh = true;
+constexpr bool kReedDoorOpenHigh = true;
+constexpr bool kReedUseInternalPullup = true;
 #elif defined(NODE_ENV_REAL)
 constexpr const char* kBuildEnvName = "real";
 constexpr const char* kExpectedMotionSensor = "PIR_HC_SR501";
@@ -29,6 +41,12 @@ constexpr const char* kExpectedDoorSensor = "REED_SWITCH";
 constexpr const char* kExpectedModeSwitch = "HOME_AWAY_SWITCH";
 constexpr const char* kExpectedBuzzer = "BUZZER";
 constexpr const char* kExpectedServo = "SG90";
+// Centralized input polarity for REAL (re-verify against physical HC-SR501 / reed module before wiring):
+// - HC-SR501 OUT (3.3V logic): HIGH => motion detected.
+// - Proposed reed switch wired GPIO32 <-> GND with INPUT_PULLUP: LOW => CLOSED, HIGH => OPEN.
+constexpr bool kPirMotionActiveHigh = true;
+constexpr bool kReedDoorOpenHigh = true;
+constexpr bool kReedUseInternalPullup = true;
 #endif
 
 }  // namespace node_profile

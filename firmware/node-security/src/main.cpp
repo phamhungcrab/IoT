@@ -1,20 +1,29 @@
 #include <Arduino.h>
 #include <stdint.h>
 
+#include "arduino_security_inputs.h"
 #include "command_guard.h"
 #include "node_profile.h"
 #include "node_security.h"
+#include "security_inputs.h"
 #include "utc_time.h"
 
 namespace {
 
 node_sec::SecurityController g_security;
 node_sec::CommandGuard g_command_guard;
+node_sec_arduino::ArduinoSecurityInputSource g_input_source(
+    node_sec_arduino::ArduinoSecurityInputSource::defaultPinConfigFromProfile());
+node_sec::SecurityInputSampler g_input_sampler(
+    node_sec_arduino::ArduinoSecurityInputSource::defaultSamplerConfigFromProfile());
 uint32_t g_last_heartbeat_ms = 0;
 uint32_t g_heartbeat_seq = 0;
+bool g_last_input_fault_logged = false;
 
-void logBootBanner() {
+void logBootBanner(bool inputs_initialized) {
     const node_sec::SecurityState& sec_state = g_security.state();
+    const node_sec::SecurityInputPinConfig& pin_cfg = g_input_source.pins();
+    const node_sec::SecurityInputSamplerConfig& sampler_cfg = g_input_sampler.config();
 
     Serial.println();
     Serial.println(F("========================================"));
@@ -32,6 +41,26 @@ void logBootBanner() {
     Serial.print(F(" mode_switch="));
     Serial.println(node_profile::kExpectedModeSwitch);
 
+    Serial.print(F("inputs_gpio: initialized="));
+    Serial.print(inputs_initialized ? F("true") : F("false"));
+    Serial.print(F(" pir_pin="));
+    Serial.print(pin_cfg.pir_pin);
+    Serial.print(F(" pir_mode=INPUT pir_active="));
+    Serial.print(sampler_cfg.polarity.pir_motion_active_high ? F("HIGH") : F("LOW"));
+    Serial.print(F(" reed_pin="));
+    Serial.print(pin_cfg.reed_pin);
+    Serial.print(F(" reed_mode="));
+    Serial.print(pin_cfg.reed_use_internal_pullup ? F("INPUT_PULLUP") : F("INPUT"));
+    Serial.print(F(" reed_open="));
+    Serial.print(sampler_cfg.polarity.reed_door_open_high ? F("HIGH") : F("LOW"));
+    Serial.print(F(" reed_closed="));
+    Serial.print(sampler_cfg.polarity.reed_door_open_high ? F("LOW") : F("HIGH"));
+    Serial.print(F(" door_debounce_ms="));
+    Serial.print(g_security.config().door_debounce_ms);
+    Serial.print(F(" sample_interval_ms="));
+    Serial.print(sampler_cfg.sample_interval_ms);
+    Serial.println(F(" switch_gpio33=disabled_pending_approval"));
+
     Serial.print(F("planned_actuators: buzzer="));
     Serial.print(node_profile::kExpectedBuzzer);
     Serial.print(F(" servo="));
@@ -39,6 +68,10 @@ void logBootBanner() {
 
     Serial.print(F("security_safe_boot: mode="));
     Serial.print(node_sec::SecurityController::modeToString(sec_state.mode));
+    Serial.print(F(" pir_alarm_away="));
+    Serial.print(g_security.config().pir_triggers_alarm_in_away ? F("true") : F("false"));
+    Serial.print(F(" switch_arbitration="));
+    Serial.print(static_cast<uint8_t>(g_security.config().switch_arbitration));
     Serial.print(F(" alarm_on="));
     Serial.print(sec_state.alarm_on ? F("true") : F("false"));
     Serial.print(F(" servo_angle="));
@@ -57,8 +90,56 @@ void logBootBanner() {
     Serial.print(getCpuFrequencyMhz());
     Serial.print(F(" free_heap="));
     Serial.println(ESP.getFreeHeap());
-    Serial.println(F("status=baseline_ready loop_mode=non_blocking"));
+    Serial.println(F("status=inputs_ready loop_mode=non_blocking"));
     Serial.println(F("========================================"));
+}
+
+void logInputEvents(const node_sec::SecuritySamplerStep& step, uint32_t now_ms) {
+    if (!step.sample_valid) {
+        if (!g_last_input_fault_logged) {
+            g_last_input_fault_logged = true;
+            Serial.print(F("[input_fault] reason=input_source_not_ready uptime_ms="));
+            Serial.println(now_ms);
+        }
+        return;
+    }
+
+    if (g_last_input_fault_logged) {
+        g_last_input_fault_logged = false;
+        Serial.print(F("[input_fault] cleared=true uptime_ms="));
+        Serial.println(now_ms);
+    }
+
+    if (step.door_outcome.door_changed) {
+        Serial.print(F("[input_event] event_type=door_changed door_open="));
+        Serial.print(step.state.door_open ? F("true") : F("false"));
+        Serial.print(F(" mode="));
+        Serial.print(node_sec::SecurityController::modeToString(step.state.mode));
+        Serial.print(F(" alarm_on="));
+        Serial.print(step.state.alarm_on ? F("true") : F("false"));
+        Serial.print(F(" source=reed_switch uptime_ms="));
+        Serial.println(now_ms);
+    }
+
+    if (step.motion_outcome.motion_rising_edge) {
+        Serial.print(F("[input_event] event_type=motion_detected motion_detected=true mode="));
+        Serial.print(node_sec::SecurityController::modeToString(step.state.mode));
+        Serial.print(F(" alarm_on="));
+        Serial.print(step.state.alarm_on ? F("true") : F("false"));
+        Serial.print(F(" source=pir uptime_ms="));
+        Serial.println(now_ms);
+    }
+
+    if (step.any_alarm_triggered) {
+        Serial.print(F("[security_event] event_type=alarm_triggered door_open="));
+        Serial.print(step.state.door_open ? F("true") : F("false"));
+        Serial.print(F(" motion_detected="));
+        Serial.print(step.state.motion_detected ? F("true") : F("false"));
+        Serial.print(F(" mode="));
+        Serial.print(node_sec::SecurityController::modeToString(step.state.mode));
+        Serial.print(F(" source=edge_rule uptime_ms="));
+        Serial.println(now_ms);
+    }
 }
 
 void logHeartbeat(uint32_t now_ms) {
@@ -71,6 +152,10 @@ void logHeartbeat(uint32_t now_ms) {
     Serial.print(node_profile::kBuildEnvName);
     Serial.print(F(" mode="));
     Serial.print(node_sec::SecurityController::modeToString(sec_state.mode));
+    Serial.print(F(" door="));
+    Serial.print(sec_state.door_open ? 1 : 0);
+    Serial.print(F(" motion="));
+    Serial.print(sec_state.motion_detected ? 1 : 0);
     Serial.print(F(" alarm="));
     Serial.print(sec_state.alarm_on ? 1 : 0);
     Serial.print(F(" servo_deg="));
@@ -87,12 +172,20 @@ void logHeartbeat(uint32_t now_ms) {
 
 void setup() {
     Serial.begin(node_profile::kSerialBaudRate);
-    logBootBanner();
+    // Configure GPIO27 INPUT and GPIO32 INPUT_PULLUP prior to any input read.
+    const bool inputs_initialized = g_input_source.begin();
+    logBootBanner(inputs_initialized);
     g_last_heartbeat_ms = millis();
 }
 
 void loop() {
     const uint32_t now_ms = millis();
+    const node_sec::SecuritySamplerStep step =
+        g_input_sampler.poll(g_input_source, g_security, now_ms);
+    if (step.polled) {
+        logInputEvents(step, now_ms);
+    }
+
     // Unsigned delta preserves correctness across the 32-bit millis() rollover.
     if (now_ms - g_last_heartbeat_ms >= node_profile::kHeartbeatIntervalMs) {
         g_last_heartbeat_ms = now_ms;
