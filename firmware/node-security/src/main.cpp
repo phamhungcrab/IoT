@@ -11,6 +11,8 @@
 #include "security_outputs.h"
 #include "security_servo.h"
 #include "utc_time.h"
+#include "wifi_arduino_adapter.h"
+#include "wifi_connection_manager.h"
 
 namespace {
 
@@ -26,10 +28,16 @@ node_sec::AlarmOutputSync g_alarm_outputs(
 node_sec_arduino::ArduinoServoOutputSink g_servo_sink;
 node_sec::ServoOutputSync g_servo_outputs(
     node_sec_arduino::ArduinoServoOutputSink::defaultConfigFromProfile());
+node_sec_arduino::ArduinoWiFiAdapter g_wifi_adapter;
+node_sec::WiFiConnectionManager g_wifi_manager(
+    node_sec_arduino::ArduinoWiFiAdapter::defaultConfigFromProfile());
 uint32_t g_last_heartbeat_ms = 0;
 uint32_t g_heartbeat_seq = 0;
 bool g_last_input_fault_logged = false;
 bool g_last_servo_fault_logged = false;
+bool g_has_logged_wifi = false;
+bool g_wifi_log_pending = false;
+uint32_t g_last_wifi_log_ms = 0;
 
 void logBootBanner(bool inputs_initialized, bool outputs_initialized, bool servo_ready) {
     const node_sec::SecurityState& sec_state = g_security.state();
@@ -133,6 +141,23 @@ void logBootBanner(bool inputs_initialized, bool outputs_initialized, bool servo
     Serial.print(F(" dedup_storage=ram_volatile_lost_on_reboot utc_format="));
     Serial.println(node_sec::UtcParser::expectedFormat());
 
+    const node_sec::WiFiStatusSnapshot& wifi_snap = g_wifi_manager.snapshot();
+    Serial.print(F("wifi_sta: config_source="));
+    Serial.print(node_profile::kWifiConfigSource);
+    Serial.print(F(" configured="));
+    Serial.print(wifi_snap.configured ? F("true") : F("false"));
+    Serial.print(F(" state="));
+    Serial.print(node_sec::WiFiConnectionManager::stateToString(wifi_snap.state));
+    Serial.print(F(" channel="));
+    Serial.print(node_profile::kWifiChannel);
+    Serial.print(F(" timeout_ms="));
+    Serial.print(node_profile::kWifiConnectTimeoutMs);
+    Serial.print(F(" backoff_ms="));
+    Serial.print(node_profile::kWifiBackoffInitialMs);
+    Serial.print(F(".."));
+    Serial.print(node_profile::kWifiBackoffMaxMs);
+    Serial.println(F(" mqtt_transport=not_implemented"));
+
     Serial.print(F("cpu_freq_mhz="));
     Serial.print(getCpuFrequencyMhz());
     Serial.print(F(" free_heap="));
@@ -232,8 +257,30 @@ void logInputEvents(const node_sec::SecuritySamplerStep& step, uint32_t now_ms) 
     }
 }
 
+void logWiFiStatus(uint32_t now_ms, const node_sec::WiFiStatusSnapshot& snap) {
+    Serial.print(F("[wifi] state="));
+    Serial.print(node_sec::WiFiConnectionManager::stateToString(snap.state));
+    Serial.print(F(" err="));
+    Serial.print(node_sec::WiFiConnectionManager::errorToString(snap.last_error));
+    Serial.print(F(" connected="));
+    Serial.print(snap.connected ? 1 : 0);
+    Serial.print(F(" has_ip="));
+    Serial.print(snap.has_valid_ip ? 1 : 0);
+    Serial.print(F(" rssi_dbm="));
+    Serial.print(static_cast<int>(snap.rssi_dbm));
+    Serial.print(F(" attempts="));
+    Serial.print(static_cast<unsigned long>(snap.connect_attempts));
+    Serial.print(F(" failures="));
+    Serial.print(static_cast<unsigned long>(snap.connect_failures));
+    Serial.print(F(" backoff_ms="));
+    Serial.print(static_cast<unsigned long>(snap.current_backoff_ms));
+    Serial.print(F(" uptime_ms="));
+    Serial.println(now_ms);
+}
+
 void logHeartbeat(uint32_t now_ms) {
     const node_sec::SecurityState& sec_state = g_security.state();
+    const node_sec::WiFiStatusSnapshot& wifi_snap = g_wifi_manager.snapshot();
 
     ++g_heartbeat_seq;
     Serial.print(F("[heartbeat] node="));
@@ -250,7 +297,13 @@ void logHeartbeat(uint32_t now_ms) {
     Serial.print(sec_state.alarm_on ? 1 : 0);
     Serial.print(F(" servo_deg="));
     Serial.print(sec_state.servo_angle);
-    Serial.print(F(" seq="));
+    Serial.print(F(" wifi_state="));
+    Serial.print(node_sec::WiFiConnectionManager::stateToString(wifi_snap.state));
+    Serial.print(F(" wifi_connected="));
+    Serial.print(wifi_snap.connected ? 1 : 0);
+    Serial.print(F(" wifi_has_ip="));
+    Serial.print(wifi_snap.has_valid_ip ? 1 : 0);
+    Serial.print(F(" mqtt_online=false telemetry_published=false seq="));
     Serial.print(g_heartbeat_seq);
     Serial.print(F(" uptime_ms="));
     Serial.print(now_ms);
@@ -269,6 +322,8 @@ void setup() {
     const bool servo_ready = g_servo_outputs.begin();
     // 3. Configure GPIO27 INPUT and GPIO32 INPUT_PULLUP prior to any input read.
     const bool inputs_initialized = g_input_source.begin();
+    // 4. Prepare non-blocking Wi-Fi STA manager after safe output/input initialization.
+    g_wifi_manager.begin(g_wifi_adapter);
     logBootBanner(inputs_initialized, outputs_initialized, servo_ready);
     g_last_heartbeat_ms = millis();
 }
@@ -291,6 +346,21 @@ void loop() {
         g_servo_outputs.sync(g_servo_sink, g_security);
     if (servo_outcome.applied || servo_outcome.error != node_sec::ServoSyncError::NONE) {
         logServoOutputSync(servo_outcome, now_ms);
+    }
+
+    const node_sec::WiFiStepOutcome wifi_outcome = g_wifi_manager.tick(now_ms, g_wifi_adapter);
+    if (wifi_outcome.state_changed) {
+        g_wifi_log_pending = true;
+    }
+    if (wifi_outcome.current_state != node_sec::WiFiState::UNCONFIGURED &&
+        g_wifi_log_pending &&
+        node_sec::WiFiConnectionManager::shouldEmitSerialLog(
+            g_has_logged_wifi, now_ms, g_last_wifi_log_ms, true,
+            node_profile::kWifiLogIntervalMs)) {
+        logWiFiStatus(now_ms, wifi_outcome.snapshot);
+        g_has_logged_wifi = true;
+        g_last_wifi_log_ms = now_ms;
+        g_wifi_log_pending = false;
     }
 
     // Unsigned delta preserves correctness across the 32-bit millis() rollover.

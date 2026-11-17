@@ -38,6 +38,12 @@ constexpr int16_t kServoMinAngleDeg = 0;
 constexpr int16_t kServoMaxAngleDeg = 90;
 constexpr int16_t kServoInitialAngleDeg = 0;
 
+// Wi-Fi Station timing and rate-limited logging defaults (non-blocking loop tick).
+constexpr uint32_t kWifiConnectTimeoutMs = 10000UL;
+constexpr uint32_t kWifiBackoffInitialMs = 1000UL;
+constexpr uint32_t kWifiBackoffMaxMs = 15000UL;
+constexpr uint32_t kWifiLogIntervalMs = 5000UL;
+
 #if defined(NODE_ENV_SIM)
 constexpr const char* kBuildEnvName = "sim";
 constexpr const char* kExpectedMotionSensor = "PIR";
@@ -54,6 +60,12 @@ constexpr bool kReedUseInternalPullup = true;
 // Centralized output polarity for SIM (ACTIVE_HIGH assumption; GPIO18 is alarm logic signal only):
 constexpr bool kBuzzerActiveHigh = true;
 constexpr bool kAlarmLedActiveHigh = true;
+// Wokwi public simulation AP (https://docs.wokwi.com/guides/esp32-wifi); not a secret credential.
+constexpr bool kWifiConfigured = true;
+constexpr const char* kWifiSsid = "Wokwi-GUEST";
+constexpr const char* kWifiPassword = "";
+constexpr int32_t kWifiChannel = 6;
+constexpr const char* kWifiConfigSource = "sim_wokwi_guest";
 #elif defined(NODE_ENV_REAL)
 constexpr const char* kBuildEnvName = "real";
 constexpr const char* kExpectedMotionSensor = "PIR_HC_SR501";
@@ -71,6 +83,12 @@ constexpr bool kReedUseInternalPullup = true;
 // - NEVER drive a 5V or over-current buzzer directly from GPIO18; use active buzzer / 3.3V-compatible driver.
 constexpr bool kBuzzerActiveHigh = true;
 constexpr bool kAlarmLedActiveHigh = true;
+// REAL hardware must NOT hardcode user Wi-Fi credentials or auto-connect to Wokwi-GUEST.
+constexpr bool kWifiConfigured = false;
+constexpr const char* kWifiSsid = "";
+constexpr const char* kWifiPassword = "";
+constexpr int32_t kWifiChannel = 0;
+constexpr const char* kWifiConfigSource = "real_unconfigured";
 #endif
 
 }  // namespace node_profile
