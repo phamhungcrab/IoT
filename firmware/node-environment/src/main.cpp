@@ -4,6 +4,8 @@
 
 #include "command_guard.h"
 #include "dht_arduino_driver.h"
+#include "light_arduino_driver.h"
+#include "light_sensor.h"
 #include "node_automation.h"
 #include "node_profile.h"
 #include "temp_humidity_sensor.h"
@@ -14,9 +16,11 @@ namespace {
 #if defined(NODE_ENV_SIM)
 constexpr uint8_t kAdafruitDhtType = DHT22;
 constexpr node_env::DhtSensorKind kCompileTimeDhtKind = node_env::DhtSensorKind::DHT22;
+constexpr node_env::LightSensorKind kCompileTimeLightKind = node_env::LightSensorKind::LDR_ADC_SIM;
 #elif defined(NODE_ENV_REAL)
 constexpr uint8_t kAdafruitDhtType = DHT11;
 constexpr node_env::DhtSensorKind kCompileTimeDhtKind = node_env::DhtSensorKind::DHT11;
+constexpr node_env::LightSensorKind kCompileTimeLightKind = node_env::LightSensorKind::BH1750;
 #endif
 
 node_env::AutomationController g_automation;
@@ -28,10 +32,28 @@ node_env::TempHumiditySensor g_temp_hum_sensor(node_env::TempHumidityConfig{
     node_profile::kDhtStaleTimeoutMs,
 });
 
+#if defined(NODE_ENV_SIM)
+node_env::LdrAdcArduinoDriver g_light_driver(node_profile::kLdrAdcPin,
+                                             node_profile::kLightMaxValidLux);
+#elif defined(NODE_ENV_REAL)
+node_env::Bh1750ArduinoDriver g_light_driver(node_profile::kBh1750SdaPin,
+                                             node_profile::kBh1750SclPin,
+                                             node_profile::kBh1750I2cAddress);
+#endif
+node_env::LightSensor g_light_sensor(node_env::LightSensorConfig{
+    kCompileTimeLightKind,
+    node_profile::kLightSampleIntervalMs,
+    node_profile::kLightStaleTimeoutMs,
+    node_profile::kLightMaxValidLux,
+});
+
+bool g_light_begin_ok = false;
 uint32_t g_last_heartbeat_ms = 0;
 uint32_t g_heartbeat_seq = 0;
-bool g_has_logged_sensor = false;
-uint32_t g_last_sensor_log_ms = 0;
+bool g_has_logged_dht = false;
+uint32_t g_last_dht_log_ms = 0;
+bool g_has_logged_light = false;
+uint32_t g_last_light_log_ms = 0;
 
 void logBootBanner() {
     const node_env::AutomationState& auto_state = g_automation.state();
@@ -61,6 +83,28 @@ void logBootBanner() {
     Serial.print(F(" stale_ms="));
     Serial.println(g_temp_hum_sensor.config().stale_timeout_ms);
 
+    Serial.print(F("light_driver: sensor="));
+    Serial.print(node_env::LightSensor::sensorKindToString(kCompileTimeLightKind));
+    Serial.print(F(" sim_estimate="));
+    Serial.print(node_profile::kLightIsSimulation ? F("true") : F("false"));
+#if defined(NODE_ENV_SIM)
+    Serial.print(F(" adc_gpio="));
+    Serial.print(node_profile::kLdrAdcPin);
+#elif defined(NODE_ENV_REAL)
+    Serial.print(F(" sda="));
+    Serial.print(node_profile::kBh1750SdaPin);
+    Serial.print(F(" scl="));
+    Serial.print(node_profile::kBh1750SclPin);
+    Serial.print(F(" i2c_addr=0x"));
+    Serial.print(node_profile::kBh1750I2cAddress, HEX);
+    Serial.print(F(" init_ok="));
+    Serial.print(g_light_begin_ok ? F("true") : F("false"));
+#endif
+    Serial.print(F(" interval_ms="));
+    Serial.print(g_light_sensor.config().sample_interval_ms);
+    Serial.print(F(" stale_ms="));
+    Serial.println(g_light_sensor.config().stale_timeout_ms);
+
     Serial.print(F("automation_safe_boot: mode="));
     Serial.print(node_env::AutomationController::modeToString(auto_state.mode));
     Serial.print(F(" lamp_on="));
@@ -83,7 +127,7 @@ void logBootBanner() {
     Serial.println(F("========================================"));
 }
 
-void logSensorStatus(uint32_t now_ms, const node_env::TempHumidityReading& reading) {
+void logDhtStatus(uint32_t now_ms, const node_env::TempHumidityReading& reading) {
     const node_env::AutomationState& auto_state = g_automation.state();
 
     Serial.print(F("[sensor] type="));
@@ -110,6 +154,35 @@ void logSensorStatus(uint32_t now_ms, const node_env::TempHumidityReading& readi
 
     Serial.print(F(" fan="));
     Serial.print(auto_state.fan_on ? 1 : 0);
+    Serial.print(F(" health="));
+    Serial.print(node_env::AutomationController::healthToString(auto_state.sensor_health));
+    Serial.print(F(" uptime_ms="));
+    Serial.println(now_ms);
+}
+
+void logLightStatus(uint32_t now_ms, const node_env::LightReading& reading) {
+    const node_env::AutomationState& auto_state = g_automation.state();
+
+    Serial.print(F("[light] type="));
+    Serial.print(node_env::LightSensor::sensorKindToString(reading.sensor_kind));
+    Serial.print(F(" sim_estimate="));
+    Serial.print(reading.is_simulated_estimate ? F("true") : F("false"));
+    Serial.print(F(" status="));
+    Serial.print(node_env::LightSensor::statusToString(reading.status));
+
+    if (reading.valid) {
+        Serial.print(F(" lux="));
+        Serial.print(reading.lux, 1);
+    } else {
+        Serial.print(F(" error="));
+        Serial.print(node_env::LightSensor::errorToString(reading.error));
+        Serial.print(F(" failures="));
+        Serial.print(static_cast<unsigned long>(reading.consecutive_failures));
+        Serial.print(F(" lux=NA"));
+    }
+
+    Serial.print(F(" lamp="));
+    Serial.print(auto_state.lamp_on ? 1 : 0);
     Serial.print(F(" health="));
     Serial.print(node_env::AutomationController::healthToString(auto_state.sensor_health));
     Serial.print(F(" uptime_ms="));
@@ -145,6 +218,7 @@ void logHeartbeat(uint32_t now_ms) {
 void setup() {
     Serial.begin(node_profile::kSerialBaudRate);
     g_dht_driver.begin();
+    g_light_begin_ok = g_light_driver.begin();
     logBootBanner();
     g_last_heartbeat_ms = millis();
 }
@@ -152,21 +226,34 @@ void setup() {
 void loop() {
     const uint32_t now_ms = millis();
 
-    const node_env::DhtPollOutcome poll_outcome = g_temp_hum_sensor.poll(now_ms, g_dht_driver);
-    if (poll_outcome.attempted || poll_outcome.status_changed) {
+    const node_env::DhtPollOutcome dht_outcome = g_temp_hum_sensor.poll(now_ms, g_dht_driver);
+    const node_env::LightPollOutcome light_outcome = g_light_sensor.poll(now_ms, g_light_driver);
+
+    if (dht_outcome.attempted || dht_outcome.status_changed ||
+        light_outcome.attempted || light_outcome.status_changed) {
         node_env::SensorReading auto_reading{};
-        auto_reading.temperature_c = poll_outcome.reading.temperature_c;
-        auto_reading.temperature_valid = poll_outcome.reading.valid;
-        auto_reading.light_lux = 0.0f;
-        auto_reading.light_lux_valid = false;  // Light sensor (BH1750/LDR) is not integrated yet.
+        auto_reading.temperature_c = dht_outcome.reading.temperature_c;
+        auto_reading.temperature_valid = dht_outcome.reading.valid;
+        auto_reading.light_lux = light_outcome.reading.lux;
+        auto_reading.light_lux_valid = light_outcome.reading.valid;
         g_automation.evaluateSensors(auto_reading);
 
-        if (node_env::TempHumiditySensor::shouldEmitSerialLog(
-                g_has_logged_sensor, now_ms, g_last_sensor_log_ms, poll_outcome.status_changed,
+        if ((dht_outcome.attempted || dht_outcome.status_changed) &&
+            node_env::TempHumiditySensor::shouldEmitSerialLog(
+                g_has_logged_dht, now_ms, g_last_dht_log_ms, dht_outcome.status_changed,
                 node_profile::kSensorLogIntervalMs, node_profile::kDhtSampleIntervalMs)) {
-            logSensorStatus(now_ms, poll_outcome.reading);
-            g_has_logged_sensor = true;
-            g_last_sensor_log_ms = now_ms;
+            logDhtStatus(now_ms, dht_outcome.reading);
+            g_has_logged_dht = true;
+            g_last_dht_log_ms = now_ms;
+        }
+
+        if ((light_outcome.attempted || light_outcome.status_changed) &&
+            node_env::TempHumiditySensor::shouldEmitSerialLog(
+                g_has_logged_light, now_ms, g_last_light_log_ms, light_outcome.status_changed,
+                node_profile::kSensorLogIntervalMs, node_profile::kLightSampleIntervalMs)) {
+            logLightStatus(now_ms, light_outcome.reading);
+            g_has_logged_light = true;
+            g_last_light_log_ms = now_ms;
         }
     }
 
