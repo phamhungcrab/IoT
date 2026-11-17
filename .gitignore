@@ -54,3 +54,7 @@ certs/private/
 Thumbs.db
 *.tmp
 *.bak
+
+# Local AI Team controller metadata and instructions
+/.ai-team/
+/AGENTS.md
