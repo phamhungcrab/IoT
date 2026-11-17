@@ -12,6 +12,8 @@
 #include "node_profile.h"
 #include "temp_humidity_sensor.h"
 #include "utc_time.h"
+#include "wifi_arduino_adapter.h"
+#include "wifi_connection_manager.h"
 
 namespace {
 
@@ -61,6 +63,9 @@ node_env::LightSensor g_light_sensor(node_env::LightSensorConfig{
     node_profile::kLightStaleTimeoutMs,
     node_profile::kLightMaxValidLux,
 });
+node_env::ArduinoWiFiAdapter g_wifi_adapter;
+node_env::WiFiConnectionManager g_wifi_manager(
+    node_env::ArduinoWiFiAdapter::defaultConfigFromProfile());
 
 bool g_light_begin_ok = false;
 uint32_t g_last_heartbeat_ms = 0;
@@ -69,6 +74,9 @@ bool g_has_logged_dht = false;
 uint32_t g_last_dht_log_ms = 0;
 bool g_has_logged_light = false;
 uint32_t g_last_light_log_ms = 0;
+bool g_has_logged_wifi = false;
+bool g_wifi_log_pending = false;
+uint32_t g_last_wifi_log_ms = 0;
 
 void logBootBanner() {
     const node_env::AutomationState& auto_state = g_automation.state();
@@ -149,6 +157,23 @@ void logBootBanner() {
     Serial.print(static_cast<unsigned long>(g_command_guard.dedupCapacity()));
     Serial.print(F(" dedup_storage=ram_volatile_lost_on_reboot utc_format="));
     Serial.println(node_env::UtcParser::expectedFormat());
+
+    const node_env::WiFiStatusSnapshot& wifi_snap = g_wifi_manager.snapshot();
+    Serial.print(F("wifi_sta: config_source="));
+    Serial.print(node_profile::kWifiConfigSource);
+    Serial.print(F(" configured="));
+    Serial.print(wifi_snap.configured ? F("true") : F("false"));
+    Serial.print(F(" state="));
+    Serial.print(node_env::WiFiConnectionManager::stateToString(wifi_snap.state));
+    Serial.print(F(" channel="));
+    Serial.print(node_profile::kWifiChannel);
+    Serial.print(F(" timeout_ms="));
+    Serial.print(node_profile::kWifiConnectTimeoutMs);
+    Serial.print(F(" backoff_ms="));
+    Serial.print(node_profile::kWifiBackoffInitialMs);
+    Serial.print(F(".."));
+    Serial.print(node_profile::kWifiBackoffMaxMs);
+    Serial.println(F(" mqtt_transport=not_implemented"));
 
     Serial.print(F("cpu_freq_mhz="));
     Serial.print(getCpuFrequencyMhz());
@@ -239,8 +264,30 @@ void logActuatorTransition(uint32_t now_ms, const node_env::ActuatorSyncOutcome&
     Serial.println(now_ms);
 }
 
+void logWiFiStatus(uint32_t now_ms, const node_env::WiFiStatusSnapshot& snap) {
+    Serial.print(F("[wifi] state="));
+    Serial.print(node_env::WiFiConnectionManager::stateToString(snap.state));
+    Serial.print(F(" err="));
+    Serial.print(node_env::WiFiConnectionManager::errorToString(snap.last_error));
+    Serial.print(F(" connected="));
+    Serial.print(snap.connected ? 1 : 0);
+    Serial.print(F(" has_ip="));
+    Serial.print(snap.has_valid_ip ? 1 : 0);
+    Serial.print(F(" rssi_dbm="));
+    Serial.print(static_cast<int>(snap.rssi_dbm));
+    Serial.print(F(" attempts="));
+    Serial.print(static_cast<unsigned long>(snap.connect_attempts));
+    Serial.print(F(" failures="));
+    Serial.print(static_cast<unsigned long>(snap.connect_failures));
+    Serial.print(F(" backoff_ms="));
+    Serial.print(static_cast<unsigned long>(snap.current_backoff_ms));
+    Serial.print(F(" uptime_ms="));
+    Serial.println(now_ms);
+}
+
 void logHeartbeat(uint32_t now_ms) {
     const node_env::AutomationState& auto_state = g_automation.state();
+    const node_env::WiFiStatusSnapshot& wifi_snap = g_wifi_manager.snapshot();
 
     ++g_heartbeat_seq;
     Serial.print(F("[heartbeat] node="));
@@ -255,7 +302,13 @@ void logHeartbeat(uint32_t now_ms) {
     Serial.print(auto_state.fan_on ? 1 : 0);
     Serial.print(F(" health="));
     Serial.print(node_env::AutomationController::healthToString(auto_state.sensor_health));
-    Serial.print(F(" seq="));
+    Serial.print(F(" wifi_state="));
+    Serial.print(node_env::WiFiConnectionManager::stateToString(wifi_snap.state));
+    Serial.print(F(" wifi_connected="));
+    Serial.print(wifi_snap.connected ? 1 : 0);
+    Serial.print(F(" wifi_has_ip="));
+    Serial.print(wifi_snap.has_valid_ip ? 1 : 0);
+    Serial.print(F(" mqtt_online=false telemetry_published=false seq="));
     Serial.print(g_heartbeat_seq);
     Serial.print(F(" uptime_ms="));
     Serial.print(now_ms);
@@ -270,12 +323,28 @@ void setup() {
     Serial.begin(node_profile::kSerialBaudRate);
     g_dht_driver.begin();
     g_light_begin_ok = g_light_driver.begin();
+    g_wifi_manager.begin(g_wifi_adapter);
     logBootBanner();
     g_last_heartbeat_ms = millis();
 }
 
 void loop() {
     const uint32_t now_ms = millis();
+
+    const node_env::WiFiStepOutcome wifi_outcome = g_wifi_manager.tick(now_ms, g_wifi_adapter);
+    if (wifi_outcome.state_changed) {
+        g_wifi_log_pending = true;
+    }
+    if (wifi_outcome.current_state != node_env::WiFiState::UNCONFIGURED &&
+        g_wifi_log_pending &&
+        node_env::WiFiConnectionManager::shouldEmitSerialLog(
+            g_has_logged_wifi, now_ms, g_last_wifi_log_ms, true,
+            node_profile::kWifiLogIntervalMs)) {
+        logWiFiStatus(now_ms, wifi_outcome.snapshot);
+        g_has_logged_wifi = true;
+        g_last_wifi_log_ms = now_ms;
+        g_wifi_log_pending = false;
+    }
 
     const node_env::DhtPollOutcome dht_outcome = g_temp_hum_sensor.poll(now_ms, g_dht_driver);
     const node_env::LightPollOutcome light_outcome = g_light_sensor.poll(now_ms, g_light_driver);

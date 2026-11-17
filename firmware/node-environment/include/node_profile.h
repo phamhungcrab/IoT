@@ -29,18 +29,36 @@ constexpr uint8_t kFanGpioPin = 25U;   // REAL: MOSFET gate/driver signal (5V fa
 constexpr bool kActuatorActiveHigh = true;
 constexpr uint32_t kSensorLogIntervalMs = 5000UL;
 
+// Wi-Fi Station timing and rate-limited logging defaults (non-blocking loop tick).
+constexpr uint32_t kWifiConnectTimeoutMs = 10000UL;
+constexpr uint32_t kWifiBackoffInitialMs = 1000UL;
+constexpr uint32_t kWifiBackoffMaxMs = 15000UL;
+constexpr uint32_t kWifiLogIntervalMs = 5000UL;
+
 #if defined(NODE_ENV_SIM)
 constexpr const char* kBuildEnvName = "sim";
 constexpr const char* kExpectedTempHumSensor = "DHT22";
 constexpr bool kDhtIsSimulation = true;
 constexpr const char* kExpectedLightSensor = "LDR";
 constexpr bool kLightIsSimulation = true;
+// Wokwi public simulation AP (https://docs.wokwi.com/guides/esp32-wifi); not a secret credential.
+constexpr bool kWifiConfigured = true;
+constexpr const char* kWifiSsid = "Wokwi-GUEST";
+constexpr const char* kWifiPassword = "";
+constexpr int32_t kWifiChannel = 6;
+constexpr const char* kWifiConfigSource = "sim_wokwi_guest";
 #elif defined(NODE_ENV_REAL)
 constexpr const char* kBuildEnvName = "real";
 constexpr const char* kExpectedTempHumSensor = "DHT11";
 constexpr bool kDhtIsSimulation = false;
 constexpr const char* kExpectedLightSensor = "BH1750";
 constexpr bool kLightIsSimulation = false;
+// REAL hardware must NOT hardcode user Wi-Fi credentials or auto-connect to Wokwi-GUEST.
+constexpr bool kWifiConfigured = false;
+constexpr const char* kWifiSsid = "";
+constexpr const char* kWifiPassword = "";
+constexpr int32_t kWifiChannel = 0;
+constexpr const char* kWifiConfigSource = "real_unconfigured";
 #endif
 
 }  // namespace node_profile
