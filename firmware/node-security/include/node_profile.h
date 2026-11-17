@@ -21,6 +21,11 @@ constexpr uint8_t kPirInputPin = 27U;
 constexpr uint8_t kReedSwitchInputPin = 32U;
 constexpr uint32_t kInputSampleIntervalMs = 10UL;
 
+// Digital alarm output pins (ESP-WROOM-32 DevKit; 3.3V logic only).
+// Servo (planned GPIO19) and physical HOME/AWAY switch (planned GPIO33) remain disabled.
+constexpr uint8_t kBuzzerOutputPin = 18U;
+constexpr uint8_t kAlarmLedOutputPin = 26U;
+
 #if defined(NODE_ENV_SIM)
 constexpr const char* kBuildEnvName = "sim";
 constexpr const char* kExpectedMotionSensor = "PIR";
@@ -34,6 +39,9 @@ constexpr const char* kExpectedServo = "SERVO";
 constexpr bool kPirMotionActiveHigh = true;
 constexpr bool kReedDoorOpenHigh = true;
 constexpr bool kReedUseInternalPullup = true;
+// Centralized output polarity for SIM (ACTIVE_HIGH assumption; GPIO18 is alarm logic signal only):
+constexpr bool kBuzzerActiveHigh = true;
+constexpr bool kAlarmLedActiveHigh = true;
 #elif defined(NODE_ENV_REAL)
 constexpr const char* kBuildEnvName = "real";
 constexpr const char* kExpectedMotionSensor = "PIR_HC_SR501";
@@ -47,6 +55,10 @@ constexpr const char* kExpectedServo = "SG90";
 constexpr bool kPirMotionActiveHigh = true;
 constexpr bool kReedDoorOpenHigh = true;
 constexpr bool kReedUseInternalPullup = true;
+// Centralized output polarity for REAL (ACTIVE_HIGH assumption; verify physical active buzzer/3.3V driver & LED wiring):
+// - NEVER drive a 5V or over-current buzzer directly from GPIO18; use active buzzer / 3.3V-compatible driver.
+constexpr bool kBuzzerActiveHigh = true;
+constexpr bool kAlarmLedActiveHigh = true;
 #endif
 
 }  // namespace node_profile
