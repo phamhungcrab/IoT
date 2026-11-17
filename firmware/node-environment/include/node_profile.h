@@ -24,6 +24,9 @@ constexpr uint8_t kLdrAdcPin = 34U;  // ADC1 input-only; safe with Wi-Fi (never 
 constexpr uint32_t kLightSampleIntervalMs = 1000UL;
 constexpr uint32_t kLightStaleTimeoutMs = 5000UL;
 constexpr float kLightMaxValidLux = 150000.0f;
+constexpr uint8_t kLampGpioPin = 26U;  // Digital output LED
+constexpr uint8_t kFanGpioPin = 25U;   // REAL: MOSFET gate/driver signal (5V fan); SIM: fan indicator LED
+constexpr bool kActuatorActiveHigh = true;
 constexpr uint32_t kSensorLogIntervalMs = 5000UL;
 
 #if defined(NODE_ENV_SIM)

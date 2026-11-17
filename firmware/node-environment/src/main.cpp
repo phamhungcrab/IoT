@@ -4,8 +4,10 @@
 
 #include "command_guard.h"
 #include "dht_arduino_driver.h"
+#include "gpio_arduino_sink.h"
 #include "light_arduino_driver.h"
 #include "light_sensor.h"
+#include "node_actuators.h"
 #include "node_automation.h"
 #include "node_profile.h"
 #include "temp_humidity_sensor.h"
@@ -17,14 +19,27 @@ namespace {
 constexpr uint8_t kAdafruitDhtType = DHT22;
 constexpr node_env::DhtSensorKind kCompileTimeDhtKind = node_env::DhtSensorKind::DHT22;
 constexpr node_env::LightSensorKind kCompileTimeLightKind = node_env::LightSensorKind::LDR_ADC_SIM;
+constexpr const char* kFanOutputRole = "sim_fan_indicator_led";
 #elif defined(NODE_ENV_REAL)
 constexpr uint8_t kAdafruitDhtType = DHT11;
 constexpr node_env::DhtSensorKind kCompileTimeDhtKind = node_env::DhtSensorKind::DHT11;
 constexpr node_env::LightSensorKind kCompileTimeLightKind = node_env::LightSensorKind::BH1750;
+constexpr const char* kFanOutputRole = "mosfet_gate_driver_5v_fan";
 #endif
+
+constexpr node_env::ActuatorPolarity kActuatorPolarity =
+    node_profile::kActuatorActiveHigh ? node_env::ActuatorPolarity::ACTIVE_HIGH
+                                      : node_env::ActuatorPolarity::ACTIVE_LOW;
 
 node_env::AutomationController g_automation;
 node_env::CommandGuard g_command_guard;
+node_env::ArduinoGpioSink g_gpio_sink;
+node_env::NodeActuatorSync g_actuator_sync(node_env::ActuatorPinConfig{
+    node_profile::kLampGpioPin,
+    node_profile::kFanGpioPin,
+    kActuatorPolarity,
+    kActuatorPolarity,
+});
 node_env::DhtArduinoDriver g_dht_driver(node_profile::kDhtDataPin, kAdafruitDhtType);
 node_env::TempHumiditySensor g_temp_hum_sensor(node_env::TempHumidityConfig{
     kCompileTimeDhtKind,
@@ -57,6 +72,7 @@ uint32_t g_last_light_log_ms = 0;
 
 void logBootBanner() {
     const node_env::AutomationState& auto_state = g_automation.state();
+    const node_env::ActuatorOutputs& act_out = g_actuator_sync.outputs();
 
     Serial.println();
     Serial.println(F("========================================"));
@@ -104,6 +120,21 @@ void logBootBanner() {
     Serial.print(g_light_sensor.config().sample_interval_ms);
     Serial.print(F(" stale_ms="));
     Serial.println(g_light_sensor.config().stale_timeout_ms);
+
+    Serial.print(F("actuators: lamp_gpio="));
+    Serial.print(g_actuator_sync.config().lamp_pin);
+    Serial.print(F(" fan_gpio="));
+    Serial.print(g_actuator_sync.config().fan_pin);
+    Serial.print(F(" fan_role="));
+    Serial.print(kFanOutputRole);
+    Serial.print(F(" polarity="));
+    Serial.print(node_env::NodeActuatorSync::polarityToString(kActuatorPolarity));
+    Serial.print(F(" safe_boot_init="));
+    Serial.print(act_out.initialized ? F("true") : F("false"));
+    Serial.print(F(" lamp_level="));
+    Serial.print(act_out.lamp_level_high ? F("HIGH") : F("LOW"));
+    Serial.print(F(" fan_level="));
+    Serial.println(act_out.fan_level_high ? F("HIGH") : F("LOW"));
 
     Serial.print(F("automation_safe_boot: mode="));
     Serial.print(node_env::AutomationController::modeToString(auto_state.mode));
@@ -189,6 +220,25 @@ void logLightStatus(uint32_t now_ms, const node_env::LightReading& reading) {
     Serial.println(now_ms);
 }
 
+void logActuatorTransition(uint32_t now_ms, const node_env::ActuatorSyncOutcome& outcome) {
+    const node_env::AutomationState& auto_state = g_automation.state();
+
+    Serial.print(F("[actuator] mode="));
+    Serial.print(node_env::AutomationController::modeToString(auto_state.mode));
+    Serial.print(F(" lamp_gpio="));
+    Serial.print(g_actuator_sync.config().lamp_pin);
+    Serial.print(F(" lamp="));
+    Serial.print(outcome.outputs.lamp_on ? 1 : 0);
+    Serial.print(F(" fan_gpio="));
+    Serial.print(g_actuator_sync.config().fan_pin);
+    Serial.print(F(" fan="));
+    Serial.print(outcome.outputs.fan_on ? 1 : 0);
+    Serial.print(F(" health="));
+    Serial.print(node_env::AutomationController::healthToString(auto_state.sensor_health));
+    Serial.print(F(" uptime_ms="));
+    Serial.println(now_ms);
+}
+
 void logHeartbeat(uint32_t now_ms) {
     const node_env::AutomationState& auto_state = g_automation.state();
 
@@ -216,6 +266,7 @@ void logHeartbeat(uint32_t now_ms) {
 }  // namespace
 
 void setup() {
+    g_actuator_sync.beginSafeOff(g_gpio_sink);
     Serial.begin(node_profile::kSerialBaudRate);
     g_dht_driver.begin();
     g_light_begin_ok = g_light_driver.begin();
@@ -255,6 +306,12 @@ void loop() {
             g_has_logged_light = true;
             g_last_light_log_ms = now_ms;
         }
+    }
+
+    const node_env::ActuatorSyncOutcome act_outcome =
+        g_actuator_sync.sync(g_automation.state(), g_gpio_sink);
+    if (act_outcome.changed) {
+        logActuatorTransition(now_ms, act_outcome);
     }
 
     // Unsigned delta preserves correctness across the 32-bit millis() rollover.
