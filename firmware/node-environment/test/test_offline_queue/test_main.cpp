@@ -6,15 +6,73 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <string>
 #include <type_traits>
+#include <vector>
 
+#include "node_automation.h"
 #include "offline_fifo_queue.h"
 
 using node_env::BoundedFifoQueue;
 using node_env::QueuePushStatus;
+using node_env::SensorReading;
+using node_env::is_valid_queue_payload;
+using node_env::is_valid_queue_payload_v;
 using node_env::queuePushStatusToString;
 
 namespace {
+
+// Pure C-style POD (trivially default-constructible, trivially copyable, trivially destructible).
+struct PureTrivialPod {
+    uint64_t uptime_ms;
+    int32_t seq;
+    float value;
+    bool valid;
+};
+
+// Custom type whose copy constructor/assignment dynamically allocates memory (MUST be rejected).
+struct CustomHeapCopyType {
+    char* buffer = nullptr;
+    size_t len = 0U;
+
+    CustomHeapCopyType() = default;
+    CustomHeapCopyType(const CustomHeapCopyType& other) : len(other.len) {
+        if (other.buffer != nullptr) {
+            buffer = new char[len + 1U];
+            std::memcpy(buffer, other.buffer, len + 1U);
+        }
+    }
+    CustomHeapCopyType& operator=(const CustomHeapCopyType& other) {
+        if (this != &other) {
+            delete[] buffer;
+            buffer = nullptr;
+            len = other.len;
+            if (other.buffer != nullptr) {
+                buffer = new char[len + 1U];
+                std::memcpy(buffer, other.buffer, len + 1U);
+            }
+        }
+        return *this;
+    }
+    ~CustomHeapCopyType() { delete[] buffer; }
+};
+
+// Custom type with non-trivial copy assignment even with trivial destructor (MUST be rejected).
+struct CustomCopyAssignOnlyType {
+    int32_t code = 0;
+    CustomCopyAssignOnlyType() = default;
+    CustomCopyAssignOnlyType(const CustomCopyAssignOnlyType&) = default;
+    CustomCopyAssignOnlyType& operator=(const CustomCopyAssignOnlyType& other) {
+        code = other.code;
+        return *this;
+    }
+    ~CustomCopyAssignOnlyType() = default;
+};
+
+struct StructWithStdString {
+    uint32_t seq = 0U;
+    std::string text;
+};
 
 // Test-only POD snapshot model (NOT a frozen production telemetry/ThingsBoard contract).
 struct TestSnapshotPod {
@@ -31,6 +89,29 @@ struct TestSnapshotPod {
     uint32_t fault_mask = 0U;
     char payload[48]{};
 };
+
+// Compile-time payload contract checks: valid value-only snapshots accepted; heap/pointer types rejected.
+static_assert(is_valid_queue_payload<PureTrivialPod>::value, "PureTrivialPod must be valid.");
+static_assert(is_valid_queue_payload<TestSnapshotPod>::value, "TestSnapshotPod must be valid.");
+static_assert(is_valid_queue_payload<SensorReading>::value, "SensorReading must be valid.");
+static_assert(is_valid_queue_payload<int32_t>::value, "Scalar integer must be valid.");
+static_assert(is_valid_queue_payload_v<uint64_t>, "Variable template trait must accept uint64_t.");
+
+static_assert(!is_valid_queue_payload<std::string>::value, "std::string must be rejected.");
+static_assert(!is_valid_queue_payload<std::vector<uint8_t>>::value,
+              "std::vector must be rejected.");
+static_assert(!is_valid_queue_payload<CustomHeapCopyType>::value,
+              "Custom heap-copy type must be rejected.");
+static_assert(!is_valid_queue_payload<CustomCopyAssignOnlyType>::value,
+              "Custom non-trivial copy-assign type must be rejected.");
+static_assert(!is_valid_queue_payload<StructWithStdString>::value,
+              "Struct containing std::string must be rejected.");
+static_assert(!is_valid_queue_payload<int*>::value, "Raw pointer int* must be rejected.");
+static_assert(!is_valid_queue_payload<const char*>::value, "Raw pointer const char* must be rejected.");
+static_assert(!is_valid_queue_payload<TestSnapshotPod&>::value, "Reference type must be rejected.");
+static_assert(!is_valid_queue_payload<const TestSnapshotPod>::value, "const type must be rejected.");
+static_assert(!is_valid_queue_payload<char[16]>::value, "Raw array type must be rejected.");
+static_assert(!is_valid_queue_payload<void>::value, "void must be rejected.");
 
 TestSnapshotPod makeTestPod(uint64_t uptime_ms,
                             bool valid,
@@ -384,13 +465,72 @@ void test_value_copy_ownership_and_self_push_safety(void) {
     TEST_ASSERT_EQUAL_UINT64(555ULL, out.uptime_ms);
     TEST_ASSERT_EQUAL_STRING("stack-owned-payload", out.payload);
 
-    // Copying the queue creates an independent value copy.
+    // Copying and copy-assigning the queue creates an independent value copy.
     queue.push(makeTestPod(111ULL, true, "orig"));
     BoundedFifoQueue<TestSnapshotPod, 4U> queue_copy(queue);
     TEST_ASSERT_TRUE(queue_copy.pop());
     TEST_ASSERT_TRUE(queue_copy.empty());
     TEST_ASSERT_EQUAL_UINT32(1U, static_cast<uint32_t>(queue.size()));
     TEST_ASSERT_EQUAL_UINT64(111ULL, queue.peek()->uptime_ms);
+
+    queue_copy = queue;
+    TEST_ASSERT_EQUAL_UINT32(1U, static_cast<uint32_t>(queue_copy.size()));
+    TEST_ASSERT_EQUAL_UINT64(111ULL, queue_copy.peek()->uptime_ms);
+}
+
+void test_payload_trait_and_trivial_pod_sensor_reading_acceptance(void) {
+    TEST_ASSERT_TRUE(is_valid_queue_payload<PureTrivialPod>::value);
+    TEST_ASSERT_TRUE(is_valid_queue_payload<TestSnapshotPod>::value);
+    TEST_ASSERT_TRUE(is_valid_queue_payload<SensorReading>::value);
+    TEST_ASSERT_TRUE(is_valid_queue_payload<int32_t>::value);
+
+    TEST_ASSERT_FALSE(is_valid_queue_payload<std::string>::value);
+    TEST_ASSERT_FALSE(is_valid_queue_payload<std::vector<uint8_t>>::value);
+    TEST_ASSERT_FALSE(is_valid_queue_payload<CustomHeapCopyType>::value);
+    TEST_ASSERT_FALSE(is_valid_queue_payload<CustomCopyAssignOnlyType>::value);
+    TEST_ASSERT_FALSE(is_valid_queue_payload<StructWithStdString>::value);
+    TEST_ASSERT_FALSE(is_valid_queue_payload<int*>::value);
+    TEST_ASSERT_FALSE(is_valid_queue_payload<const char*>::value);
+
+    BoundedFifoQueue<PureTrivialPod, 4U> pod_q;
+    TEST_ASSERT_TRUE((BoundedFifoQueue<PureTrivialPod, 4U>::kIsTriviallyDefaultConstructible));
+    pod_q.push(PureTrivialPod{1000ULL, 1, 27.5f, true});
+    pod_q.push(PureTrivialPod{2000ULL, 2, std::numeric_limits<float>::quiet_NaN(), false});
+    PureTrivialPod p_out{};
+    TEST_ASSERT_TRUE(pod_q.pop(&p_out));
+    TEST_ASSERT_EQUAL_INT32(1, p_out.seq);
+    TEST_ASSERT_TRUE(p_out.valid);
+    TEST_ASSERT_TRUE(pod_q.pop(&p_out));
+    TEST_ASSERT_EQUAL_INT32(2, p_out.seq);
+    TEST_ASSERT_FALSE(p_out.valid);
+    TEST_ASSERT_TRUE(std::isnan(p_out.value));
+
+    BoundedFifoQueue<SensorReading, 4U> sensor_q;
+    SensorReading invalid_reading{};
+    invalid_reading.temperature_c = std::numeric_limits<float>::quiet_NaN();
+    invalid_reading.temperature_valid = false;
+    invalid_reading.light_lux = 0.0f;
+    invalid_reading.light_lux_valid = false;
+    sensor_q.push(invalid_reading);
+
+    SensorReading s_out{};
+    TEST_ASSERT_TRUE(sensor_q.pop(&s_out));
+    TEST_ASSERT_FALSE(s_out.temperature_valid);
+    TEST_ASSERT_TRUE(std::isnan(s_out.temperature_c));
+    TEST_ASSERT_FALSE(s_out.light_lux_valid);
+
+    BoundedFifoQueue<int32_t, 3U> int_q;
+    int_q.push(-42);
+    int_q.push(0);
+    int_q.push(77);
+    int_q.push(99);
+    int32_t i_out = 0;
+    TEST_ASSERT_TRUE(int_q.pop(&i_out));
+    TEST_ASSERT_EQUAL_INT32(0, i_out);
+    TEST_ASSERT_TRUE(int_q.pop(&i_out));
+    TEST_ASSERT_EQUAL_INT32(77, i_out);
+    TEST_ASSERT_TRUE(int_q.pop(&i_out));
+    TEST_ASSERT_EQUAL_INT32(99, i_out);
 }
 
 void test_preserves_invalid_nan_and_sim_ldr_fields_without_mutation(void) {
@@ -464,5 +604,6 @@ int main(int argc, char** argv) {
     RUN_TEST(test_peek_non_consuming_failed_send_retains_and_ack_pops_one);
     RUN_TEST(test_value_copy_ownership_and_self_push_safety);
     RUN_TEST(test_preserves_invalid_nan_and_sim_ldr_fields_without_mutation);
+    RUN_TEST(test_payload_trait_and_trivial_pod_sensor_reading_acceptance);
     return UNITY_END();
 }
