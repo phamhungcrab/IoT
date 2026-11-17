@@ -6,6 +6,7 @@
 > **Trạng thái tài liệu:** Phương án kỹ thuật để trao đổi và triển khai; **chưa phải nhật ký đã lắp ráp hay kết quả nghiệm thu**. **Cập nhật linh kiện:** Node A sử dụng **DHT11 đã có sẵn**, thay cho phương án SHT31/DHT22 nêu trong BT02.  
 > **Tài liệu gốc của nhóm:** [Bao_cao_BT02_IoT.docx](Bao_cao_BT02_IoT.docx).  
 > **Phạm vi:** Chỉ mảng phần cứng, ESP32, firmware, mô phỏng và giao tiếp từ thiết bị tới broker; Node.js/PostgreSQL/Android do các thành viên khác phụ trách.
+> **Cảnh báo chuyển đổi giao tiếp (`LEGACY` vs `DRAFT`):** Mô hình Mosquitto + `smarthome/v1/...` bên dưới (Mục 2 và Mục 7) hiện là tài liệu **`LEGACY / REFERENCE`**. Hướng đề xuất ThingsBoard nằm tại [contracts/thingsboard-v1.md](../contracts/thingsboard-v1.md) (`DRAFT / PROPOSED`, **`TB-DEC-01`..`TB-DEC-09` đang `OPEN`**); xem ghi chú chi tiết trước [Mục 7](#7-hợp-đồng-mqtt-sơ-bộ-cho-backend-chưa-chốt) và [HANDOFF_BACKEND_ANDROID.md](HANDOFF_BACKEND_ANDROID.md).
 
 ## 1. Mục tiêu và ranh giới trách nhiệm
 
@@ -214,6 +215,11 @@ Mỗi node là một **project PlatformIO riêng**, có diagram.json cùng cấp
 Đối với Wokwi web, Wi-Fi ảo mặc định là **Wokwi-GUEST**. Khi chạy ESP32 thật, cấu hình SSID/mật khẩu riêng và địa chỉ broker trong LAN; tuyệt đối không hardcode mật khẩu/token thật trong commit public.
 
 **Để ESP32 mô phỏng nói chuyện với broker chạy trên PC:** Wokwi Public Gateway không truy cập localhost của cậu; phải xác minh Private IoT Gateway / Wokwi VS Code gateway và dùng địa chỉ đích phù hợp (ví dụ host.wokwi.internal khi chạy theo cách Wokwi tài liệu). Trước khi giao các thành viên khác, cần chứng minh được kết nối bằng một MQTT publish/subscribe thử nghiệm. Nếu điều kiện license/gateway không đáp ứng, dùng broker từ xa dành riêng môi trường test hoặc hai ESP32 thật – không mở broker công khai không xác thực.
+
+> **CẢNH BÁO CHUYỂN ĐỔI KIẾN TRÚC GIAO TIẾP (`LEGACY` vs ThingsBoard `DRAFT`):**
+> - **Mô hình cũ là `LEGACY / REFERENCE`:** Các mô tả Mosquitto + Node.js/Express + 12 custom topic `smarthome/v1/{device_id}/...` trong Mục 7 bên dưới và [contracts/mqtt-v1.md](../contracts/mqtt-v1.md) chỉ giữ lại làm baseline lịch sử về ngữ nghĩa dữ liệu và biên an toàn, **không còn là mặc định đã chốt để tích hợp mới với ThingsBoard**.
+> - **Hướng chuyển đổi đang đề xuất (`DRAFT / PROPOSED`):** Nhóm dự kiến chuyển sang **ThingsBoard Device Provisioning** và **ThingsBoard built-in MQTT API** theo [contracts/thingsboard-v1.md](../contracts/thingsboard-v1.md) (và [HANDOFF_BACKEND_ANDROID.md](HANDOFF_BACKEND_ANDROID.md)). ThingsBoard dùng namespace riêng (`v1/devices/me/telemetry`, `v1/devices/me/attributes`, `v1/devices/me/rpc/request/+`) nên **không tương thích trực tiếp trên wire với 12 topic `smarthome/v1/...`**. Tài liệu chuyển đổi vẫn ở trạng thái **`DRAFT / PROPOSED`** và toàn bộ **`TB-DEC-01`..`TB-DEC-09`** hiện **`OPEN`** (chưa được nhóm phê duyệt).
+> - **Hiện trạng firmware thực tế:** Source Node A/Node B hiện mới có cảm biến, actuators, edge rules cục bộ, `CommandGuard`, `UtcParser`, `WiFiConnectionManager` (non-blocking STA) và bounded offline RAM queues; **chưa triển khai hoặc runtime-verify** MQTT client, ThingsBoard provisioning, TLS, SNTP, JSON transport, live telemetry/RPC và lưu trữ credential NVS. Cả hai bản `REAL` đang **`UNCONFIGURED` về Wi-Fi** (không chứa credential thật trong repository). Edge rules của Node A/Node B tiếp tục chạy độc lập offline ở mức source/unit-test/build, còn **runtime Wokwi và ESP32 thật hiện `NOT_VERIFIED`**.
 
 ## 7. Hợp đồng MQTT sơ bộ cho backend (CHƯA CHỐT)
 

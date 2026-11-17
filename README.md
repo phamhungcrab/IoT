@@ -4,6 +4,12 @@
 >
 > **Trạng thái:** Đang trong giai đoạn phân tích, thiết kế và phát triển. Các chức năng, công nghệ và chỉ tiêu bên dưới là **kế hoạch dự kiến**, chưa phải thông báo rằng hệ thống đã được triển khai hoàn chỉnh.
 
+> **Cảnh báo chuyển đổi kiến trúc (`LEGACY` vs ThingsBoard `DRAFT`):**
+>
+> Các mô tả dùng **Mosquitto + Node.js/Express + 12 custom topic `smarthome/v1/{device_id}/...`** trong tài liệu này và [contracts/mqtt-v1.md](contracts/mqtt-v1.md) là kiến trúc **`LEGACY / REFERENCE`** để đối chiếu ngữ nghĩa dữ liệu lịch sử, **không còn là mặc định đã chốt** cho hướng tích hợp mới. Nhóm đang đề xuất chuyển sang **ThingsBoard Device Provisioning** và **ThingsBoard built-in MQTT API** (`v1/devices/me/telemetry`, `v1/devices/me/attributes`, `v1/devices/me/rpc/request/+`, không tương thích trực tiếp trên wire với `smarthome/v1/...`), tuy nhiên đặc tả [contracts/thingsboard-v1.md](contracts/thingsboard-v1.md) hiện ở trạng thái **`DRAFT / PROPOSED`** và toàn bộ quyết định **`TB-DEC-01`..`TB-DEC-09`** vẫn **`OPEN`** (chưa được nhóm phê duyệt; xem thêm [docs/HANDOFF_BACKEND_ANDROID.md](docs/HANDOFF_BACKEND_ANDROID.md)).
+>
+> **Hiện trạng firmware thực tế:** Source Node A/Node B mới hoàn thiện lớp cảm biến, actuator, edge rules (`AUTO`/`MANUAL`, `HOME`/`AWAY`), `CommandGuard`, `UtcParser`, `WiFiConnectionManager` (non-blocking STA) và bounded offline RAM queues; **chưa triển khai hoặc runtime-verify** MQTT client, ThingsBoard provisioning, TLS, SNTP, JSON transport, live telemetry/RPC và lưu trữ credential NVS. Cả hai bản `REAL` hiện **`UNCONFIGURED` về Wi-Fi** (không chứa credential thật trong repo); edge rules vẫn chạy độc lập offline ở mức source/unit-test/build, còn **runtime trên Wokwi và ESP32 thật hiện chưa được xác minh (`NOT_VERIFIED`)**.
+
 ## 1. Giới thiệu
 
 Dự án hướng tới xây dựng một hệ thống nhà thông minh cho phép người dùng theo dõi các thông số môi trường, quan sát trạng thái thiết bị và điều khiển các cơ cấu chấp hành bằng điện thoại Android.
