@@ -3,11 +3,13 @@
 
 #include "arduino_security_inputs.h"
 #include "arduino_security_outputs.h"
+#include "arduino_servo_output.h"
 #include "command_guard.h"
 #include "node_profile.h"
 #include "node_security.h"
 #include "security_inputs.h"
 #include "security_outputs.h"
+#include "security_servo.h"
 #include "utc_time.h"
 
 namespace {
@@ -21,16 +23,21 @@ node_sec::SecurityInputSampler g_input_sampler(
 node_sec_arduino::ArduinoAlarmOutputSink g_output_sink;
 node_sec::AlarmOutputSync g_alarm_outputs(
     node_sec_arduino::ArduinoAlarmOutputSink::defaultOutputConfigFromProfile());
+node_sec_arduino::ArduinoServoOutputSink g_servo_sink;
+node_sec::ServoOutputSync g_servo_outputs(
+    node_sec_arduino::ArduinoServoOutputSink::defaultConfigFromProfile());
 uint32_t g_last_heartbeat_ms = 0;
 uint32_t g_heartbeat_seq = 0;
 bool g_last_input_fault_logged = false;
+bool g_last_servo_fault_logged = false;
 
-void logBootBanner(bool inputs_initialized, bool outputs_initialized) {
+void logBootBanner(bool inputs_initialized, bool outputs_initialized, bool servo_ready) {
     const node_sec::SecurityState& sec_state = g_security.state();
     const node_sec::SecurityInputPinConfig& pin_cfg = g_input_source.pins();
     const node_sec::SecurityInputSamplerConfig& sampler_cfg = g_input_sampler.config();
     const node_sec::AlarmOutputConfig& output_cfg = g_alarm_outputs.config();
     const node_sec::AlarmOutputLevels output_levels = g_alarm_outputs.currentLevels();
+    const node_sec::ServoOutputConfig& servo_cfg = g_servo_outputs.config();
 
     Serial.println();
     Serial.println(F("========================================"));
@@ -86,8 +93,25 @@ void logBootBanner(bool inputs_initialized, bool outputs_initialized) {
     Serial.print(F(" led_active="));
     Serial.print(output_cfg.polarity.alarm_led_active_high ? F("HIGH") : F("LOW"));
     Serial.print(F(" led_level="));
-    Serial.print(output_levels.alarm_led_level_high ? F("HIGH") : F("LOW"));
-    Serial.println(F(" servo_gpio19=disabled"));
+    Serial.println(output_levels.alarm_led_level_high ? F("HIGH") : F("LOW"));
+
+    Serial.print(F("servo_gpio: ready="));
+    Serial.print(servo_ready ? F("true") : F("false"));
+    Serial.print(F(" attached="));
+    Serial.print(g_servo_sink.isAttached() ? F("true") : F("false"));
+    Serial.print(F(" pin="));
+    Serial.print(servo_cfg.servo_pin);
+    Serial.print(F(" freq_hz="));
+    Serial.print(servo_cfg.pwm_freq_hz);
+    Serial.print(F(" pulse_us="));
+    Serial.print(servo_cfg.min_pulse_us);
+    Serial.print(F(".."));
+    Serial.print(servo_cfg.max_pulse_us);
+    Serial.print(F(" safe_deg="));
+    Serial.print(servo_cfg.safety.min_angle_deg);
+    Serial.print(F(".."));
+    Serial.print(servo_cfg.safety.max_angle_deg);
+    Serial.println(F(" runtime_command_source=none_compiled_only"));
 
     Serial.print(F("security_safe_boot: mode="));
     Serial.print(node_sec::SecurityController::modeToString(sec_state.mode));
@@ -126,6 +150,38 @@ void logAlarmOutputSync(const node_sec::AlarmOutputSyncOutcome& outcome, uint32_
     Serial.print(outcome.levels.alarm_led_level_high ? F("HIGH") : F("LOW"));
     Serial.print(F(" uptime_ms="));
     Serial.println(now_ms);
+}
+
+void logServoOutputSync(const node_sec::ServoOutputSyncOutcome& outcome, uint32_t now_ms) {
+    if (outcome.error != node_sec::ServoSyncError::NONE) {
+        if (!g_last_servo_fault_logged) {
+            g_last_servo_fault_logged = true;
+            Serial.print(F("[servo_fault] error="));
+            Serial.print(node_sec::ServoOutputSync::errorToString(outcome.error));
+            Serial.print(F(" target_deg="));
+            Serial.print(outcome.target_angle_deg);
+            Serial.print(F(" failures="));
+            Serial.print(outcome.consecutive_failures);
+            Serial.print(F(" fault_latched="));
+            Serial.print(outcome.fault_latched ? F("true") : F("false"));
+            Serial.print(F(" uptime_ms="));
+            Serial.println(now_ms);
+        }
+        return;
+    }
+
+    if (g_last_servo_fault_logged) {
+        g_last_servo_fault_logged = false;
+    }
+
+    if (outcome.applied) {
+        Serial.print(F("[servo_sync] gpio19_attached="));
+        Serial.print(outcome.attached ? F("true") : F("false"));
+        Serial.print(F(" applied_deg="));
+        Serial.print(outcome.applied_angle_deg);
+        Serial.print(F(" uptime_ms="));
+        Serial.println(now_ms);
+    }
 }
 
 void logInputEvents(const node_sec::SecuritySamplerStep& step, uint32_t now_ms) {
@@ -209,9 +265,11 @@ void setup() {
     // 1. Configure GPIO18 buzzer and GPIO26 alarm LED to safe OFF/LOW prior to input setup/sampling.
     // Note: GPIO state before setup() during ESP32 ROM boot/reset is not controlled by firmware.
     const bool outputs_initialized = g_alarm_outputs.begin(g_output_sink);
-    // 2. Configure GPIO27 INPUT and GPIO32 INPUT_PULLUP prior to any input read.
+    // 2. Validate servo config WITHOUT attaching GPIO19 or emitting PWM until a valid move request.
+    const bool servo_ready = g_servo_outputs.begin();
+    // 3. Configure GPIO27 INPUT and GPIO32 INPUT_PULLUP prior to any input read.
     const bool inputs_initialized = g_input_source.begin();
-    logBootBanner(inputs_initialized, outputs_initialized);
+    logBootBanner(inputs_initialized, outputs_initialized, servo_ready);
     g_last_heartbeat_ms = millis();
 }
 
@@ -227,6 +285,12 @@ void loop() {
         g_alarm_outputs.sync(g_output_sink, g_security);
     if (output_outcome.outputs_written) {
         logAlarmOutputSync(output_outcome, now_ms);
+    }
+
+    const node_sec::ServoOutputSyncOutcome servo_outcome =
+        g_servo_outputs.sync(g_servo_sink, g_security);
+    if (servo_outcome.applied || servo_outcome.error != node_sec::ServoSyncError::NONE) {
+        logServoOutputSync(servo_outcome, now_ms);
     }
 
     // Unsigned delta preserves correctness across the 32-bit millis() rollover.

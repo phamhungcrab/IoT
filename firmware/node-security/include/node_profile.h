@@ -22,9 +22,21 @@ constexpr uint8_t kReedSwitchInputPin = 32U;
 constexpr uint32_t kInputSampleIntervalMs = 10UL;
 
 // Digital alarm output pins (ESP-WROOM-32 DevKit; 3.3V logic only).
-// Servo (planned GPIO19) and physical HOME/AWAY switch (planned GPIO33) remain disabled.
+// Physical HOME/AWAY switch (planned GPIO33) remains disabled until switch arbitration is approved.
 constexpr uint8_t kBuzzerOutputPin = 18U;
 constexpr uint8_t kAlarmLedOutputPin = 26U;
+
+// Servo PWM output configuration (ESP32 GPIO19, 50Hz standard hobby servo period).
+// Pulse range [500, 2400] us follows ESP32Servo (MIN_PULSE_WIDTH=500, DEFAULT_uS_HIGH=2400)
+// and typical SG90 datasheet bounds; verify physical servo end-stops before mechanical coupling.
+// REAL wiring: SG90 requires dedicated 5V power with common GND; GPIO19 provides 3.3V PWM signal only.
+constexpr uint8_t kServoPwmPin = 19U;
+constexpr uint16_t kServoPwmFreqHz = 50U;
+constexpr uint16_t kServoMinPulseUs = 500U;
+constexpr uint16_t kServoMaxPulseUs = 2400U;
+constexpr int16_t kServoMinAngleDeg = 0;
+constexpr int16_t kServoMaxAngleDeg = 90;
+constexpr int16_t kServoInitialAngleDeg = 0;
 
 #if defined(NODE_ENV_SIM)
 constexpr const char* kBuildEnvName = "sim";
