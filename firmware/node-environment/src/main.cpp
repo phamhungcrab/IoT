@@ -11,6 +11,7 @@
 #include "node_automation.h"
 #include "node_profile.h"
 #include "temp_humidity_sensor.h"
+#include "thingsboard_client.h"
 #include "utc_time.h"
 #include "wifi_arduino_adapter.h"
 #include "wifi_connection_manager.h"
@@ -66,6 +67,7 @@ node_env::LightSensor g_light_sensor(node_env::LightSensorConfig{
 node_env::ArduinoWiFiAdapter g_wifi_adapter;
 node_env::WiFiConnectionManager g_wifi_manager(
     node_env::ArduinoWiFiAdapter::defaultConfigFromProfile());
+node_env::ThingsBoardClient g_tb_client;
 
 bool g_light_begin_ok = false;
 uint32_t g_last_heartbeat_ms = 0;
@@ -160,7 +162,11 @@ void logBootBanner() {
 
     const node_env::WiFiStatusSnapshot& wifi_snap = g_wifi_manager.snapshot();
     Serial.print(F("wifi_sta: config_source="));
+#if defined(NODE_ENV_REAL)
+    Serial.print(wifi_snap.configured ? "real_secrets_h" : node_profile::kWifiConfigSource);
+#else
     Serial.print(node_profile::kWifiConfigSource);
+#endif
     Serial.print(F(" configured="));
     Serial.print(wifi_snap.configured ? F("true") : F("false"));
     Serial.print(F(" state="));
@@ -173,7 +179,10 @@ void logBootBanner() {
     Serial.print(node_profile::kWifiBackoffInitialMs);
     Serial.print(F(".."));
     Serial.print(node_profile::kWifiBackoffMaxMs);
-    Serial.println(F(" mqtt_transport=not_implemented"));
+    Serial.print(F(" mqtt_transport=thingsboard_v1 server="));
+    Serial.print(thingsboard_config::kServer);
+    Serial.print(F(":"));
+    Serial.println(thingsboard_config::kPort);
 
     Serial.print(F("cpu_freq_mhz="));
     Serial.print(getCpuFrequencyMhz());
@@ -308,7 +317,13 @@ void logHeartbeat(uint32_t now_ms) {
     Serial.print(wifi_snap.connected ? 1 : 0);
     Serial.print(F(" wifi_has_ip="));
     Serial.print(wifi_snap.has_valid_ip ? 1 : 0);
-    Serial.print(F(" mqtt_online=false telemetry_published=false seq="));
+    Serial.print(F(" mqtt_online="));
+    Serial.print(g_tb_client.isConnected() ? 1 : 0);
+    Serial.print(F(" tb_telemetry_sent="));
+    Serial.print(g_tb_client.stats().telemetry_sent_count);
+    Serial.print(F(" tb_rpc_applied="));
+    Serial.print(g_tb_client.stats().rpc_applied_count);
+    Serial.print(F(" seq="));
     Serial.print(g_heartbeat_seq);
     Serial.print(F(" uptime_ms="));
     Serial.print(now_ms);
@@ -324,6 +339,7 @@ void setup() {
     g_dht_driver.begin();
     g_light_begin_ok = g_light_driver.begin();
     g_wifi_manager.begin(g_wifi_adapter);
+    g_tb_client.begin();
     logBootBanner();
     g_last_heartbeat_ms = millis();
 }
@@ -381,6 +397,24 @@ void loop() {
         g_actuator_sync.sync(g_automation.state(), g_gpio_sink);
     if (act_outcome.changed) {
         logActuatorTransition(now_ms, act_outcome);
+    }
+
+    // ThingsBoard MQTT non-blocking tick
+    node_env::TelemetrySnapshot telemetry_snap{};
+    telemetry_snap.temperature_c = g_temp_hum_sensor.reading().temperature_c;
+    telemetry_snap.humidity_pct = g_temp_hum_sensor.reading().humidity_pct;
+    telemetry_snap.temp_hum_valid = g_temp_hum_sensor.reading().valid;
+    telemetry_snap.light_lux = g_light_sensor.reading().lux;
+    telemetry_snap.light_valid = g_light_sensor.reading().valid;
+
+    const bool wifi_online = wifi_outcome.snapshot.connected && wifi_outcome.snapshot.has_valid_ip;
+    g_tb_client.tick(now_ms, wifi_online, g_automation, telemetry_snap, act_outcome.changed);
+
+    // If an incoming RPC command updated automation state during tick(), immediately drive actuators
+    const node_env::ActuatorSyncOutcome post_rpc_outcome =
+        g_actuator_sync.sync(g_automation.state(), g_gpio_sink);
+    if (post_rpc_outcome.changed) {
+        logActuatorTransition(now_ms, post_rpc_outcome);
     }
 
     // Unsigned delta preserves correctness across the 32-bit millis() rollover.
