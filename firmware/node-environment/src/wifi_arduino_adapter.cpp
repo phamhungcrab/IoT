@@ -3,8 +3,13 @@
 #include <Arduino.h>
 #include <IPAddress.h>
 #include <WiFi.h>
+#include <string.h>
 
 #include "node_profile.h"
+
+#if defined(NODE_ENV_REAL) && __has_include("secrets.h")
+#include "secrets.h"
+#endif
 
 namespace node_env {
 namespace {
@@ -127,6 +132,17 @@ WiFiStationConfig ArduinoWiFiAdapter::defaultConfigFromProfile() {
     cfg.ssid = node_profile::kWifiSsid;
     cfg.password = node_profile::kWifiPassword;
     cfg.channel = node_profile::kWifiChannel;
+#if defined(NODE_ENV_REAL) && defined(WIFI_SSID)
+    if (WIFI_SSID[0] != '\0' && strcmp(WIFI_SSID, "YOUR_WIFI_SSID") != 0) {
+        cfg.enabled = true;
+        cfg.ssid = WIFI_SSID;
+#if defined(WIFI_PASSWORD)
+        cfg.password = WIFI_PASSWORD;
+#else
+        cfg.password = "";
+#endif
+    }
+#endif
     cfg.connect_timeout_ms = node_profile::kWifiConnectTimeoutMs;
     cfg.backoff_initial_ms = node_profile::kWifiBackoffInitialMs;
     cfg.backoff_max_ms = node_profile::kWifiBackoffMaxMs;
