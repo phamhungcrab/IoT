@@ -11,7 +11,7 @@ namespace thingsboard_config {
 #if defined(TB_SERVER)
 constexpr const char* kServer = TB_SERVER;
 #else
-constexpr const char* kServer = "thingsboard.cloud";
+constexpr const char* kServer = "mqtt.thingsboard.cloud";
 #endif
 
 #if defined(TB_PORT)
