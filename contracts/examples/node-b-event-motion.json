@@ -8,7 +8,6 @@
   "uptime_ms": 92100,
   "event_type": "motion_detected",
   "security_mode": "AWAY",
-  "door_open": false,
   "motion_detected": true,
   "alarm_on": false,
   "trigger_source": "pir",

@@ -13,7 +13,6 @@
   "tls_mode": "mtls_x509",
   "sensors": [
     "PIR_HC_SR501",
-    "REED_SWITCH",
     "HOME_AWAY_SWITCH"
   ],
   "actuators": [

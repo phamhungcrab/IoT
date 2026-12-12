@@ -17,11 +17,11 @@
 ### 1.1. Hai ESP32 MQTT Client độc lập (Không Gateway)
 - **Kiến trúc đã chốt:** Hệ thống gồm **hai nút ESP32 độc lập** kết nối trực tiếp qua Wi-Fi 2,4 GHz tới **Mosquitto MQTT Broker**:
   - **`node-a` (`role: "environment"`):** Giám sát môi trường & điều khiển đèn/quạt.
-    - Môi trường `REAL` (mạch thật): **`DHT11`** + `BH1750` + LED + Quạt DC 5V qua MOSFET.
+    - Môi trường `REAL` (mạch thật): **`DHT11`** + `BH1750` + LED + Quạt mini DC 12V qua MOSFET D4184 (adapter 12V 1A, chung `GND` với nguồn 5V).
     - Môi trường `SIM` (Wokwi): **`DHT22`** (chỉ thay thế trong mô phỏng) + `LDR` (`LDR_SIM`) + LED + LED/PWM mô phỏng quạt.
-  - **`node-b` (`role: "security"`):** Giám sát an ninh & mô hình cửa.
-    - Môi trường `REAL`: `PIR_HC_SR501` + `REED_SWITCH` + `HOME_AWAY_SWITCH` + `BUZZER` + `SG90` (+ LED trạng thái).
-    - Môi trường `SIM` (Wokwi): `PIR` + `SLIDE_SWITCH_REED_SIM` + `BUZZER` + `SERVO`.
+  - **`node-b` (`role: "security"`):** Giám sát an ninh & mô hình cửa *(đã bỏ reed switch, dùng PIR làm cảm biến chính)*.
+    - Môi trường `REAL`: `PIR_HC_SR501` + `HOME_AWAY_SWITCH` + `BUZZER` + `SG90` (+ LED trạng thái).
+    - Môi trường `SIM` (Wokwi): `PIR` + `BUZZER` + `SERVO`.
 - **Không dùng Gateway trung gian:** `node-a` và `node-b` **không** nối dây trực tiếp, không dùng ESP-NOW và không node nào làm gateway cho node kia. Mọi giao tiếp nghiệp vụ đều đi qua Broker/Backend.
 
 ### 1.2. Chính sách SSOT (Single Source of Truth)
@@ -98,8 +98,8 @@ Khi Backend gửi `command` hoặc nhận `telemetry`/`event`, cần phân tách
   - Cảm biến: `temperature_c` (°C), `humidity_pct` (%RH), `temp_hum_source` (`"DHT11"` cho mạch thật, `"DHT22"` cho mô phỏng Wokwi), `light_lux` (lux), `light_raw` (ADC `0..4095`), `light_source` (`"BH1750"` hoặc `"LDR_SIM"`).
   - Thiết bị & Chế độ: `lamp_on`, `fan_on`, `device_mode` (`"AUTO"` / `"MANUAL"`), bộ ngưỡng `thresholds` đang hiệu lực (`light_on_lux`, `light_off_lux`, `fan_on_temp_c`, `fan_off_temp_c`).
 - **`node-b` (An ninh & Mô hình cửa):**
-  - Trạng thái hiện tại: `security_mode` (`"HOME"` / `"AWAY"`), `door_open`, `motion_detected`, `alarm_on`, `servo_angle`.
-  - Nhật ký sự kiện (`event_type`): `door_changed`, `motion_detected`, `alarm_triggered`, `alarm_cleared`, `security_mode_changed`, `boot_reset`, kèm `trigger_source`.
+  - Trạng thái hiện tại: `security_mode` (`"HOME"` / `"AWAY"`), `motion_detected`, `alarm_on`, `servo_angle` *(đã bỏ `door_open` sau khi bỏ reed switch)*.
+  - Nhật ký sự kiện (`event_type`): `motion_detected`, `alarm_triggered`, `alarm_cleared`, `security_mode_changed`, `boot_reset`, kèm `trigger_source`.
   - Lưu ý hiển thị trên UI: `servo_angle` điều khiển **mô hình cửa SG90**, không phải khóa cửa an ninh thật.
 
 ### 4.2. Phân biệt `desired` vs `reported state` & Vòng đời lệnh
@@ -118,7 +118,7 @@ Khi Backend gửi `command` hoặc nhận `telemetry`/`event`, cần phân tách
   - Nếu `valid == false` hoặc `temperature_c` / `humidity_pct` là `null` (có mã trong `sensor_faults`, xem [node-a-telemetry-sensor-fault.json](../contracts/examples/node-a-telemetry-sensor-fault.json)): **tuyệt đối không hiển thị `0°C` hay `0%`**. Phải hiện `"Lỗi cảm biến"` / `"N/A"` theo `sensor_health` (`"fault"` / `"degraded"`).
   - `[PROPOSED]` Khi chạy mô phỏng `SIM` (`light_source == "LDR_SIM"`), trường `light_lux` là `null` và chỉ có `light_raw` (`0..4095`): App hiển thị giá trị `light_raw` (hoặc nhãn `"LDR mô phỏng"`), **không** hiển thị `0 lux`.
 - **Cảnh báo an ninh:**
-  - Ưu tiên cảnh báo nổi bật khi nhận sự kiện `alarm_triggered` (`door_open: true` trong `security_mode: "AWAY"`), phân biệt với sự kiện `motion_detected` (`trigger_source: "pir"`).
+  - Ưu tiên cảnh báo nổi bật khi nhận sự kiện `alarm_triggered` (`motion_detected: true` trong `security_mode: "AWAY"`, `trigger_source: "edge_rule"`), phân biệt với sự kiện `motion_detected` trong chế độ `HOME` (`trigger_source: "pir"`).
 
 ---
 
@@ -173,7 +173,7 @@ Tiền tố chung: `smarthome/v1/{device_id}/...`. Nguồn chuẩn trường JSO
 | **PROP-03** | Đồng bộ thời gian nội bộ LAN (local NTP) khi mất Internet | Dựng local NTP trong mạng LAN/Router/Server test để giữ `time_synced: true` | **CHƯA PHÊ DUYỆT** | Khương Anh Tài (Backend/Hạ tầng) & Phạm Ngọc Hưng (Firmware) | Không có giờ chuẩn làm lệch timestamp telemetry khi offline Internet và có thể làm fail bước kiểm tra hạn chứng chỉ X.509 khi handshake TLS |
 | **PROP-04** | Khóa chống trùng backfill `(device_id, boot_id, seq)` & cờ `timestamp_source = "server_fallback"` | Backend dùng unique key `(device_id, boot_id, seq)` để `ON CONFLICT DO NOTHING` và gắn `server_received_at` khi `timestamp: null` | **CHƯA PHÊ DUYỆT** | Khương Anh Tài (Backend) | Dễ bị trùng bản ghi trong PostgreSQL khi QoS 1 gửi lại / xả backfill, hoặc lỗi `NOT NULL` nếu DB ép `timestamp` do ESP32 gửi phải khác `null` |
 | **PROP-05** | Hỗ trợ lệnh `target: "thresholds"` cấu hình ngưỡng `AUTO` cho `node-a` | Nhận object `light_on_lux`/`light_off_lux`/`fan_on_temp_c`/`fan_off_temp_c` qua `node-a/command` và trả lại trong `node-a/state` | **CHƯA PHÊ DUYỆT** | Khương Anh Tài (Backend) & Bùi Trung Hoàng (Android) | Chức năng "cấu hình ngưỡng tự động" trong BT02 không điều chỉnh được từ xa qua App, chỉ cố định cứng trên firmware |
-| **PROP-06** | Quy tắc xung đột công tắc vật lý `HOME/AWAY` trên `node-b` (`REAL`) & vai trò `PIR` khi `AWAY` | Công tắc vật lý hoạt động theo chuyển mạch (*edge transition* / last-writer-wins) và phát `state`; mở cửa kích hoạt còi ngay, `PIR` gửi `event` và thống nhất có hú còi hay không | **CHƯA PHÊ DUYỆT** | Phạm Ngọc Hưng, Khương Anh Tài & Bùi Trung Hoàng (Cả nhóm) | Nếu dùng công tắc giữ mức mà app đổi mode ngược lại thì công tắc sẽ ghi đè app liên tục; hoặc còi kêu sai kỳ vọng khi có chuyển động trong chế độ `AWAY` |
+| **PROP-06** | Quy tắc xung đột công tắc vật lý `HOME/AWAY` trên `node-b` (`REAL`) & vai trò `PIR` khi `AWAY` | Công tắc vật lý hoạt động theo chuyển mạch (*edge transition* / last-writer-wins) và phát `state`; **do đã bỏ reed switch, `PIR` kích hoạt báo động cục bộ ngay khi ở `AWAY`** (`pir_triggers_alarm_in_away = true`) | **CHƯA PHÊ DUYỆT** | Phạm Ngọc Hưng, Khương Anh Tài & Bùi Trung Hoàng (Cả nhóm) | Nếu dùng công tắc giữ mức mà app đổi mode ngược lại thì công tắc sẽ ghi đè app liên tục |
 | **PROP-07** | Hiển thị ánh sáng khi chạy `SIM` (`light_source: "LDR_SIM"`, `light_lux: null`, `light_raw: 0..4095`) | Android hiển thị `light_raw` kèm nhãn mô phỏng; **không** ép `null` thành `0 lux` | **CHƯA PHÊ DUYỆT** | Bùi Trung Hoàng (Android) & Khương Anh Tài (Backend) | Giao diện Android và biểu đồ lịch sử có thể báo `0 lux` giả (gây hiểu nhầm tối hoàn toàn) hoặc văng lỗi parse khi `light_lux` là `null` |
 | **PROP-08** | Cơ chế kết nối MQTT của môi trường `SIM` (Lab CA mTLS tự ký vs mock loopback `127.0.0.1`) | Ưu tiên Lab CA mTLS riêng cho test; hoặc mock loopback `127.0.0.1` cô lập (vẫn cấm `setInsecure()` ở `REAL`) | **CHƯA PHÊ DUYỆT** | Khương Anh Tài (Backend) & Phạm Ngọc Hưng (Firmware) | Hai bên không dựng được môi trường thử nghiệm thống nhất cho Wokwi / mock broker khi chưa có phần cứng hoặc chưa phát hành bộ test cert |
 
@@ -201,14 +201,14 @@ Tiền tố chung: `smarthome/v1/{device_id}/...`. Nguồn chuẩn trường JSO
 ### 9.1. Phân chia trách nhiệm chính thức
 | Thành viên | Phụ trách | Đầu việc bàn giao cụ thể |
 | --- | --- | --- |
-| **Phạm Ngọc Hưng** | Thiết bị / Firmware ESP32 & Tích hợp phần cứng | Hoàn thiện driver `DHT11`/`BH1750` (`REAL`), `DHT22`/`LDR` (`SIM`), `PIR`/`Reed`/`Buzzer`/`SG90`/`Home-Away`, MQTT/mTLS client (`REAL` không `setInsecure()`), validation 6 bước, edge rules offline, ring-buffer RAM, kiểm thử unit + Wokwi + mạch thật. |
+| **Phạm Ngọc Hưng** | Thiết bị / Firmware ESP32 & Tích hợp phần cứng | Hoàn thiện driver `DHT11`/`BH1750` (`REAL`), `DHT22`/`LDR` (`SIM`), `PIR`/`Buzzer`/`SG90`/`Home-Away`, quạt 12V qua MOSFET D4184, MQTT/TLS client (`REAL` không `setInsecure()`), validation 6 bước, edge rules offline, ring-buffer RAM, kiểm thử unit + Wokwi + mạch thật. |
 | **Khương Anh Tài** | Backend, Broker, PostgreSQL & Docker | Dựng Mosquitto (mTLS + ACL theo `CN`), PostgreSQL schema (lưu trữ ≥ 7 ngày + dedup backfill), Backend Node.js/Express + WebSocket, Device Registry SSOT chống node lạ, xử lý `time_synced=false`, cung cấp API/WS `[PROPOSED]` cho Android. |
 | **Bùi Trung Hoàng** | Android Kotlin, Test Plan & Tài liệu nghiệm thu | Ứng dụng Kotlin/Jetpack Compose MVVM (Dashboard, Control với `pending` vs `reported`, History 7 ngày, Alarm), xử lý `offline`/`stale`/`null` cảm biến, chủ trì bảng đo kiểm thử BT02, video demo & hoàn thiện báo cáo. |
 
 ### 9.2. Checklist kiểm thử liên nhóm đối chiếu chỉ tiêu [Bao_cao_BT02_IoT.docx](Bao_cao_BT02_IoT.docx)
 - [ ] **1. Độ trễ điều khiển LAN (`≤ 2 giây`, `≥ 95%` trong 20 lần thử):** Gửi 20 lệnh bật/tắt đèn, quạt, đổi mode hoặc quay servo từ Android; đo tổng thời gian từ lúc bấm gửi tới lúc nhận `command-ack` + `reported state` cập nhật trên App (không đo ở `MQTT PUBACK`).
 - [ ] **2. Chu kỳ telemetry & sự kiện (`5 giây/lần` môi trường; `≤ 1 giây` cửa/chuyển động):** Đối chiếu `uptime_ms`/timestamp giữa Serial ESP32, log Broker và bản ghi lưu ở PostgreSQL.
-- [ ] **3. Edge rules khi mất Backend / mất mạng:** Ngắt Broker/Internet, thay đổi nhiệt độ/ánh sáng ở `node-a` (`AUTO`) và mở cửa ở `node-b` (`AWAY`); xác minh ESP32 vẫn tự bật/tắt tải và hú còi cục bộ, sau đó kiểm tra đồng bộ lại `state` + backfill khi mạng có lại.
+- [ ] **3. Edge rules khi mất Backend / mất mạng:** Ngắt Broker/Internet, thay đổi nhiệt độ/ánh sáng ở `node-a` (`AUTO`) và kích hoạt PIR ở `node-b` (`AWAY`); xác minh ESP32 vẫn tự bật/tắt tải và hú còi cục bộ, sau đó kiểm tra đồng bộ lại `state` + backfill khi mạng có lại.
 - [ ] **4. Thử nghiệm lỗi cảm biến & dữ liệu `null`:** Rút cảm biến trên mạch thử (`REAL`) hoặc giả lập lỗi đọc; xác nhận `node-a` gửi `valid: false` với `temperature_c: null`/`humidity_pct: null` và Android hiển thị cảnh báo lỗi (không hiển thị `0`).
 - [ ] **5. Kiểm thử Lệnh hết hạn / Duplicate / Reject:** Gửi lại cùng `command_id` (xác minh `duplicate` không kích hoạt lại actuator), gửi góc servo vượt biên an toàn (xác minh `rejected`), gửi lệnh hết `expires_at` hoặc khi `time_synced: false` (xác minh không thực thi lệnh cũ).
 - [ ] **6. Phục hồi kết nối (`≤ 30 giây`, 5 lần ngắt/mở lại mạng):** Tắt/bật Router/AP hoặc Mosquitto 5 lần liên tiếp; đo thời gian từ lúc mạng bình thường trở lại đến khi `status` chuyển `online: true` và đồng bộ `state` mới nhất.
@@ -237,7 +237,7 @@ Tiền tố chung: `smarthome/v1/{device_id}/...`. Nguồn chuẩn trường JSO
 | --- | --- | --- |
 | **Backend / ThingsBoard Admin (Khương Anh Tài)** | - Dựng/chọn hạ tầng ThingsBoard (`CE` Docker hay `Cloud` theo `TB-DEC-01`).<br>- Tạo **Device Profile** có Provisioning; khuyến nghị dùng **`Check pre-provisioned devices`** (`TB-DEC-04`) và tạo trước thực thể cho `node-a`, `node-b` để chặn node lạ tự sinh.<br>- Thiết lập Rule Chain / Backend Adapter: xử lý `Connect`/`Disconnect`/`Inactivity` + `inactivityTimeout` thay LWT; giữ các trường hợp đồng `command_id`, `issued_at`, `expires_at` (chuẩn 20 ký tự `"YYYY-MM-DDTHH:MM:SSZ"`, không chứa `.sssZ`), `ttl_ms`, `require_time_sync` trong `params` của Server-side RPC; chống trùng `(device_id, boot_id, seq)`; xử lý `time_synced=false` + `buffered=true`.<br>- Đảm bảo **lưu lịch sử ≥ 7 ngày** (ThingsBoard TSDB TTL hoặc PostgreSQL BFF riêng theo `TB-DEC-08`). | Nếu chọn mô hình giữ Node.js + PostgreSQL làm BFF trước Android (`TB-DEC-07`), Backend chịu trách nhiệm đồng bộ Telemetry/Attribute/Alarm/RPC giữa ThingsBoard và Android API/WS. |
 | **Android (Bùi Trung Hoàng)** | - **Giữ nguyên toàn bộ hành vi UI/UX đã bàn ở Mục 4:** phân biệt `desired` → `pending` → `reported state` (chỉ xác nhận khi có `command-ack`/RPC response + `state` mới); cấm ép `null` thành `0°C` hay `0 lux`; xử lý `offline`/`stale`, `alarm_triggered` vs `motion_detected`, lịch sử 7 ngày.<br>- Cập nhật tầng kết nối (Repository/Retrofit/WebSocket) theo `TB-DEC-07`: kết nối tới Backend BFF **hoặc** trực tiếp ThingsBoard REST (`/api/auth/login`, `/api/plugins/telemetry/...`, `/api/rpc/twoway/...`) & WebSocket (`/api/ws`). | Không thay đổi logic kiểm chứng an toàn của ứng dụng Android; chỉ thay đổi endpoint/schema dữ liệu đầu vào tùy quyết định `TB-DEC-07`. |
-| **Firmware ESP32 (Phạm Ngọc Hưng)** | - Hiện tại trong repo đã hoàn thiện & unit-test các module thuần C++ (`automation`/`security`, `command_guard`, `utc_time`); **chưa** triển khai Wi-Fi, ThingsBoard provisioning, JSON codec, MQTT và TLS.<br>- Ở các task tiếp theo sau khi chốt `TB-DEC-01`..`TB-DEC-09`, sẽ viết lớp provisioning + lưu NVS + adapter ánh xạ ThingsBoard MQTT API nối vào `CommandGuard`/`UtcParser` và state machine hiện có. | Giữ nguyên quy tắc an toàn biên (`dht/bh1750` lỗi → `null`, `SG90` trong biên, `pir_triggers_alarm_in_away=false`, `HOME/AWAY` ưu tiên an toàn). |
+| **Firmware ESP32 (Phạm Ngọc Hưng)** | - Hiện tại trong repo đã hoàn thiện & unit-test các module thuần C++ (`automation`/`security`, `command_guard`, `utc_time`); **chưa** triển khai Wi-Fi, ThingsBoard provisioning, JSON codec, MQTT và TLS.<br>- Ở các task tiếp theo sau khi chốt `TB-DEC-01`..`TB-DEC-09`, sẽ viết lớp provisioning + lưu NVS + adapter ánh xạ ThingsBoard MQTT API nối vào `CommandGuard`/`UtcParser` và state machine hiện có. | Giữ nguyên quy tắc an toàn biên (`dht/bh1750` lỗi → `null`, `SG90` trong biên, `HOME/AWAY` ưu tiên an toàn, kích hoạt báo động `AWAY` bằng PIR sau khi bỏ reed switch). |
 
 ### 10.3. Danh sách quyết định cần nhóm chốt trước khi code tích hợp (`[PROPOSED / OPEN]`)
 

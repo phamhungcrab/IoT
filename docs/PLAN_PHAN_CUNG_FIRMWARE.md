@@ -25,7 +25,7 @@ Hình thành hai nút ESP32 kết nối Wi-Fi 2,4 GHz, gửi telemetry/sự ki�
 - **Nền tảng phần cứng đích:** 2 × ESP32 DevKit sử dụng module ESP-WROOM-32 (kiểm tra phiên bản chân trước khi mua/nối).
 - **Firmware:** C++/Arduino framework dưới PlatformIO; tổ chức module độc lập, không viết tất cả logic trong một vòng loop.
 - **Mô phỏng:** Wokwi + PlatformIO; Antigravity IDE là môi trường agent viết code. Nếu extension không hoạt động trong Antigravity, dùng VS Code cho phần mô phỏng trên cùng thư mục source.
-- **Mạch thật:** Lắp từng phần bằng breadboard, dùng nguồn DC 5V an toàn cho tải thích hợp; cảm biến DHT11/ESP32 cần mức logic 3,3V; không nối điện lưới vào breadboard.
+- **Mạch thật:** Lắp từng phần bằng breadboard, dùng nguồn **DC 5V** (adapter 5V cho 2 ESP32 + Servo SG90) và nguồn **DC 12V 1A** (adapter 12V cho quạt mini 12V qua MOSFET D4184), nối chung `GND`; cảm biến DHT11/ESP32 cần mức logic 3,3V; không nối điện lưới 220V vào breadboard.
 - **Mạng:** Mosquitto làm broker; MQTT/TCP cho môi trường LAN, khi đưa Internet vào phạm vi triển khai phải xem xét xác thực broker, ACL và TLS.
 - **Hai node Wokwi:** Dùng **hai project/sơ đồ riêng** (Wokwi không chạy hai MCU trong cùng sơ đồ); kiểm thử liên thông qua broker bằng mạng mô phỏng/gateway phù hợp. Phần mềm có thể build local, nhưng không suy ra toàn bộ mô phỏng chạy offline.
 - **Không dùng Proteus làm nền tảng chính** vì dự án tập trung ESP32 Arduino C++/MQTT; chỉ cân nhắc Proteus nếu cần phân tích đặc thù mạch điện.
@@ -36,7 +36,7 @@ Hình thành hai nút ESP32 kết nối Wi-Fi 2,4 GHz, gửi telemetry/sự ki�
 ### 3.1. Node A – Môi trường và tiện nghi
 
 **Đầu vào thực tế:** **DHT11 đã có sẵn** (nhiệt độ/độ ẩm) và BH1750 (độ sáng lux). **Wokwi:** dùng DHT22 làm mô hình *thay thế* cho chức năng nhiệt độ/độ ẩm và LDR thay cảm biến BH1750; đây không phải mô phỏng chính xác phần cứng DHT11.  
-**Đầu ra:** LED tượng trưng đèn; quạt DC 5V dùng MOSFET driver để bật/tắt hoặc PWM khi phần cứng cho phép.  
+**Đầu ra:** LED tượng trưng đèn; quạt mini DC 12V dùng module MOSFET D4184 (cấp nguồn ngoài 12V 1A, nối chung `GND` với ESP32) để bật/tắt hoặc PWM khi phần cứng cho phép.  
 **Đầu ra logic:** temperature_c, humidity_pct, light_lux/light_raw, lamp_on, fan_on, device_mode (AUTO/MANUAL), online.
 
 **Edge rules đề xuất, cần nhóm thống nhất ngưỡng sau khi thử:**
@@ -49,13 +49,13 @@ Hình thành hai nút ESP32 kết nối Wi-Fi 2,4 GHz, gửi telemetry/sự ki�
 
 ### 3.2. Node B – An ninh và cửa
 
-**Đầu vào:** PIR HC-SR501, reed switch + nam châm, công tắc Home/Away vật lý (đề xuất bổ sung).  
+**Đầu vào:** PIR HC-SR501, công tắc Home/Away vật lý (đề xuất bổ sung). *(Nhóm đã bỏ reed switch).*  
 **Đầu ra:** active buzzer, LED báo trạng thái, servo SG90 đại diện **mô hình cơ cấu cửa**, không phải khóa an ninh thật.  
-**Đầu ra logic:** motion_detected, door_open, security_mode (HOME/AWAY), alarm_on, servo_angle, online.
+**Đầu ra logic:** motion_detected, security_mode (HOME/AWAY), alarm_on, servo_angle, online.
 
 **Edge rules đề xuất:**
-1. Khi chế độ **AWAY** và phát hiện **cửa mở**, kích hoạt cảnh báo cục bộ (buzzer/LED) ngay cả khi mất MQTT.
-2. PIR có thể là điều kiện cảnh báo bổ sung trong AWAY, nhưng phải thống nhất rõ mức ưu tiên, độ trễ giữ tín hiệu và xử lý kích hoạt lặp; không coi mức HIGH kéo dài là nhiều sự kiện mới.
+1. Khi chế độ **AWAY** và **PIR phát hiện chuyển động** (`motion_detected = true`), kích hoạt cảnh báo cục bộ (buzzer/LED) ngay cả khi mất MQTT (chốt trạng thái báo động cho đến khi tắt bằng lệnh `alarm` hoặc chuyển về `HOME`).
+2. Cần thống nhất độ trễ giữ tín hiệu và xử lý kích hoạt lặp của PIR HC-SR501; không coi mức HIGH kéo dài là nhiều sự kiện mới.
 3. Công tắc vật lý cho phép thay đổi HOME/AWAY tại chỗ khi mất mạng. Quy tắc giải quyết xung đột với lệnh từ app (ưu tiên và thời điểm áp dụng) phải được định nghĩa trước khi triển khai.
 4. Servo chỉ quay theo lệnh đã được kiểm tra quyền và giới hạn góc; **không tự động mở khóa cửa thật** khi nhận được một bản tin MQTT bất kỳ.
 
@@ -68,19 +68,19 @@ Bảng phân biệt **linh kiện trong đề cương BT02** và **phụ kiện/
 | ESP32 DevKit, ESP-WROOM-32 | 2 | BT02 | Hai node độc lập; ưu tiên bo phổ biến có USB-UART |
 | **DHT11 có sẵn** (module 3 chân hoặc cảm biến 4 chân, cần kiểm tra) | 1 | **Điều chỉnh từ BT02**, vốn nêu SHT31 hoặc DHT22 | Đọc nhiệt độ/độ ẩm thực tế; không cần mua DHT22; kiểm tra thứ tự chân và điện trở pull-up của loại đang có |
 | BH1750 GY-302 | 1 | BT02 | Đọc độ sáng bằng I2C, nguồn logic 3,3V |
-| PIR HC-SR501 | 1 | BT02 | Phát hiện chuyển động, kiểm tra nguồn nuôi và điện áp chân OUT theo module thực |
-| Reed switch + nam châm | 1 bộ | BT02 | Tín hiệu cửa đóng/mở; debounce |
+| PIR HC-SR501 | 1 | BT02 | Phát hiện chuyển động và kích hoạt báo động cục bộ khi AWAY; kiểm tra nguồn nuôi và điện áp chân OUT theo module thực |
+| ~~Reed switch + nam châm~~ | 0 *(Đã bỏ)* | Điều chỉnh của nhóm | Nhóm thống nhất bỏ cảm biến cửa từ; dùng PIR cho cảnh báo AWAY |
 | LED đỏ/xanh/vàng | 5–10 | Bộ actuator BT02 | Mô phỏng đèn và chỉ báo |
 | Điện trở 220–330Ω và 10kΩ | 1 bộ nhỏ | Bổ sung | Hạn dòng LED, pull-up/down, hỗ trợ DHT |
 | Buzzer chủ động có driver phù hợp mức 3,3V | 1 | Bộ actuator BT02 | Cảnh báo an ninh; xác minh mức dòng và cực tính |
-| Servo SG90 | 1 | Bộ actuator BT02 | Mô hình cửa; cấp nguồn riêng đủ dòng |
-| Quạt mini DC 5V | 1 | Bộ actuator BT02 | Tải thực tế, không nối thẳng GPIO |
-| MOSFET logic-level/module công suất tương thích điều khiển 3,3V | 1 | BT02 cho phép relay/MOSFET | Ưu tiên cho quạt, có mạch bảo vệ phù hợp; tránh chọn chỉ theo tên MOSFET |
+| Servo SG90 | 1 | Bộ actuator BT02 | Mô hình cửa; cấp nguồn 5V đủ dòng, chung GND |
+| Quạt mini DC 12V | 1 | Điều chỉnh từ BT02 (vốn 5V) | Tải thực tế, cấp từ adapter 12V 1A qua D4184, không nối thẳng GPIO |
+| Module MOSFET D4184 (kích 3,3V) | 1 | Điều chỉnh từ BT02 | Điều khiển quạt 12V; kiểm tra diode dập xung ngược (bổ sung 1N4007 nếu mạch chưa có) |
 | Relay 1 kênh tương thích logic 3,3V | 1, tùy chọn | BT02 cho phép relay/MOSFET | Chỉ cần nếu muốn thử relay; **không bắt buộc mua cùng MOSFET** |
 | Breadboard 830 điểm | 2 | BT02, cụ thể hóa | Mỗi node một bảng thử |
 | Dây jumper đủ ba kiểu đầu | 1 bộ mỗi kiểu | BT02, cụ thể hóa | Đực–đực, đực–cái, cái–cái |
 | Cáp USB **có truyền dữ liệu** | 2 | Bổ sung | Phù hợp loại cổng thực tế của bo ESP32 |
-| Nguồn DC 5V đủ dòng (gợi ý dự phòng ≥2A) | 1 | BT02, cụ thể hóa | Cấp tải servo/quạt; tính theo tổng dòng thực, chung GND với ESP32 |
+| Adapter 12V 1A + Adapter 5V (hoặc Buck 12V→5V) | 1 + 1 | Điều chỉnh thực tế | Adapter 12V 1A nuôi quạt 12V + D4184; Adapter 5V nuôi 2 ESP32 + Servo SG90, **nối chung GND** (kèm tụ lọc 470–1000µF ở rail 5V) |
 | Công tắc Home/Away | 1 | Bổ sung đề xuất | Chuyển chế độ tại thiết bị trong tình huống offline |
 | Đồng hồ vạn năng | 1 | Dụng cụ khuyến nghị | Đo điện áp, xác định chân, kiểm tra chập dây |
 | Linh kiện dự phòng | 10–15% | BT02 | Dây, điện trở, vài LED, cảm biến/board tùy kinh phí |
@@ -94,10 +94,9 @@ Bảng phân biệt **linh kiện trong đề cương BT02** và **phụ kiện/
 | Nhiệt độ/độ ẩm | **DHT22 – mô hình thay thế** | **DHT11 – cảm biến thật** | **Hai kiểu giao thức/định dạng đọc khác nhau**: chọn kiểu cảm biến phù hợp từng build, không dùng DHT11 driver để mặc định đọc mô hình DHT22 |
 | Độ sáng | LDR photoresistor (AO) | BH1750 GY-302 | Driver ADC1 vs I2C; không coi raw ADC là lux |
 | Chuyển động | PIR mô phỏng | HC-SR501 | Cùng digital input, kiểm tra mức logic/độ trễ |
-| Cửa đóng/mở | Slide switch | Reed switch + nam châm | Cùng digital input, khác cơ cấu vật lý |
 | Bật/tắt đèn | LED | LED + điện trở | Tương tự |
-| Quạt 5V | LED báo quạt / tín hiệu PWM | Motor + MOSFET/driver | Mô phỏng logic, **không** mô phỏng dòng khởi động |
-| Còi/servo | Buzzer, servo | Active buzzer, SG90 | Kiểm tra nguồn, driver và giới hạn góc |
+| Quạt 12V | LED báo quạt / tín hiệu PWM | Quạt 12V + MOSFET D4184 | Mô phỏng logic, **không** mô phỏng dòng khởi động và tải 12V |
+| Còi/servo | Buzzer, servo | Active buzzer, SG90 | Kiểm tra nguồn 5V, driver và giới hạn góc |
 
 > **Các khác biệt quan trọng so với phần cứng thật:** Danh mục cảm biến chuẩn của Wokwi có **DHT22, chưa thấy DHT11**; BH1750/reed switch cũng không được liệt kê trực tiếp. Có thể dùng custom chip nhưng không cần thiết ở giai đoạn đầu. **Không được ghi trong báo cáo rằng đã mô phỏng và xác nhận driver DHT11 bằng Wokwi-DHT22.** Đọc DHT11 thật phải được kiểm chứng trên ESP32 vật lý.
 
@@ -112,14 +111,14 @@ Bảng phân biệt **linh kiện trong đề cương BT02** và **phụ kiện/
 | BH1750 SCL | 22 | I2C SCL | 3,3V |
 | Wokwi LDR AO | 34 | ADC1 input-only | **Chỉ mô phỏng**; giữ điện áp đầu vào trong ngưỡng ESP32 thật |
 | Đèn LED | 26 | Digital output | LED qua điện trở hạn dòng |
-| Quạt MOSFET gate/driver | 25 | Digital/PWM output | Không cấp nguồn motor từ GPIO |
+| Quạt MOSFET D4184 gate/driver | 25 | Digital/PWM output | Kích mức 3,3V tới D4184; quạt dùng nguồn 12V 1A riêng, nối chung GND |
 
 ### 5.2. Node B
 
 | Tín hiệu | GPIO ESP32 | Loại | Chú ý |
 | --- | --- | --- | --- |
 | PIR OUT | 27 | Digital input | Kiểm tra mức logic theo module thực tế |
-| Reed switch | 32 | Digital input + pull-up | Định nghĩa rõ HIGH/LOW ↔ OPEN/CLOSED; debounce |
+| ~~Reed switch~~ | ~~32~~ | *(Đã bỏ)* | GPIO32 để trống sau khi nhóm bỏ reed switch |
 | Buzzer driver | 18 | Digital output | Không quá tải dòng GPIO |
 | Servo signal | 19 | PWM output | Servo cấp 5V riêng, chung GND |
 | LED trạng thái | 26 | Digital output | Qua điện trở |
@@ -131,8 +130,8 @@ Bảng phân biệt **linh kiện trong đề cương BT02** và **phụ kiện/
 
 - ESP32 làm việc ở **logic 3,3V**. Không đưa tín hiệu 5V trực tiếp vào GPIO/ADC; **5V trên nguồn tải không đồng nghĩa tín hiệu GPIO chịu được 5V**.
 - **DHT11 đang có:** xác định trước đây là module **3 chân** hay cảm biến trần **4 chân**; thứ tự chân có thể khác, tuyệt đối không đoán theo màu vỏ. Ưu tiên cấp VCC 3,3V và kéo DATA lên **3,3V**, không kéo lên 5V. Loại trần thường cần điện trở pull-up 4,7–10kΩ; module có thể đã tích hợp.
-- Quạt DC cần mạch driver/MOSFET logic-level, điện trở gate, pull-down, diode dập xung phù hợp nếu là motor chổi than và cấp nguồn đúng dòng; không nối quạt trực tiếp vào GPIO.
-- SG90 cấp nguồn 5V riêng đủ dòng; phải **nối GND chung** giữa nguồn actuator và ESP32; kiểm tra dòng đỉnh khi servo kẹt.
+- Quạt mini DC 12V dùng module MOSFET D4184 cấp từ adapter 12V 1A, nối chung `GND` với ESP32 Node A; bổ sung diode dập xung ngược (ví dụ 1N4007) song song hai cực quạt nếu module D4184 chưa tích hợp sẵn; tuyệt đối không nối quạt vào GPIO.
+- Hai ESP32 và Servo SG90 dùng chung adapter 5V (nếu dùng chung qua chân `5V`/`VIN`, bổ sung tụ lọc 470–1000µF chống sụt áp khi SG90 quay và **ngắt nguồn 5V ngoài trước khi cắm cáp USB nạp code**); không nối dây tín hiệu GPIO trực tiếp giữa Node A và Node B.
 - Nếu dùng relay: kiểm tra active-low/active-high, dòng cuộn relay, nguồn và mức kích hoạt để đặt giá trị khởi động **an toàn**.
 - Chỉ dùng tải DC điện áp thấp trong mô hình thử. **Không đấu 220V trên breadboard**.
 - Ngắt nguồn trước khi đổi dây; đo điện áp/tiếp xúc bằng đồng hồ vạn năng trước khi cấp nguồn cho mô-đun mới.
@@ -173,7 +172,7 @@ IoT/
 ~~~
 
 Tách module thành:
-- **Sensor drivers** (DHT11 thật, DHT22 thay thế trên Wokwi, BH1750, LDR, PIR, Reed) → kết quả đo, cờ hợp lệ, đơn vị. Phần business logic chỉ dùng giá trị chuẩn hóa, không phụ thuộc kiểu DHT.
+- **Sensor drivers** (DHT11 thật, DHT22 thay thế trên Wokwi, BH1750, LDR, PIR) → kết quả đo, cờ hợp lệ, đơn vị. Phần business logic chỉ dùng giá trị chuẩn hóa, không phụ thuộc kiểu DHT.
 - **Actuator drivers** (lamp, fan, buzzer, servo) → write + đọc lại trạng thái điều khiển.
 - **Automation service** → Auto/Manual, hysteresis, Away/Home, trạng thái an toàn.
 - **Connectivity/MQTT** → Wi-Fi, MQTT subscribe/publish, LWT, reconnect/backoff.
@@ -297,8 +296,8 @@ Mỗi node là một **project PlatformIO riêng**, có diagram.json cùng cấp
 | A. Nạp và debug board thật | Cáp USB → PlatformIO → Blink LED → Serial Monitor | Build log, nạp thành công, LED đổi trạng thái |
 | B. Node A cảm biến | **DHT11 thật** riêng → BH1750 riêng → kết hợp; thử Wokwi-DHT22/LDR để kiểm chứng logic | Log giá trị thực, kiểm tra biến thiên, ảnh/sơ đồ đấu nối; **tách riêng kết quả mô phỏng và kết quả DHT11 thật** |
 | C. MQTT Node A | Publish dữ liệu và status; thử subscribe command | Log broker/subscriber, telemetry đúng JSON |
-| D. Actuator và edge Node A | LED, MOSFET/quạt; AUTO/MANUAL, mất broker | Đo trạng thái thực tế, video khi ngắt mạng |
-| E. Node B | PIR + reed + buzzer + servo; HOME/AWAY cục bộ | Mô phỏng/đóng mở cửa, cảnh báo khi AWAY |
+| D. Actuator và edge Node A | LED, MOSFET D4184/quạt 12V; AUTO/MANUAL, mất broker | Đo trạng thái thực tế, video khi ngắt mạng |
+| E. Node B | PIR + buzzer + servo; HOME/AWAY cục bộ | Kích hoạt PIR, cảnh báo khi AWAY |
 | F. Tích hợp hệ thống | Hai ESP32 thật / hai mô phỏng → một broker → backend/app | End-to-end log, trạng thái đúng, history đúng |
 | G. Nghiệm thu và báo cáo | Kiểm tra ổn định, mất mạng, lỗi cảm biến, tài liệu hoàn chỉnh | Ảnh đầy đủ, video/demo, bảng test có số đo thật |
 
@@ -306,12 +305,12 @@ Mỗi node là một **project PlatformIO riêng**, có diagram.json cùng cấp
 
 ## 9. Tiêu chí kiểm thử đề xuất và chỗ BT02 chưa chốt
 
-Theo BT02 nhóm thống nhất **20 lần điều khiển**, **5 lần ngắt/mở lại mạng**, kiểm thử Away + cửa mở, kiểm thử edge khi mất backend; các ô định lượng độ trễ/chu kỳ cập nhật/reconnect/vận hành/lưu trữ **đang để trống**.
+Theo BT02 nhóm thống nhất **20 lần điều khiển**, **5 lần ngắt/mở lại mạng**, kiểm thử Away + báo động cục bộ (cập nhật sang PIR sau khi bỏ reed switch), kiểm thử edge khi mất backend; các ô định lượng độ trễ/chu kỳ cập nhật/reconnect/vận hành/lưu trữ **đang để trống**.
 
 | Chỉ tiêu | Mức **đề xuất để thảo luận** (chưa phải cam kết) | Cách đo |
 | --- | --- | --- |
 | Telemetry môi trường | Mỗi 5 giây; **DHT11 đọc không dày hơn 2 giây/lần** | Đối chiếu timestamp giữa ESP32, broker, backend; phân biệt dữ liệu thật và mô phỏng |
-| Phản ứng cửa/Away cục bộ | Trong 1 giây từ khi sự kiện đã được debounced | Đo log/videotime, phân biệt độ trễ PIR phần cứng |
+| Phản ứng an ninh/Away cục bộ | Trong 1 giây từ khi PIR kích hoạt | Đo log/videotime, phân biệt độ trễ phần cứng HC-SR501 |
 | Điều khiển LAN | ≥19/20 lệnh hoàn tất trong 2 giây | Đo từ lệnh đến **reported state**, không chỉ broker ACK |
 | Reconnect | Mục tiêu trong 30 giây sau khi mạng/broker trở lại | Ngắt rồi phục hồi 5 lần, đo từng lần |
 | Vận hành liên tục | 24 giờ trên phần cứng thật | Uptime, free heap, reconnect, watchdog/reset |

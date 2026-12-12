@@ -8,9 +8,8 @@
   "uptime_ms": 64320,
   "event_type": "alarm_triggered",
   "security_mode": "AWAY",
-  "door_open": true,
-  "motion_detected": false,
+  "motion_detected": true,
   "alarm_on": true,
-  "trigger_source": "reed_switch",
+  "trigger_source": "edge_rule",
   "buffered": false
 }
