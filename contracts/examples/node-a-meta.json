@@ -17,7 +17,7 @@
   ],
   "actuators": [
     "LED_LAMP",
-    "FAN_MOSFET"
+    "FAN_12V_MOSFET_D4184"
   ],
   "capabilities": [
     "telemetry_5s",

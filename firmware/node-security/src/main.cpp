@@ -10,13 +10,21 @@
 #include "security_inputs.h"
 #include "security_outputs.h"
 #include "security_servo.h"
+#include "thingsboard_client.h"
 #include "utc_time.h"
 #include "wifi_arduino_adapter.h"
 #include "wifi_connection_manager.h"
 
 namespace {
 
-node_sec::SecurityController g_security;
+node_sec::SecurityPolicyConfig makeRuntimeSecurityPolicy() {
+    node_sec::SecurityPolicyConfig cfg;
+    // Per project architecture (reed switch removed), PIR motion in AWAY triggers local alarm.
+    cfg.pir_triggers_alarm_in_away = true;
+    return cfg;
+}
+
+node_sec::SecurityController g_security(makeRuntimeSecurityPolicy());
 node_sec::CommandGuard g_command_guard;
 node_sec_arduino::ArduinoSecurityInputSource g_input_source(
     node_sec_arduino::ArduinoSecurityInputSource::defaultPinConfigFromProfile());
@@ -31,6 +39,7 @@ node_sec::ServoOutputSync g_servo_outputs(
 node_sec_arduino::ArduinoWiFiAdapter g_wifi_adapter;
 node_sec::WiFiConnectionManager g_wifi_manager(
     node_sec_arduino::ArduinoWiFiAdapter::defaultConfigFromProfile());
+node_sec_arduino::ThingsBoardClient g_tb_client;
 uint32_t g_last_heartbeat_ms = 0;
 uint32_t g_heartbeat_seq = 0;
 bool g_last_input_fault_logged = false;
@@ -143,7 +152,11 @@ void logBootBanner(bool inputs_initialized, bool outputs_initialized, bool servo
 
     const node_sec::WiFiStatusSnapshot& wifi_snap = g_wifi_manager.snapshot();
     Serial.print(F("wifi_sta: config_source="));
+#if defined(NODE_ENV_REAL)
+    Serial.print(wifi_snap.configured ? "real_secrets_h" : node_profile::kWifiConfigSource);
+#else
     Serial.print(node_profile::kWifiConfigSource);
+#endif
     Serial.print(F(" configured="));
     Serial.print(wifi_snap.configured ? F("true") : F("false"));
     Serial.print(F(" state="));
@@ -156,7 +169,10 @@ void logBootBanner(bool inputs_initialized, bool outputs_initialized, bool servo
     Serial.print(node_profile::kWifiBackoffInitialMs);
     Serial.print(F(".."));
     Serial.print(node_profile::kWifiBackoffMaxMs);
-    Serial.println(F(" mqtt_transport=not_implemented"));
+    Serial.print(F(" mqtt_transport=thingsboard_v1 server="));
+    Serial.print(thingsboard_config::kServer);
+    Serial.print(F(":"));
+    Serial.println(thingsboard_config::kPort);
 
     Serial.print(F("cpu_freq_mhz="));
     Serial.print(getCpuFrequencyMhz());
@@ -303,7 +319,13 @@ void logHeartbeat(uint32_t now_ms) {
     Serial.print(wifi_snap.connected ? 1 : 0);
     Serial.print(F(" wifi_has_ip="));
     Serial.print(wifi_snap.has_valid_ip ? 1 : 0);
-    Serial.print(F(" mqtt_online=false telemetry_published=false seq="));
+    Serial.print(F(" mqtt_online="));
+    Serial.print(g_tb_client.isConnected() ? 1 : 0);
+    Serial.print(F(" tb_telemetry_sent="));
+    Serial.print(g_tb_client.stats().telemetry_sent_count);
+    Serial.print(F(" tb_rpc_applied="));
+    Serial.print(g_tb_client.stats().rpc_applied_count);
+    Serial.print(F(" seq="));
     Serial.print(g_heartbeat_seq);
     Serial.print(F(" uptime_ms="));
     Serial.print(now_ms);
@@ -322,18 +344,44 @@ void setup() {
     const bool servo_ready = g_servo_outputs.begin();
     // 3. Configure GPIO27 INPUT and GPIO32 INPUT_PULLUP prior to any input read.
     const bool inputs_initialized = g_input_source.begin();
-    // 4. Prepare non-blocking Wi-Fi STA manager after safe output/input initialization.
+    // 4. Prepare non-blocking Wi-Fi STA manager and ThingsBoard MQTT client.
     g_wifi_manager.begin(g_wifi_adapter);
+    g_tb_client.begin();
     logBootBanner(inputs_initialized, outputs_initialized, servo_ready);
     g_last_heartbeat_ms = millis();
 }
 
 void loop() {
     const uint32_t now_ms = millis();
+    const bool prev_motion = g_security.state().motion_detected;
+
     const node_sec::SecuritySamplerStep step =
         g_input_sampler.poll(g_input_source, g_security, now_ms);
     if (step.polled) {
         logInputEvents(step, now_ms);
+    }
+
+    bool edge_state_changed = false;
+    const char* event_type = nullptr;
+    const char* trigger_source = nullptr;
+    if (step.polled && step.sample_valid) {
+        if (step.any_alarm_triggered) {
+            edge_state_changed = true;
+            event_type = "alarm_triggered";
+            trigger_source = "edge_rule";
+        } else if (step.motion_outcome.motion_rising_edge) {
+            edge_state_changed = true;
+            event_type = "motion_detected";
+            trigger_source = "pir";
+        } else if (prev_motion && !step.state.motion_detected) {
+            edge_state_changed = true;
+            event_type = "motion_cleared";
+            trigger_source = "pir";
+        } else if (step.door_outcome.door_changed) {
+            edge_state_changed = true;
+            event_type = "door_changed";
+            trigger_source = "reed_switch";
+        }
     }
 
     const node_sec::AlarmOutputSyncOutcome output_outcome =
@@ -361,6 +409,28 @@ void loop() {
         g_has_logged_wifi = true;
         g_last_wifi_log_ms = now_ms;
         g_wifi_log_pending = false;
+    }
+
+    const bool wifi_online =
+        wifi_outcome.snapshot.connected && wifi_outcome.snapshot.has_valid_ip;
+    g_tb_client.tick(now_ms,
+                     wifi_online,
+                     g_security,
+                     edge_state_changed,
+                     event_type,
+                     trigger_source);
+
+    // If an incoming RPC command updated security state during tick(), drive outputs immediately.
+    const node_sec::AlarmOutputSyncOutcome post_rpc_alarm =
+        g_alarm_outputs.sync(g_output_sink, g_security);
+    if (post_rpc_alarm.outputs_written) {
+        logAlarmOutputSync(post_rpc_alarm, now_ms);
+    }
+
+    const node_sec::ServoOutputSyncOutcome post_rpc_servo =
+        g_servo_outputs.sync(g_servo_sink, g_security);
+    if (post_rpc_servo.applied || post_rpc_servo.error != node_sec::ServoSyncError::NONE) {
+        logServoOutputSync(post_rpc_servo, now_ms);
     }
 
     // Unsigned delta preserves correctness across the 32-bit millis() rollover.

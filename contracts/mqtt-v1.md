@@ -16,15 +16,15 @@
 - **Hai MQTT client độc lập:** `node-a` (`firmware/node-environment`) và `node-b` (`firmware/node-security`) kết nối trực tiếp tới **Mosquitto MQTT Broker** qua Wi-Fi 2,4 GHz.
 - **Không dùng Gateway trung gian:** Hai node không giao tiếp trực tiếp với nhau qua dây hoặc ESP-NOW, không sử dụng một node làm gateway cho node còn lại. Mọi tương tác chéo (nếu có trong tương lai) phải đi qua Broker/Backend theo ACL hợp lệ.
 - **Tách môi trường `REAL` và `SIM`:**
-  - `node-a` (`role: "environment"`): `REAL` dùng `DHT11` + `BH1750` + LED + Quạt 5V (MOSFET); `SIM` (Wokwi) dùng `DHT22` + `LDR` + LED + PWM/LED mô phỏng quạt. *(Ghi chú: [PLAN_PHAN_CUNG_FIRMWARE.md](../docs/PLAN_PHAN_CUNG_FIRMWARE.md) trước đây ghi `DHT22` cho cả mạch thật; hợp đồng v1 hỗ trợ cả hai giá trị `temp_hum_source` là `"DHT11"` và `"DHT22"` để đồng bộ với thực tế phần cứng Node A dùng `DHT11` thật).*
-  - `node-b` (`role: "security"`): `REAL` dùng `PIR_HC_SR501` + `REED_SWITCH` + `HOME_AWAY_SWITCH` + `BUZZER` + `SG90`; `SIM` (Wokwi) dùng `PIR` + `SLIDE_SWITCH_REED_SIM` + `BUZZER` + `SERVO`.
+  - `node-a` (`role: "environment"`): `REAL` dùng `DHT11` + `BH1750` + LED + Quạt 12V (MOSFET D4184); `SIM` (Wokwi) dùng `DHT22` + `LDR` + LED + PWM/LED mô phỏng quạt. *(Ghi chú: [PLAN_PHAN_CUNG_FIRMWARE.md](../docs/PLAN_PHAN_CUNG_FIRMWARE.md) trước đây ghi `DHT22` cho cả mạch thật; hợp đồng v1 hỗ trợ cả hai giá trị `temp_hum_source` là `"DHT11"` và `"DHT22"` để đồng bộ với thực tế phần cứng Node A dùng `DHT11` thật).*
+  - `node-b` (`role: "security"`): `REAL` dùng `PIR_HC_SR501` + `HOME_AWAY_SWITCH` + `BUZZER` + `SG90` *(đã bỏ `REED_SWITCH`)*; `SIM` (Wokwi) dùng `PIR` + `BUZZER` + `SERVO`.
 
 ### 1.2. Chính sách SSOT (Single Source of Truth)
 | Miền dữ liệu | Nguồn chân lý (SSOT) | Vai trò và giới hạn |
 | --- | --- | --- |
 | **Device Registry & Topology** (`device_id` hợp lệ, trạng thái `active`/`revoked`, gán phòng/hệ thống, mapping chứng chỉ) | **Backend + PostgreSQL** | Node **không** tự đăng ký vào hệ thống. Node chỉ gửi `meta` để khai báo năng lực phần cứng sau khi đã có quyền. |
 | **Chính sách / Ngưỡng cấu hình dài hạn** | **Backend** (bản gốc cấu hình) + **ESP32** (bản sao đang áp dụng cục bộ) | Khi mất mạng, ESP32 dùng cấu hình hợp lệ gần nhất đang lưu cục bộ. |
-| **Trạng thái thực tế thiết bị (`reported state`)** (`lamp_on`, `fan_on`, `device_mode`, `security_mode`, `door_open`, `alarm_on`, `servo_angle`) | **Chính từng ESP32** (`node-a` / `node-b`) | Chỉ bản tin `state` / `command-ack` do ESP32 phát ra mới phản ánh trạng thái phần cứng thật. App/Backend không tự suy đoán trạng thái đã đổi khi mới publish `command`. |
+| **Trạng thái thực tế thiết bị (`reported state`)** (`lamp_on`, `fan_on`, `device_mode`, `security_mode`, `motion_detected`, `alarm_on`, `servo_angle`) | **Chính từng ESP32** (`node-a` / `node-b`) | Chỉ bản tin `state` / `command-ack` do ESP32 phát ra mới phản ánh trạng thái phần cứng thật. App/Backend không tự suy đoán trạng thái đã đổi khi mới publish `command`. |
 | **Lịch sử telemetry / event (≥ 7 ngày)** | **Backend + PostgreSQL** | ESP32 chỉ giữ ring-buffer ngắn hạn trong RAM khi mất kết nối, không lưu trữ lịch sử dài hạn. |
 
 ---
@@ -81,10 +81,10 @@ Tiền tố chung: `smarthome/v1/{device_id}/...` với `device_id` ∈ `{"node-
 | `node-a` | `smarthome/v1/node-a/state` | Node A → Backend/App | `1` | `true` | Trạng thái thực tế hiện tại (`lamp_on`, `fan_on`, `device_mode`, ngưỡng đang dùng). |
 | `node-a` | `smarthome/v1/node-a/status` | Node A / LWT → Backend/App | `1` | `true` | Trạng thái kết nối `online` / `offline` (LWT khi rớt mạng đột ngột). |
 | `node-a` | `smarthome/v1/node-a/meta` | Node A → Backend | `1` | `true` `[PROPOSED]` | `[PROPOSED]` Khai báo metadata phần cứng, firmware, capabilities; không thay thế registry. |
-| `node-b` | `smarthome/v1/node-b/event` | Node B → Broker/Backend | `1` | `false` | Sự kiện tức thời (≤1s): đóng/mở cửa, chuyển động PIR, kích/tắt báo động, đổi mode cục bộ. |
+| `node-b` | `smarthome/v1/node-b/event` | Node B → Broker/Backend | `1` | `false` | Sự kiện tức thời (≤1s): chuyển động PIR, kích/tắt báo động, đổi mode cục bộ. |
 | `node-b` | `smarthome/v1/node-b/command` | Backend → Node B | `1` | `false` | Lệnh đặt `HOME`/`AWAY`, góc `servo`, tắt/kiểm tra báo động. **Cấm retain.** |
 | `node-b` | `smarthome/v1/node-b/command-ack` | Node B → Backend | `1` | `false` | `[PROPOSED]` Kết quả xử lý lệnh theo `command_id`. |
-| `node-b` | `smarthome/v1/node-b/state` | Node B → Backend/App | `1` | `true` | Trạng thái thực tế hiện tại (`security_mode`, `door_open`, `motion_detected`, `alarm_on`, `servo_angle`). |
+| `node-b` | `smarthome/v1/node-b/state` | Node B → Backend/App | `1` | `true` | Trạng thái thực tế hiện tại (`security_mode`, `motion_detected`, `alarm_on`, `servo_angle`). |
 | `node-b` | `smarthome/v1/node-b/status` | Node B / LWT → Backend/App | `1` | `true` | Trạng thái kết nối `online` / `offline` (LWT). |
 | `node-b` | `smarthome/v1/node-b/meta` | Node B → Backend | `1` | `true` `[PROPOSED]` | `[PROPOSED]` Khai báo metadata phần cứng, firmware, capabilities; không thay thế registry. |
 
@@ -142,13 +142,12 @@ Tiền tố chung: `smarthome/v1/{device_id}/...` với `device_id` ∈ `{"node-
 
 ### 5.2. Node B (`node-b`)
 1. **`event` (`smarthome/v1/node-b/event`):**
-   - Phát ngay (mục tiêu `≤ 1s` sau debounce) khi có thay đổi trạng thái an ninh/cửa hoặc sự kiện bất thường.
-   - `event_type` ∈ `{"door_changed", "motion_detected", "alarm_triggered", "alarm_cleared", "security_mode_changed", "boot_reset"}`.
+   - Phát ngay (mục tiêu `≤ 1s`) khi có thay đổi trạng thái an ninh hoặc sự kiện bất thường.
+   - `event_type` ∈ `{"motion_detected", "alarm_triggered", "alarm_cleared", "security_mode_changed", "boot_reset"}`.
    - `security_mode`: `"HOME" | "AWAY"`.
-   - `door_open`: `boolean`.
    - `motion_detected`: `boolean`.
    - `alarm_on`: `boolean`.
-   - `trigger_source`: `"reed_switch" | "pir" | "physical_switch" | "mqtt_command" | "edge_rule" | "power_on"`.
+   - `trigger_source`: `"pir" | "physical_switch" | "mqtt_command" | "edge_rule" | "power_on"`.
    - `buffered`: `boolean`.
 2. **`command` (`smarthome/v1/node-b/command`):**
    - `target` ∈ `{"security_mode", "servo", "alarm"}`.
@@ -161,7 +160,7 @@ Tiền tố chung: `smarthome/v1/{device_id}/...` với `device_id` ∈ `{"node-
 3. **`command-ack` (`smarthome/v1/node-b/command-ack`) `[PROPOSED]`:**
    - Cùng cấu trúc với Node A (`command_id`, `status`, `reason`, `applied_mode`, `time_synced`, `uptime_ms`).
 4. **`state` (`smarthome/v1/node-b/state`, `retain: true`):**
-   - `security_mode` (`"HOME" | "AWAY"`), `door_open` (`boolean`), `motion_detected` (`boolean`), `alarm_on` (`boolean`), `servo_angle` (`integer`), `last_command_id` (`string | null`), `time_synced`, `timestamp`, `uptime_ms`.
+   - `security_mode` (`"HOME" | "AWAY"`), `motion_detected` (`boolean`), `alarm_on` (`boolean`), `servo_angle` (`integer`), `last_command_id` (`string | null`), `time_synced`, `timestamp`, `uptime_ms`.
 
 ### 5.3. `status` (Availability / LWT) và `meta` (Metadata / Capabilities) cho cả hai Node
 1. **`status` (`smarthome/v1/{device_id}/status`, QoS `1`, `retain: true`):**
@@ -248,7 +247,7 @@ sequenceDiagram
 - **Giới hạn tài nguyên:** ESP32 chạy trên RAM (~320 KB tổng, khả dụng thực tế sau Wi-Fi/TLS thấp hơn nhiều), do đó **không lưu đệm vô hạn khi mất mạng kéo dài**.
 - `[PROPOSED]` Kích thước đệm khuyến nghị trong RAM:
   - `node-a`: ring-buffer tối đa **24–36 mẫu telemetry** (~2–3 phút ở chu kỳ 5s), ghi đè mẫu cũ nhất khi đầy (`overwrite oldest`) và tăng bộ đếm `dropped_offline_count` báo trong `state`/`meta`.
-  - `node-b`: hàng đợi ưu tiên tối đa **20 sự kiện an ninh** (`door_changed`, `alarm_triggered`, `security_mode_changed`, `motion_detected`), ưu tiên giữ sự kiện cửa/báo động hơn chuyển động lặp.
+  - `node-b`: hàng đợi ưu tiên tối đa **20 sự kiện an ninh** (`alarm_triggered`, `security_mode_changed`, `motion_detected`), ưu tiên giữ sự kiện báo động/đổi chế độ hơn chuyển động lặp.
 - **Xả hàng đợi & Chống nghẽn:** Xả tối đa `2–3` bản tin backfill mỗi nhịp non-blocking (ví dụ cách nhau `200–500 ms`), đánh dấu `"buffered": true`, để không làm nghẽn heap TLS/TCP và không làm trễ việc nhận lệnh mới hoặc gửi mẫu thời gian thực hiện tại.
 - **Chống trùng lặp khi Backend lưu backfill:** Backend dùng khóa duy nhất `(device_id, boot_id, seq)` (với tên stream nếu tách seq) để `INSERT ... ON CONFLICT DO NOTHING`, xử lý an toàn trường hợp QoS 1 gửi lặp khi đứt kết nối ngay trước `PUBACK`.
 - **Trường hợp mất điện hoàn toàn:** Hàng đợi RAM bị mất; khi có điện lại, node tạo `boot_id` mới và gửi sự kiện/trạng thái khởi động mới.
@@ -264,7 +263,7 @@ sequenceDiagram
 | **Thời gian phục hồi kết nối** | `≤ 30 giây` (5 lần thử ngắt/bật AP hoặc Broker) | Reconnect non-blocking với backoff tối đa ≤ 15s, tự `subscribe` và đồng bộ `state`/`status`. | Thời gian Router/AP phát sóng + cấp DHCP và thời gian Mosquitto khởi động lại. |
 | **Độ ổn định hệ thống** | Vận hành liên tục `≥ 24 giờ` không reset thủ công | Tránh phân mảnh heap (không cấp phát `String` động liên tục), theo dõi `free_heap`, `uptime_ms`, `reconnect_count`, dùng watchdog. | Độ ổn định nguồn DC 5V, Mosquitto container, Node.js service và kết nối PostgreSQL trong 24h. |
 | **Khả năng lưu trữ lịch sử** | Giữ tối thiểu **7 ngày** dữ liệu cảm biến/sự kiện | **Không thuộc ESP32.** Node chỉ giữ ring-buffer RAM ngắn hạn khi rớt mạng. | **100% phụ thuộc Backend + PostgreSQL** (schema, retention policy, volume lưu trữ của thành viên Backend). |
-| **Tự động hóa cục bộ (Edge rules)** | Tiếp tục phản ứng khi mất Backend/Internet | Node A (hysteresis đèn/quạt theo `AUTO`), Node B (cửa mở trong `AWAY` kích còi/LED) chạy hoàn toàn độc lập với MQTT. | Backend/App cần đồng bộ lại `state` retained khi kết nối phục hồi; không gắn nhầm "mất thông báo điện thoại" là "edge rules không chạy". |
+| **Tự động hóa cục bộ (Edge rules)** | Tiếp tục phản ứng khi mất Backend/Internet | Node A (hysteresis đèn/quạt theo `AUTO`), Node B (PIR phát hiện chuyển động trong `AWAY` kích còi/LED) chạy hoàn toàn độc lập với MQTT. | Backend/App cần đồng bộ lại `state` retained khi kết nối phục hồi; không gắn nhầm "mất thông báo điện thoại" là "edge rules không chạy". |
 | **Xác thực thiết bị** | Thiết bị lạ không được tương tác với hệ thống | Dùng X.509 mTLS riêng từng node (`REAL`), kiểm tra server CA, không `setInsecure()`. | Mosquitto TLS + ACL + Device Registry SSOT trên Backend từ chối `device_id` chưa được phê duyệt. |
 
 ---
@@ -278,7 +277,7 @@ sequenceDiagram
 | **PROP-03** | Giao thức đồng bộ thời gian trong LAN khi mất Internet | Khuyến nghị Backend/Router chạy local NTP trong LAN test để node vẫn `time_synced: true` cho TLS và `expires_at`. |
 | **PROP-04** | Khóa dedup backfill & cờ thời gian dự phòng ở Backend | Dùng `(device_id, boot_id, seq)` làm khóa chống trùng; lưu `server_received_at` khi `time_synced: false` kèm cờ `timestamp_source`. |
 | **PROP-05** | Hỗ trợ lệnh `target: "thresholds"` (cấu hình ngưỡng `AUTO` cho Node A từ App) | Nhận object ngưỡng trên `node-a/command` và phản ánh lại ngưỡng đang hiệu lực trong `node-a/state`. |
-| **PROP-06** | Quy tắc giải quyết xung đột công tắc vật lý `HOME/AWAY` trên Node B (`REAL`) & hành vi `PIR` khi `AWAY` | Công tắc vật lý hoạt động theo sự kiện chuyển trạng thái (*edge transition* / last-writer-wins) và publish `state` mới; cửa mở kích hoạt báo động ngay, `PIR` gửi `event` và cần chốt có kích còi trực tiếp không. |
+| **PROP-06** | Quy tắc giải quyết xung đột công tắc vật lý `HOME/AWAY` trên Node B (`REAL`) & hành vi `PIR` khi `AWAY` | Công tắc vật lý hoạt động theo sự kiện chuyển trạng thái (*edge transition* / last-writer-wins) và publish `state` mới; **do đã bỏ reed switch, `PIR` kích hoạt báo động ngay khi ở `AWAY`** (`pir_triggers_alarm_in_away = true`). |
 | **PROP-07** | Hiển thị ánh sáng `SIM` (`light_lux: null`, `light_raw` + `light_source: "LDR_SIM"`) & ngưỡng `AUTO` trong `SIM` | Android không hiển thị `null` thành `0 lux`; dùng `light_raw` kèm nhãn nguồn `LDR_SIM` khi test Wokwi. |
 | **PROP-08** | Cơ chế kết nối của môi trường `SIM` (Lab CA mTLS tự ký hay mock loopback `127.0.0.1`) | Ưu tiên Lab CA mTLS để kiểm thử gần giống `REAL`, hoặc mock loopback riêng cho test tự động. |
 
