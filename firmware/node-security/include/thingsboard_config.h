@@ -6,7 +6,23 @@
 #include "secrets.h"
 #endif
 
+#include "tb_root_ca.h"
+
+#if defined(TB_USE_TLS)
+#if (TB_USE_TLS != 0)
+#define TB_EFFECTIVE_USE_TLS 1
+#else
+#define TB_EFFECTIVE_USE_TLS 0
+#endif
+#elif defined(NODE_ENV_REAL)
+#define TB_EFFECTIVE_USE_TLS 1
+#else
+#define TB_EFFECTIVE_USE_TLS 0
+#endif
+
 namespace thingsboard_config {
+
+constexpr bool kUseTls = (TB_EFFECTIVE_USE_TLS != 0);
 
 #if defined(TB_SERVER)
 constexpr const char* kServer = TB_SERVER;
@@ -17,17 +33,35 @@ constexpr const char* kServer = "mqtt.thingsboard.cloud";
 #if defined(TB_PORT)
 constexpr uint16_t kPort = static_cast<uint16_t>(TB_PORT);
 #else
-constexpr uint16_t kPort = 1883U;
+constexpr uint16_t kPort = kUseTls ? 8883U : 1883U;
+#endif
+
+#if defined(TB_DEVICE_NAME)
+constexpr const char* kDeviceName = TB_DEVICE_NAME;
+#else
+constexpr const char* kDeviceName = "";
+#endif
+
+#if defined(TB_PROVISION_KEY)
+constexpr const char* kProvisionKey = TB_PROVISION_KEY;
+#else
+constexpr const char* kProvisionKey = "";
+#endif
+
+#if defined(TB_PROVISION_SECRET)
+constexpr const char* kProvisionSecret = TB_PROVISION_SECRET;
+#else
+constexpr const char* kProvisionSecret = "";
 #endif
 
 #if defined(TB_ACCESS_TOKEN)
 constexpr const char* kAccessToken = TB_ACCESS_TOKEN;
 #else
-// Placeholder token - tao secrets.h cuc bo de thay bang token that cua node-b
+// Placeholder token - uu tien cap phat qua Device Provisioning & luu trong NVS
 constexpr const char* kAccessToken = "NODE_B_ACCESS_TOKEN";
 #endif
 
-// Client ID nhan dang phien ket noi MQTT cua Node B
+// Prefix Client ID nhan dang phien ket noi MQTT cua Node B (se ghep them MAC chip)
 #if defined(NODE_ENV_SIM)
 constexpr const char* kClientId = "node-b-sec-sim";
 #else
@@ -39,6 +73,19 @@ constexpr uint32_t kTelemetryIntervalMs = 5000UL;
 
 // Thoi gian cho thu ket noi lai MQTT khi mat mang (ms)
 constexpr uint32_t kReconnectIntervalMs = 5000UL;
+
+// Tham so ThingsBoard Device Provisioning
+constexpr const char* kProvisionUsername = "provision";
+constexpr const char* kTopicProvisionRequest = "/provision/request";
+constexpr const char* kTopicProvisionResponse = "/provision/response";
+constexpr uint32_t kProvisionSubscribeSettleMs = 150UL;
+constexpr uint32_t kProvisionResponseTimeoutMs = 10000UL;
+constexpr uint32_t kProvisionBackoffInitialMs = 2000UL;
+constexpr uint32_t kProvisionBackoffMaxMs = 60000UL;
+
+// Tham so dong bo SNTP truoc TLS handshake
+constexpr uint32_t kSntpWaitTimeoutMs = 5000UL;
+constexpr int64_t kMinValidEpochSec = 1735689600LL;  // 2025-01-01T00:00:00Z
 
 // Topic chuan ThingsBoard Device MQTT API
 constexpr const char* kTopicTelemetry = "v1/devices/me/telemetry";
