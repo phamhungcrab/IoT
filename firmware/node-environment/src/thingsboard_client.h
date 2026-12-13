@@ -2,11 +2,18 @@
 
 #include <Arduino.h>
 #include <PubSubClient.h>
-#include <WiFiClient.h>
 #include <stdint.h>
 
 #include "node_automation.h"
+#include "nvs_credential_store.h"
+#include "tb_provisioning.h"
 #include "thingsboard_config.h"
+
+#if TB_EFFECTIVE_USE_TLS
+#include <WiFiClientSecure.h>
+#else
+#include <WiFiClient.h>
+#endif
 
 namespace node_env {
 
@@ -39,15 +46,34 @@ public:
 
     bool isConnected();
     const ThingsBoardStats& stats() const { return stats_; }
+    tb_auth::AuthPhase authPhase() const { return provision_mgr_.phase(); }
+    const tb_auth::ProvisioningStatus& authStatus() const { return provision_mgr_.status(); }
+    void resetProvisionedCredentials();
 
 private:
+#if TB_EFFECTIVE_USE_TLS
+    WiFiClientSecure wifi_client_;
+#else
     WiFiClient wifi_client_;
+#endif
     PubSubClient mqtt_client_;
     AutomationController* automation_ptr_ = nullptr;
+    tb_auth::NvsCredentialStore nvs_store_;
+    tb_auth::ProvisioningManager provision_mgr_;
+
+    char client_id_[36]{};
+    char serial_cmd_buf_[32]{};
+    size_t serial_cmd_len_ = 0U;
+    uint32_t last_tick_ms_ = 0UL;
 
     bool was_connected_ = false;
-    uint32_t last_reconnect_attempt_ms_ = 0;
-    uint32_t last_telemetry_ms_ = 0;
+    bool sntp_started_ = false;
+    bool sntp_wait_logged_ = false;
+    bool sntp_timeout_logged_ = false;
+    bool sntp_synced_logged_ = false;
+    uint32_t sntp_start_ms_ = 0UL;
+    uint32_t last_reconnect_attempt_ms_ = 0UL;
+    uint32_t last_telemetry_ms_ = 0UL;
     ThingsBoardStats stats_{};
 
     static ThingsBoardClient* instance_;
@@ -55,6 +81,10 @@ private:
     static void onMqttMessageStatic(char* topic, uint8_t* payload, unsigned int length);
     void onMqttMessage(char* topic, uint8_t* payload, unsigned int length);
 
+    void pollSerialAuthCommands();
+    bool isUtcTimeSynced() const;
+    void logTlsErrorIfAvailable();
+    void handleProvisioningTick(uint32_t now_ms);
     bool reconnect(uint32_t now_ms);
     void sendClientAttributes();
     void sendTelemetry(uint32_t now_ms,
