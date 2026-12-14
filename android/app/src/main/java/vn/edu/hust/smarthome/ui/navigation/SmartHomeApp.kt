@@ -26,6 +26,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -263,6 +266,8 @@ private fun SmartHomeNavHost(
     appContainer: AppContainer,
     userKey: Long
 ) {
+    var devicesMutationVersion by rememberSaveable(userKey) { mutableIntStateOf(0) }
+
     NavHost(
         navController = navController,
         startDestination = SmartHomeRoutes.DASHBOARD
@@ -273,10 +278,14 @@ private fun SmartHomeNavHost(
                 factory = singleViewModelFactory {
                     DashboardViewModel(
                         authRepository = appContainer.authRepository,
-                        deviceRepository = appContainer.deviceRepository
+                        deviceRepository = appContainer.deviceRepository,
+                        initialMutationVersion = devicesMutationVersion
                     )
                 }
             )
+            LaunchedEffect(devicesMutationVersion) {
+                vm.syncOnExternalMutation(devicesMutationVersion)
+            }
             DashboardScreen(
                 viewModel = vm,
                 onOpenDeviceDetail = { id ->
@@ -307,10 +316,14 @@ private fun SmartHomeNavHost(
                 factory = singleViewModelFactory {
                     HomesRoomsViewModel(
                         authRepository = appContainer.authRepository,
-                        deviceRepository = appContainer.deviceRepository
+                        deviceRepository = appContainer.deviceRepository,
+                        initialMutationVersion = devicesMutationVersion
                     )
                 }
             )
+            LaunchedEffect(devicesMutationVersion) {
+                vm.syncOnExternalMutation(devicesMutationVersion)
+            }
             HomesRoomsScreen(
                 viewModel = vm,
                 onFilterDevicesByRoom = { roomId ->
@@ -351,13 +364,18 @@ private fun SmartHomeNavHost(
                     DevicesViewModel(
                         authRepository = appContainer.authRepository,
                         deviceRepository = appContainer.deviceRepository,
-                        initialRoomId = targetRoomId
+                        initialRoomId = targetRoomId,
+                        initialMutationVersion = devicesMutationVersion,
+                        onDeviceMutated = { devicesMutationVersion++ }
                     )
                 }
             )
 
             LaunchedEffect(targetRoomId) {
                 vm.applyExternalRoomFilter(targetRoomId)
+            }
+            LaunchedEffect(devicesMutationVersion) {
+                vm.syncOnExternalMutation(devicesMutationVersion)
             }
 
             DevicesScreen(
@@ -387,7 +405,8 @@ private fun SmartHomeNavHost(
                     DeviceDetailViewModel(
                         deviceId = decodedId,
                         authRepository = appContainer.authRepository,
-                        deviceRepository = appContainer.deviceRepository
+                        deviceRepository = appContainer.deviceRepository,
+                        onDeviceMutated = { devicesMutationVersion++ }
                     )
                 }
             )

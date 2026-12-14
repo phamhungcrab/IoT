@@ -34,13 +34,15 @@ data class HomesRoomsUiState(
 
 class HomesRoomsViewModel(
     private val authRepository: AuthRepository,
-    private val deviceRepository: DeviceRepository
+    private val deviceRepository: DeviceRepository,
+    initialMutationVersion: Int = 0
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomesRoomsUiState())
     val uiState: StateFlow<HomesRoomsUiState> = _uiState.asStateFlow()
 
     private var loadRoomsJob: Job? = null
+    private var lastSyncedMutationVersion: Int = initialMutationVersion
 
     init {
         viewModelScope.launch {
@@ -78,6 +80,14 @@ class HomesRoomsViewModel(
 
     fun selectActiveHome(homeId: Long) {
         authRepository.selectHome(homeId)
+    }
+
+    fun syncOnExternalMutation(version: Int) {
+        if (version > lastSyncedMutationVersion) {
+            lastSyncedMutationVersion = version
+            val user = _uiState.value.user ?: return
+            loadDerivedRooms(user, _uiState.value.selectedHomeId)
+        }
     }
 
     fun refreshHomesAndRooms() {

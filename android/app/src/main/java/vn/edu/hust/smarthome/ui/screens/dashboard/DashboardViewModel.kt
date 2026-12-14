@@ -53,7 +53,8 @@ data class DashboardUiState(
 
 class DashboardViewModel(
     private val authRepository: AuthRepository,
-    private val deviceRepository: DeviceRepository
+    private val deviceRepository: DeviceRepository,
+    initialMutationVersion: Int = 0
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DashboardUiState())
@@ -61,6 +62,7 @@ class DashboardViewModel(
 
     private var autoRefreshJob: Job? = null
     private var loadJob: Job? = null
+    private var lastSyncedMutationVersion: Int = initialMutationVersion
 
     init {
         observeSession()
@@ -109,6 +111,13 @@ class DashboardViewModel(
 
     fun selectHome(homeId: Long?) {
         authRepository.selectHome(homeId)
+    }
+
+    fun syncOnExternalMutation(version: Int) {
+        if (version > lastSyncedMutationVersion) {
+            lastSyncedMutationVersion = version
+            loadDashboardDevices(silent = false)
+        }
     }
 
     fun refreshProfileAndDevices() {

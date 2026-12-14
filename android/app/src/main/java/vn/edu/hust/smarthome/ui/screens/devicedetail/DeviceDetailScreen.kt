@@ -67,6 +67,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
@@ -136,12 +138,16 @@ fun DeviceDetailScreen(
                     Column {
                         Text(
                             text = uiState.device?.name ?: "Chi tiết thiết bị",
-                            style = MaterialTheme.typography.titleLarge
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "ID: ${uiState.deviceId}",
                             style = MaterialTheme.typography.bodySmall.tabularFigures(),
-                            color = scheme.onSurfaceVariant
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -411,9 +417,11 @@ private fun NodeAEnvironmentCard(telemetry: EnvironmentTelemetry?) {
                 Text(
                     text = "Cảm biến & Trạng thái Môi trường (Node A)",
                     style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onSurface
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
                 if (telemetry != null) {
+                    Spacer(modifier = Modifier.width(SpacingTokens.xs))
                     SensorHealthBadge(health = telemetry.sensorHealth)
                 }
             }
@@ -833,7 +841,8 @@ private fun KeyValueRow(label: String, value: String) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
     ) {
         Text(
             text = label,
@@ -845,7 +854,9 @@ private fun KeyValueRow(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.bodySmall.tabularFigures(),
             fontWeight = FontWeight.Medium,
-            color = scheme.onSurface
+            color = scheme.onSurface,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
         )
     }
 }

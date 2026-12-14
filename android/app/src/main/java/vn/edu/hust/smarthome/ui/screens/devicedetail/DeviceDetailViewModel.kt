@@ -79,7 +79,8 @@ data class DeviceDetailUiState(
 class DeviceDetailViewModel(
     private val deviceId: String,
     private val authRepository: AuthRepository,
-    private val deviceRepository: DeviceRepository
+    private val deviceRepository: DeviceRepository,
+    private val onDeviceMutated: () -> Unit = {}
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DeviceDetailUiState(deviceId = deviceId))
@@ -244,6 +245,7 @@ class DeviceDetailViewModel(
                                 snackbarMessage = "Đã cập nhật thiết bị thành công (PUT)."
                             )
                         }
+                        onDeviceMutated()
                     }
                     is NetworkResult.Error -> {
                         val fieldMap = (res.error as? AppError.ValidationError)?.fieldErrors.orEmpty()
@@ -345,6 +347,7 @@ class DeviceDetailViewModel(
                                 snackbarMessage = successMsg
                             )
                         }
+                        onDeviceMutated()
                     }
                     is NetworkResult.Error -> {
                         _uiState.update {
@@ -388,6 +391,7 @@ class DeviceDetailViewModel(
                 when (val res = deviceRepository.deleteDevice(deviceId)) {
                     is NetworkResult.Success -> {
                         stopAutoPoll()
+                        onDeviceMutated()
                         _uiState.update {
                             it.copy(
                                 deleteDialog = DeleteConfirmDialogState(isOpen = false),

@@ -77,7 +77,9 @@ data class DevicesUiState(
 class DevicesViewModel(
     private val authRepository: AuthRepository,
     private val deviceRepository: DeviceRepository,
-    initialRoomId: Long? = null
+    initialRoomId: Long? = null,
+    initialMutationVersion: Int = 0,
+    private val onDeviceMutated: () -> Unit = {}
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DevicesUiState(filterRoomId = initialRoomId))
@@ -86,6 +88,7 @@ class DevicesViewModel(
     private var searchDebounceJob: Job? = null
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
+    private var lastSyncedMutationVersion: Int = initialMutationVersion
 
     init {
         viewModelScope.launch {
@@ -121,6 +124,13 @@ class DevicesViewModel(
     fun applyExternalRoomFilter(roomId: Long?) {
         if (_uiState.value.filterRoomId != roomId) {
             _uiState.update { it.copy(filterRoomId = roomId) }
+            loadFirstPage()
+        }
+    }
+
+    fun syncOnExternalMutation(version: Int) {
+        if (version > lastSyncedMutationVersion) {
+            lastSyncedMutationVersion = version
             loadFirstPage()
         }
     }
@@ -271,8 +281,10 @@ class DevicesViewModel(
     }
 
     fun openCreateDialog() {
-        val defaultHomeId = _uiState.value.selectedHomeId
-            ?: _uiState.value.user?.homes?.firstOrNull()?.homeId
+        val state = _uiState.value
+        val defaultHomeId = state.selectedHomeId
+            ?: state.user?.homes?.firstOrNull()?.homeId
+            ?: state.devices.firstOrNull()?.homeId
         _uiState.update {
             it.copy(
                 createForm = CreateDeviceFormState(
@@ -363,6 +375,8 @@ class DevicesViewModel(
                                 snackbarMessage = "Đã tạo thiết bị \"${res.data.name}\" thành công."
                             )
                         }
+                        lastSyncedMutationVersion++
+                        onDeviceMutated()
                         loadFirstPage()
                     }
                     is NetworkResult.Error -> {

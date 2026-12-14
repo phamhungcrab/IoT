@@ -464,7 +464,7 @@ fun DevicesScreen(
     if (uiState.createForm.isOpen) {
         CreateDeviceDialog(
             form = uiState.createForm,
-            isHomeIdEditable = user?.isSystemAdmin == true && uiState.selectedHomeId == null,
+            isHomeIdEditable = user?.isSystemAdmin == true,
             onUpdate = viewModel::updateCreateForm,
             onDismiss = viewModel::closeCreateDialog,
             onSubmit = viewModel::submitCreateDevice
