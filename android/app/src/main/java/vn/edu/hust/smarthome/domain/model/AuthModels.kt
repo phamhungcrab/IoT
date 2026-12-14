@@ -23,6 +23,8 @@ data class UserProfile(
         isSystemAdmin || homes.any { it.homeId == homeId && it.canWriteDevices }
     fun canDeleteDevice(homeId: Long): Boolean =
         isSystemAdmin || homes.any { it.homeId == homeId && it.canDeleteDevices }
+    fun canControlDevice(homeId: Long): Boolean =
+        isSystemAdmin || homes.any { it.homeId == homeId && (it.homeRole == HomeRole.OWNER || it.homeRole == HomeRole.ADMIN) }
 }
 
 sealed interface SessionState {
