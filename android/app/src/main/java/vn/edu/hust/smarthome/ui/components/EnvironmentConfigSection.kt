@@ -328,7 +328,7 @@ private fun ServerSettingsFormContent(
         }
         OutlinedButton(
             onClick = {
-                draftEnvironment = AppEnvironment.DEVELOPMENT
+                draftEnvironment = AppEnvironment.PRODUCTION
                 draftOriginOverride = ""
                 onResetDefault()
             },
@@ -423,7 +423,7 @@ private fun sanitizeServerFeedback(raw: String): String {
         raw.contains("cleartext", ignoreCase = true) ->
             "Địa chỉ này yêu cầu kết nối an toàn bắt đầu bằng https://"
         raw.contains("Origin URL", ignoreCase = true) ->
-            "Vui lòng chỉ nhập địa chỉ gốc của máy chủ (ví dụ: https://nhathongminh.vn)."
+            "Vui lòng chỉ nhập địa chỉ gốc của máy chủ (ví dụ: https://api.taika.id.vn)."
         else -> raw
     }
 }

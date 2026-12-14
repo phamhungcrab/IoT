@@ -14,15 +14,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import vn.edu.hust.smarthome.domain.model.DeviceControlCommand
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.EnvironmentTelemetry
 import vn.edu.hust.smarthome.domain.model.SecurityTelemetry
@@ -50,7 +57,9 @@ import vn.edu.hust.smarthome.ui.theme.tabularFigures
 fun DeviceSummaryCard(
     device: SmartDevice,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    canControl: Boolean = false,
+    onQuickCommand: ((DeviceControlCommand) -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = SmartHomeThemeTokens.semanticColors
@@ -129,8 +138,16 @@ fun DeviceSummaryCard(
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
 
             when (device.deviceType) {
-                DeviceType.ENVIRONMENT -> EnvironmentQuickMetrics(device.environmentTelemetry)
-                DeviceType.SECURITY -> SecurityQuickMetrics(device.securityTelemetry)
+                DeviceType.ENVIRONMENT -> EnvironmentQuickMetricsAndControls(
+                    telemetry = device.environmentTelemetry,
+                    canControl = canControl && onQuickCommand != null,
+                    onQuickCommand = onQuickCommand
+                )
+                DeviceType.SECURITY -> SecurityQuickMetricsAndControls(
+                    telemetry = device.securityTelemetry,
+                    canControl = canControl && onQuickCommand != null,
+                    onQuickCommand = onQuickCommand
+                )
                 DeviceType.UNKNOWN -> GenericQuickMetrics(device)
             }
 
@@ -146,8 +163,13 @@ fun DeviceSummaryCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EnvironmentQuickMetrics(telemetry: EnvironmentTelemetry?) {
+private fun EnvironmentQuickMetricsAndControls(
+    telemetry: EnvironmentTelemetry?,
+    canControl: Boolean,
+    onQuickCommand: ((DeviceControlCommand) -> Unit)?
+) {
     val hasAnySensor = telemetry != null && (
         telemetry.temperatureC != null ||
             telemetry.humidityPct != null ||
@@ -199,7 +221,55 @@ private fun EnvironmentQuickMetrics(telemetry: EnvironmentTelemetry?) {
         }
     }
 
-    if (telemetry != null && (telemetry.lampOn != null || telemetry.fanOn != null || !telemetry.mode.isNullOrBlank())) {
+    val lampOn = telemetry?.lampOn == true
+    val fanOn = telemetry?.fanOn == true
+    val isAuto = telemetry?.mode?.equals("AUTO", ignoreCase = true) != false
+
+    if (canControl && onQuickCommand != null) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
+        ) {
+            FilterChip(
+                selected = lampOn,
+                onClick = { onQuickCommand(DeviceControlCommand.SetLamp(!lampOn)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Lightbulb,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text(if (lampOn) "Đèn: Bật" else "Đèn: Tắt") },
+                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+            )
+            FilterChip(
+                selected = fanOn,
+                onClick = { onQuickCommand(DeviceControlCommand.SetFan(!fanOn)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Air,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text(if (fanOn) "Quạt: Bật" else "Quạt: Tắt") },
+                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+            )
+            FilterChip(
+                selected = isAuto,
+                onClick = {
+                    onQuickCommand(
+                        DeviceControlCommand.SetEnvironmentMode(if (isAuto) "MANUAL" else "AUTO")
+                    )
+                },
+                label = { Text(if (isAuto) "Tự động" else "Thủ công") },
+                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+            )
+        }
+    } else if (telemetry != null &&
+        (telemetry.lampOn != null || telemetry.fanOn != null || !telemetry.mode.isNullOrBlank())
+    ) {
         val parts = buildList {
             telemetry.lampOn?.let { add("Đèn: ${if (it) "Đang bật" else "Đang tắt"}") }
             telemetry.fanOn?.let { add("Quạt: ${if (it) "Đang bật" else "Đang tắt"}") }
@@ -217,8 +287,14 @@ private fun EnvironmentQuickMetrics(telemetry: EnvironmentTelemetry?) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SecurityQuickMetrics(telemetry: SecurityTelemetry?) {
+private fun SecurityQuickMetricsAndControls(
+    telemetry: SecurityTelemetry?,
+    canControl: Boolean,
+    onQuickCommand: ((DeviceControlCommand) -> Unit)?
+) {
+    val scheme = MaterialTheme.colorScheme
     val hasAnySecurityData = telemetry != null && (
         !telemetry.securityMode.isNullOrBlank() ||
             telemetry.alarmOn != null ||
@@ -230,54 +306,116 @@ private fun SecurityQuickMetrics(telemetry: SecurityTelemetry?) {
         Text(
             text = "Chưa có số liệu cảm biến",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = scheme.onSurfaceVariant
         )
-        return
-    }
-
-    val sec = telemetry!!
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-    ) {
-        MiniMetricTile(
-            icon = Icons.Default.Shield,
-            label = "Chế độ",
-            value = formatSecurityMode(sec.securityMode),
-            isAlert = false,
-            modifier = Modifier.weight(1f)
-        )
-        MiniMetricTile(
-            icon = Icons.Default.NotificationsActive,
-            label = "Báo động",
-            value = when (sec.alarmOn) {
-                true -> "Đang báo động"
-                false -> "Tắt"
-                null -> "--"
-            },
-            isAlert = sec.alarmOn == true,
-            modifier = Modifier.weight(1f)
-        )
-        MiniMetricTile(
-            icon = Icons.Default.Sensors,
-            label = "Mô hình cửa",
-            value = sec.servoAngle?.let { "Mở $it°" } ?: "--",
-            isAlert = false,
-            modifier = Modifier.weight(1f)
-        )
-    }
-
-    if (sec.motionDetected != null) {
-        val motionText = if (sec.motionDetected) {
-            "Chuyển động: Có chuyển động"
-        } else {
-            "Chuyển động: Bình thường"
+    } else if (telemetry != null) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+        ) {
+            MiniMetricTile(
+                icon = Icons.Default.Shield,
+                label = "Chế độ",
+                value = formatSecurityMode(telemetry.securityMode),
+                isAlert = false,
+                modifier = Modifier.weight(1f)
+            )
+            MiniMetricTile(
+                icon = Icons.Default.NotificationsActive,
+                label = "Báo động",
+                value = when (telemetry.alarmOn) {
+                    true -> "Đang báo động"
+                    false -> "Tắt"
+                    null -> "--"
+                },
+                isAlert = telemetry.alarmOn == true,
+                modifier = Modifier.weight(1f)
+            )
+            MiniMetricTile(
+                icon = Icons.Default.Sensors,
+                label = "Cửa ra vào",
+                value = telemetry.servoAngle?.let { angle ->
+                    if (angle <= 5) "Đang đóng" else "Mở $angle°"
+                } ?: "--",
+                isAlert = false,
+                modifier = Modifier.weight(1f)
+            )
         }
-        Text(
-            text = motionText,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+
+        if (telemetry.motionDetected != null) {
+            val motionText = if (telemetry.motionDetected) {
+                "Chuyển động: Có chuyển động"
+            } else {
+                "Chuyển động: Bình thường"
+            }
+            Text(
+                text = motionText,
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant
+            )
+        }
+    }
+
+    val isAway = telemetry?.securityMode?.equals("AWAY", ignoreCase = true) == true
+    val doorOpen = (telemetry?.servoAngle ?: 0) > 5
+    val alarmActive = telemetry?.alarmOn == true
+
+    if (canControl && onQuickCommand != null) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
+        ) {
+            FilterChip(
+                selected = isAway,
+                onClick = {
+                    onQuickCommand(
+                        DeviceControlCommand.SetSecurityMode(if (isAway) "HOME" else "AWAY")
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text(if (isAway) "Chế độ: Vắng nhà" else "Chế độ: Ở nhà") },
+                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+            )
+            FilterChip(
+                selected = doorOpen,
+                onClick = {
+                    onQuickCommand(DeviceControlCommand.SetDoorAngle(if (doorOpen) 0 else 90))
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.MeetingRoom,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text(if (doorOpen) "Đóng cửa" else "Mở cửa") },
+                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+            )
+            if (alarmActive) {
+                FilledTonalButton(
+                    onClick = { onQuickCommand(DeviceControlCommand.SetAlarm(false)) },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = scheme.errorContainer,
+                        contentColor = scheme.onErrorContainer
+                    ),
+                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Tắt còi")
+                }
+            }
+        }
     }
 }
 

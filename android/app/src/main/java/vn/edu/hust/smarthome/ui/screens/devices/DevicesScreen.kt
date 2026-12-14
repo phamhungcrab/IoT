@@ -21,20 +21,15 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sensors
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -55,7 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.edu.hust.smarthome.R
@@ -120,17 +114,7 @@ fun DevicesScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        floatingActionButton = {
-            if (uiState.canCreateDevice) {
-                ExtendedFloatingActionButton(
-                    onClick = viewModel::openCreateDialog,
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("Thêm thiết bị") },
-                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                )
-            }
-        }
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 310.dp),
@@ -141,18 +125,18 @@ fun DevicesScreen(
                 start = SpacingTokens.md,
                 end = SpacingTokens.md,
                 top = SpacingTokens.xs,
-                bottom = 88.dp
+                bottom = SpacingTokens.xl
             ),
             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.sm),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
         ) {
-            // Search & Filter Controls Header (Full Span)
+            // Search & Room/Status Filter Controls Header (Full Span)
             item(
                 key = "filters_header",
                 span = { GridItemSpan(maxLineSpan) }
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
-                    if (user != null && (user.homes.size > 1 || user.isSystemAdmin)) {
+                    if (user != null && (user.homes.size > 1 || (user.isSystemAdmin && user.homes.isNotEmpty()))) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -172,6 +156,54 @@ fun DevicesScreen(
                                     selected = uiState.selectedHomeId == h.homeId,
                                     onClick = { viewModel.selectHome(h.homeId) },
                                     label = { Text(h.homeName) },
+                                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                                )
+                            }
+                        }
+                    }
+
+                    // Room filter chips prominent at top for Homeowner room browsing
+                    if (uiState.knownRooms.isNotEmpty() || uiState.filterRoomId != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilterChip(
+                                selected = uiState.filterRoomId == null,
+                                onClick = { viewModel.setRoomFilter(null) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.MeetingRoom,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text("Tất cả phòng") },
+                                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                            )
+                            uiState.knownRooms.forEach { room ->
+                                val rId = room.roomId ?: return@forEach
+                                FilterChip(
+                                    selected = uiState.filterRoomId == rId,
+                                    onClick = {
+                                        viewModel.setRoomFilter(
+                                            if (uiState.filterRoomId == rId) null else rId
+                                        )
+                                    },
+                                    label = { Text(room.displayName) },
+                                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                                )
+                            }
+                            if (uiState.filterRoomId != null &&
+                                uiState.knownRooms.none { it.roomId == uiState.filterRoomId }
+                            ) {
+                                FilterChip(
+                                    selected = true,
+                                    onClick = { viewModel.setRoomFilter(null) },
+                                    label = { Text("Phòng đã chọn ✕") },
                                     modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                 )
                             }
@@ -269,53 +301,6 @@ fun DevicesScreen(
                         )
                     }
 
-                    if (uiState.knownRooms.isNotEmpty() || uiState.filterRoomId != null) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FilterChip(
-                                selected = uiState.filterRoomId == null,
-                                onClick = { viewModel.setRoomFilter(null) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.MeetingRoom,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = { Text("Tất cả phòng") },
-                                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                            )
-                            uiState.knownRooms.forEach { room ->
-                                val rId = room.roomId ?: return@forEach
-                                FilterChip(
-                                    selected = uiState.filterRoomId == rId,
-                                    onClick = {
-                                        viewModel.setRoomFilter(
-                                            if (uiState.filterRoomId == rId) null else rId
-                                        )
-                                    },
-                                    label = { Text(room.displayName) },
-                                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                                )
-                            }
-                            if (uiState.filterRoomId != null &&
-                                uiState.knownRooms.none { it.roomId == uiState.filterRoomId }
-                            ) {
-                                FilterChip(
-                                    selected = true,
-                                    onClick = { viewModel.setRoomFilter(null) },
-                                    label = { Text("Phòng đã chọn ✕") },
-                                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                                )
-                            }
-                        }
-                    }
-
                     if (uiState.hasActiveFilters) {
                         TextButton(
                             onClick = viewModel::clearAllFilters,
@@ -397,10 +382,8 @@ fun DevicesScreen(
                                 },
                                 description = if (uiState.hasActiveFilters) {
                                     "Hãy thử từ khóa khác hoặc bỏ bớt bộ lọc đang chọn."
-                                } else if (uiState.canCreateDevice) {
-                                    "Nhấn nút \"Thêm thiết bị\" ở góc dưới để thêm thiết bị thông minh mới."
                                 } else {
-                                    "Ngôi nhà này hiện chưa có thiết bị nào được thêm vào."
+                                    "Các thiết bị thông minh của ngôi nhà sẽ tự động hiển thị tại đây."
                                 },
                                 actionLabel = if (uiState.hasActiveFilters) "Xóa bộ lọc" else null,
                                 onAction = if (uiState.hasActiveFilters) viewModel::clearAllFilters else null
@@ -413,9 +396,14 @@ fun DevicesScreen(
                         items = uiState.devices,
                         key = { it.id }
                     ) { device ->
+                        val canCtrl = user?.canControlDevice(device.homeId) == true
                         DeviceSummaryCard(
                             device = device,
-                            onClick = { onOpenDeviceDetail(device.id) }
+                            onClick = { onOpenDeviceDetail(device.id) },
+                            canControl = canCtrl,
+                            onQuickCommand = { cmd ->
+                                viewModel.executeQuickCommand(device, cmd)
+                            }
                         )
                     }
 
@@ -460,178 +448,4 @@ fun DevicesScreen(
             }
         }
     }
-
-    if (uiState.createForm.isOpen) {
-        CreateDeviceDialog(
-            form = uiState.createForm,
-            isHomeIdEditable = user?.isSystemAdmin == true,
-            onUpdate = viewModel::updateCreateForm,
-            onDismiss = viewModel::closeCreateDialog,
-            onSubmit = viewModel::submitCreateDevice
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CreateDeviceDialog(
-    form: CreateDeviceFormState,
-    isHomeIdEditable: Boolean,
-    onUpdate: ((CreateDeviceFormState) -> CreateDeviceFormState) -> Unit,
-    onDismiss: () -> Unit,
-    onSubmit: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = { if (!form.isSubmitting) onDismiss() },
-        title = { Text("Thêm thiết bị mới") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-            ) {
-                if (form.generalError != null) {
-                    ErrorStateCard(
-                        error = form.generalError,
-                        canRetry = false
-                    )
-                }
-
-                // Basic consumer fields first
-                OutlinedTextField(
-                    value = form.name,
-                    onValueChange = { v ->
-                        onUpdate { it.copy(name = v, fieldErrors = it.fieldErrors - "name") }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Tên thiết bị") },
-                    placeholder = { Text("Ví dụ: Cảm biến phòng khách") },
-                    isError = form.fieldErrors.containsKey("name"),
-                    supportingText = form.fieldErrors["name"]?.let { m -> { Text(m) } }
-                )
-
-                Text(
-                    text = "Loại thiết bị",
-                    style = MaterialTheme.typography.labelLarge
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
-                    FilterChip(
-                        selected = form.deviceType == DeviceType.ENVIRONMENT,
-                        onClick = {
-                            onUpdate { it.copy(deviceType = DeviceType.ENVIRONMENT) }
-                        },
-                        label = { Text("Cảm biến môi trường") },
-                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                    )
-                    FilterChip(
-                        selected = form.deviceType == DeviceType.SECURITY,
-                        onClick = {
-                            onUpdate { it.copy(deviceType = DeviceType.SECURITY) }
-                        },
-                        label = { Text("Thiết bị an ninh") },
-                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                    )
-                }
-
-                OutlinedTextField(
-                    value = form.id,
-                    onValueChange = { v ->
-                        onUpdate { it.copy(id = v, fieldErrors = it.fieldErrors - "id") }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Mã thiết bị") },
-                    placeholder = { Text("Ví dụ: phong-khach-01") },
-                    isError = form.fieldErrors.containsKey("id"),
-                    supportingText = form.fieldErrors["id"]?.let { m -> { Text(m) } }
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-                ) {
-                    OutlinedTextField(
-                        value = form.homeIdText,
-                        onValueChange = { v ->
-                            onUpdate { it.copy(homeIdText = v, fieldErrors = it.fieldErrors - "home_id") }
-                        },
-                        enabled = isHomeIdEditable || form.homeIdText.isBlank(),
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        label = { Text("Mã ngôi nhà") },
-                        isError = form.fieldErrors.containsKey("home_id"),
-                        supportingText = form.fieldErrors["home_id"]?.let { m -> { Text(m) } },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                    )
-                    OutlinedTextField(
-                        value = form.roomIdText,
-                        onValueChange = { v ->
-                            onUpdate { it.copy(roomIdText = v, fieldErrors = it.fieldErrors - "room_id") }
-                        },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        label = { Text("Mã phòng (tùy chọn)") },
-                        isError = form.fieldErrors.containsKey("room_id"),
-                        supportingText = form.fieldErrors["room_id"]?.let { m -> { Text(m) } },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                    )
-                }
-
-                OutlinedTextField(
-                    value = form.tbDeviceId,
-                    onValueChange = { v ->
-                        onUpdate {
-                            it.copy(tbDeviceId = v, fieldErrors = it.fieldErrors - "tb_device_id")
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Mã liên kết thiết bị") },
-                    isError = form.fieldErrors.containsKey("tb_device_id"),
-                    supportingText = form.fieldErrors["tb_device_id"]?.let { m -> { Text(m) } }
-                )
-
-                OutlinedTextField(
-                    value = form.tbDeviceName,
-                    onValueChange = { v ->
-                        onUpdate {
-                            it.copy(tbDeviceName = v, fieldErrors = it.fieldErrors - "tb_device_name")
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Tên liên kết") },
-                    isError = form.fieldErrors.containsKey("tb_device_name"),
-                    supportingText = form.fieldErrors["tb_device_name"]?.let { m -> { Text(m) } }
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onSubmit,
-                enabled = !form.isSubmitting,
-                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-            ) {
-                if (form.isSubmitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-                Text("Thêm thiết bị")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                enabled = !form.isSubmitting,
-                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-            ) {
-                Text(stringResource(R.string.ui_action_cancel))
-            }
-        }
-    )
 }

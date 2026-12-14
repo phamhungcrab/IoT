@@ -8,72 +8,51 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.core.result.NetworkResult
+import vn.edu.hust.smarthome.domain.model.DeviceControlCommand
 import vn.edu.hust.smarthome.domain.model.DeviceType
+import vn.edu.hust.smarthome.domain.model.HomeAutomationDraft
 import vn.edu.hust.smarthome.domain.model.PatchDeviceInput
 import vn.edu.hust.smarthome.domain.model.SessionState
 import vn.edu.hust.smarthome.domain.model.SmartDevice
 import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
-import vn.edu.hust.smarthome.domain.model.UpdateDeviceInput
 import vn.edu.hust.smarthome.domain.model.UserProfile
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.DeviceRepository
 
-data class EditDeviceDialogState(
+data class RenameAndMoveDialogState(
     val isOpen: Boolean = false,
-    val name: String = "",
-    val tbDeviceId: String = "",
-    val tbDeviceName: String = "",
-    val deviceType: DeviceType = DeviceType.ENVIRONMENT,
-    val roomIdText: String = "",
-    val fieldErrors: Map<String, String> = emptyMap(),
-    val generalError: AppError? = null,
-    val isSubmitting: Boolean = false
-)
-
-data class PatchRoomDialogState(
-    val isOpen: Boolean = false,
+    val nameText: String = "",
     val roomIdText: String = "",
     val unassignedChecked: Boolean = false,
-    val fieldError: String? = null,
+    val nameError: String? = null,
+    val roomError: String? = null,
     val generalError: AppError? = null,
     val isSubmitting: Boolean = false
-)
-
-data class DeleteConfirmDialogState(
-    val isOpen: Boolean = false,
-    val error: AppError? = null,
-    val isDeleting: Boolean = false
 )
 
 data class DeviceDetailUiState(
     val deviceId: String,
     val user: UserProfile? = null,
     val device: SmartDevice? = null,
+    val demoSimulationEnabled: Boolean = true,
+    val automationState: HomeAutomationDraft = HomeAutomationDraft(),
     val isLoading: Boolean = true,
-    val autoPollEnabled: Boolean = false,
     val error: AppError? = null,
     val canRetry: Boolean = true,
-    val editDialog: EditDeviceDialogState = EditDeviceDialogState(),
-    val patchRoomDialog: PatchRoomDialogState = PatchRoomDialogState(),
-    val deleteDialog: DeleteConfirmDialogState = DeleteConfirmDialogState(),
-    val isDeleted: Boolean = false,
+    val renameMoveDialog: RenameAndMoveDialogState = RenameAndMoveDialogState(),
     val snackbarMessage: String? = null
 ) {
-    val canEditOrPatch: Boolean
+    val canControl: Boolean
         get() {
             val d = device ?: return false
-            return user?.canCreateOrEditDevice(d.homeId) == true
-        }
-
-    val canDelete: Boolean
-        get() {
-            val d = device ?: return false
-            return user?.canDeleteDevice(d.homeId) == true
+            return user?.canControlDevice(d.homeId) == true
         }
 }
 
@@ -84,13 +63,20 @@ class DeviceDetailViewModel(
     private val onDeviceMutated: () -> Unit = {}
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(DeviceDetailUiState(deviceId = deviceId))
+    private val _uiState = MutableStateFlow(
+        DeviceDetailUiState(
+            deviceId = deviceId,
+            demoSimulationEnabled = deviceRepository.demoSimulationEnabled.value,
+            automationState = deviceRepository.homeAutomationState.value
+        )
+    )
     val uiState: StateFlow<DeviceDetailUiState> = _uiState.asStateFlow()
 
     val sessionSamples: StateFlow<List<TelemetrySamplePoint>> =
         deviceRepository.observeSessionSamples(deviceId)
 
-    private var autoPollJob: Job? = null
+    private var rawDevice: SmartDevice? = null
+    private var liveTickerJob: Job? = null
     private var loadJob: Job? = null
 
     init {
@@ -100,7 +86,101 @@ class DeviceDetailViewModel(
                 _uiState.update { it.copy(user = user) }
             }
         }
+
+        viewModelScope.launch {
+            combine(
+                deviceRepository.demoSimulationEnabled,
+                deviceRepository.homeAutomationState,
+                deviceRepository.realtimeFeedEvents
+            ) { demoEnabled, automation, events ->
+                Triple(demoEnabled, automation, events.firstOrNull()?.id ?: 0L)
+            }
+                .distinctUntilChanged()
+                .collect { (demoEnabled, automation, _) ->
+                    val raw = rawDevice
+                    if (demoEnabled && raw != null) {
+                        val projectedCheck = deviceRepository.effectiveDevice(raw)
+                        if (projectedCheck.deviceType == DeviceType.ENVIRONMENT &&
+                            projectedCheck.environmentTelemetry?.temperatureC == null
+                        ) {
+                            deviceRepository.emitDemoTelemetryTick(listOf(raw))
+                        }
+                    }
+                    _uiState.update {
+                        it.copy(
+                            demoSimulationEnabled = demoEnabled,
+                            automationState = automation,
+                            device = raw?.let { r -> deviceRepository.effectiveDevice(r) } ?: it.device
+                        )
+                    }
+                }
+        }
+
         refreshDeviceDetail(silent = false)
+        startLiveTicker()
+    }
+
+    private fun startLiveTicker() {
+        liveTickerJob?.cancel()
+        liveTickerJob = viewModelScope.launch {
+            var tickCounter = 0
+            while (isActive) {
+                delay(2_500L)
+                val raw = rawDevice ?: continue
+                tickCounter++
+                if (deviceRepository.demoSimulationEnabled.value) {
+                    deviceRepository.emitDemoTelemetryTick(listOf(raw))
+                    _uiState.update {
+                        it.copy(device = deviceRepository.effectiveDevice(raw))
+                    }
+                } else if (tickCounter % 2 == 0) {
+                    refreshDeviceDetail(silent = true)
+                }
+            }
+        }
+    }
+
+    fun setDemoSimulation(enabled: Boolean) {
+        deviceRepository.setDemoSimulationEnabled(enabled)
+        val raw = rawDevice
+        if (enabled && raw != null) {
+            deviceRepository.emitDemoTelemetryTick(listOf(raw))
+        }
+        _uiState.update {
+            it.copy(
+                demoSimulationEnabled = enabled,
+                device = raw?.let { r -> deviceRepository.effectiveDevice(r) } ?: it.device
+            )
+        }
+    }
+
+    fun executeControlCommand(command: DeviceControlCommand) {
+        val currentDevice = _uiState.value.device ?: return
+        if (!_uiState.value.canControl) return
+
+        viewModelScope.launch {
+            try {
+                when (val res = deviceRepository.executeControlCommand(currentDevice, command)) {
+                    is NetworkResult.Success -> {
+                        val raw = rawDevice
+                        _uiState.update {
+                            it.copy(
+                                device = raw?.let { r -> deviceRepository.effectiveDevice(r) } ?: currentDevice,
+                                automationState = deviceRepository.homeAutomationState.value,
+                                snackbarMessage = res.data.summaryLabel
+                            )
+                        }
+                    }
+                    is NetworkResult.Error -> {
+                        _uiState.update {
+                            it.copy(snackbarMessage = res.error.userMessage)
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            }
+        }
     }
 
     fun refreshDeviceDetail(silent: Boolean = false) {
@@ -112,10 +192,14 @@ class DeviceDetailViewModel(
             try {
                 when (val res = deviceRepository.getDeviceDetail(deviceId)) {
                     is NetworkResult.Success -> {
+                        rawDevice = res.data
+                        if (deviceRepository.demoSimulationEnabled.value) {
+                            deviceRepository.emitDemoTelemetryTick(listOf(res.data))
+                        }
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
-                                device = res.data,
+                                device = deviceRepository.effectiveDevice(res.data),
                                 error = null
                             )
                         }
@@ -136,144 +220,18 @@ class DeviceDetailViewModel(
         }
     }
 
-    fun toggleAutoPoll(enabled: Boolean) {
-        _uiState.update { it.copy(autoPollEnabled = enabled) }
-        if (enabled) {
-            autoPollJob?.cancel()
-            autoPollJob = viewModelScope.launch {
-                while (isActive && _uiState.value.autoPollEnabled) {
-                    delay(5_000L)
-                    if (_uiState.value.autoPollEnabled) {
-                        refreshDeviceDetail(silent = true)
-                    }
-                }
-            }
-        } else {
-            autoPollJob?.cancel()
-            autoPollJob = null
-        }
-    }
-
     fun consumeSnackbar() {
         _uiState.update { it.copy(snackbarMessage = null) }
     }
 
-    // PUT /devices/{deviceId}
-    fun openEditDialog() {
-        val d = _uiState.value.device ?: return
-        val safeType = if (d.deviceType == DeviceType.SECURITY) {
-            DeviceType.SECURITY
-        } else {
-            DeviceType.ENVIRONMENT
-        }
+    // Simple Consumer Rename & Room Move Dialog (PATCH /smarthome/api/v1/devices/{deviceId})
+    fun openRenameAndMoveDialog() {
+        val d = rawDevice ?: _uiState.value.device ?: return
         _uiState.update {
             it.copy(
-                editDialog = EditDeviceDialogState(
+                renameMoveDialog = RenameAndMoveDialogState(
                     isOpen = true,
-                    name = d.name,
-                    tbDeviceId = d.tbDeviceId,
-                    tbDeviceName = d.tbDeviceName,
-                    deviceType = safeType,
-                    roomIdText = d.roomId?.toString().orEmpty()
-                )
-            )
-        }
-    }
-
-    fun closeEditDialog() {
-        _uiState.update { it.copy(editDialog = EditDeviceDialogState(isOpen = false)) }
-    }
-
-    fun updateEditForm(transform: (EditDeviceDialogState) -> EditDeviceDialogState) {
-        _uiState.update { it.copy(editDialog = transform(it.editDialog)) }
-    }
-
-    fun submitEditDevice() {
-        val form = _uiState.value.editDialog
-        if (form.isSubmitting) return
-
-        val errors = mutableMapOf<String, String>()
-        val nameTrim = form.name.trim()
-        val tbIdTrim = form.tbDeviceId.trim()
-        val tbNameTrim = form.tbDeviceName.trim()
-        val roomStr = form.roomIdText.trim()
-        val roomIdVal = if (roomStr.isEmpty()) null else roomStr.toLongOrNull()
-
-        if (nameTrim.isEmpty() || nameTrim.length > 120) {
-            errors["name"] = "Vui lòng nhập tên thiết bị (1–120 ký tự)."
-        }
-        if (tbIdTrim.isEmpty() || tbIdTrim.length > 64) {
-            errors["tb_device_id"] = "Vui lòng nhập mã liên kết thiết bị (1–64 ký tự)."
-        }
-        if (tbNameTrim.isEmpty() || tbNameTrim.length > 100) {
-            errors["tb_device_name"] = "Vui lòng nhập tên liên kết (1–100 ký tự)."
-        }
-        if (roomStr.isNotEmpty() && (roomIdVal == null || roomIdVal <= 0L)) {
-            errors["room_id"] = "Mã phòng phải là số dương (hoặc để trống)."
-        }
-
-        if (errors.isNotEmpty()) {
-            _uiState.update {
-                it.copy(editDialog = form.copy(fieldErrors = errors, generalError = null))
-            }
-            return
-        }
-
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    editDialog = form.copy(
-                        isSubmitting = true,
-                        fieldErrors = emptyMap(),
-                        generalError = null
-                    )
-                )
-            }
-            try {
-                val input = UpdateDeviceInput(
-                    name = nameTrim,
-                    tbDeviceId = tbIdTrim,
-                    tbDeviceName = tbNameTrim,
-                    deviceType = form.deviceType,
-                    roomId = roomIdVal
-                )
-                when (val res = deviceRepository.updateDevice(deviceId, input)) {
-                    is NetworkResult.Success -> {
-                        _uiState.update {
-                            it.copy(
-                                device = res.data,
-                                editDialog = EditDeviceDialogState(isOpen = false),
-                                snackbarMessage = "Đã lưu thay đổi thông tin thiết bị."
-                            )
-                        }
-                        onDeviceMutated()
-                    }
-                    is NetworkResult.Error -> {
-                        val fieldMap = (res.error as? AppError.ValidationError)?.fieldErrors.orEmpty()
-                        _uiState.update {
-                            it.copy(
-                                editDialog = it.editDialog.copy(
-                                    isSubmitting = false,
-                                    fieldErrors = fieldMap,
-                                    generalError = res.error
-                                )
-                            )
-                        }
-                    }
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            }
-        }
-    }
-
-    // Room Assignment Dialog
-    fun openPatchRoomDialog() {
-        val d = _uiState.value.device ?: return
-        _uiState.update {
-            it.copy(
-                patchRoomDialog = PatchRoomDialogState(
-                    isOpen = true,
+                    nameText = d.name,
                     roomIdText = d.roomId?.toString().orEmpty(),
                     unassignedChecked = d.roomId == null
                 )
@@ -281,93 +239,109 @@ class DeviceDetailViewModel(
         }
     }
 
-    fun closePatchRoomDialog() {
-        _uiState.update { it.copy(patchRoomDialog = PatchRoomDialogState(isOpen = false)) }
+    fun closeRenameAndMoveDialog() {
+        _uiState.update { it.copy(renameMoveDialog = RenameAndMoveDialogState(isOpen = false)) }
     }
 
-    fun updatePatchRoomText(text: String) {
+    fun updateRenameText(name: String) {
         _uiState.update {
             it.copy(
-                patchRoomDialog = it.patchRoomDialog.copy(
-                    roomIdText = text,
+                renameMoveDialog = it.renameMoveDialog.copy(
+                    nameText = name,
+                    nameError = null,
+                    generalError = null
+                )
+            )
+        }
+    }
+
+    fun updateRoomText(roomText: String) {
+        _uiState.update {
+            it.copy(
+                renameMoveDialog = it.renameMoveDialog.copy(
+                    roomIdText = roomText,
                     unassignedChecked = false,
-                    fieldError = null,
+                    roomError = null,
                     generalError = null
                 )
             )
         }
     }
 
-    fun togglePatchRoomUnassigned(unassigned: Boolean) {
+    fun toggleUnassignedRoom(unassigned: Boolean) {
         _uiState.update {
             it.copy(
-                patchRoomDialog = it.patchRoomDialog.copy(
+                renameMoveDialog = it.renameMoveDialog.copy(
                     unassignedChecked = unassigned,
-                    fieldError = null,
+                    roomError = null,
                     generalError = null
                 )
             )
         }
     }
 
-    fun submitRoomChange() {
-        if (_uiState.value.patchRoomDialog.unassignedChecked) {
-            submitClearRoom()
-        } else {
-            submitReassignRoom()
-        }
-    }
-
-    fun submitReassignRoom() {
-        val dlg = _uiState.value.patchRoomDialog
+    fun submitRenameAndMove() {
+        val dlg = _uiState.value.renameMoveDialog
         if (dlg.isSubmitting) return
 
-        val roomIdVal = dlg.roomIdText.trim().toLongOrNull()
-        if (roomIdVal == null || roomIdVal <= 0L) {
+        val trimmedName = dlg.nameText.trim()
+        if (trimmedName.isEmpty() || trimmedName.length > 120) {
             _uiState.update {
                 it.copy(
-                    patchRoomDialog = dlg.copy(
-                        fieldError = "Vui lòng nhập mã phòng là số dương hoặc chọn \"Chưa xếp vào phòng nào\"."
+                    renameMoveDialog = dlg.copy(
+                        nameError = "Vui lòng nhập tên thiết bị (1–120 ký tự)."
                     )
                 )
             }
             return
         }
 
-        executePatchRoom(
-            PatchDeviceInput(roomId = roomIdVal, clearRoom = false),
-            successMsg = "Đã chuyển phòng cho thiết bị."
-        )
-    }
+        val roomIdVal: Long?
+        val clearRoomVal: Boolean
+        if (dlg.unassignedChecked || dlg.roomIdText.trim().isEmpty()) {
+            roomIdVal = null
+            clearRoomVal = true
+        } else {
+            val parsedRoom = dlg.roomIdText.trim().toLongOrNull()
+            if (parsedRoom == null || parsedRoom <= 0L) {
+                _uiState.update {
+                    it.copy(
+                        renameMoveDialog = dlg.copy(
+                            roomError = "Vui lòng nhập mã phòng hợp lệ hoặc chọn \"Chưa xếp vào phòng nào\"."
+                        )
+                    )
+                }
+                return
+            }
+            roomIdVal = parsedRoom
+            clearRoomVal = false
+        }
 
-    fun submitClearRoom() {
-        val dlg = _uiState.value.patchRoomDialog
-        if (dlg.isSubmitting) return
-        executePatchRoom(
-            PatchDeviceInput(roomId = null, clearRoom = true),
-            successMsg = "Đã chuyển thiết bị về trạng thái chưa xếp phòng."
-        )
-    }
-
-    private fun executePatchRoom(input: PatchDeviceInput, successMsg: String) {
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    patchRoomDialog = it.patchRoomDialog.copy(
+                    renameMoveDialog = dlg.copy(
                         isSubmitting = true,
-                        fieldError = null,
+                        nameError = null,
+                        roomError = null,
                         generalError = null
                     )
                 )
             }
             try {
+                val input = PatchDeviceInput(
+                    name = trimmedName,
+                    roomId = roomIdVal,
+                    clearRoom = clearRoomVal
+                )
                 when (val res = deviceRepository.patchDevice(deviceId, input)) {
                     is NetworkResult.Success -> {
+                        rawDevice = res.data
                         _uiState.update {
                             it.copy(
-                                device = res.data,
-                                patchRoomDialog = PatchRoomDialogState(isOpen = false),
-                                snackbarMessage = successMsg
+                                device = deviceRepository.effectiveDevice(res.data),
+                                renameMoveDialog = RenameAndMoveDialogState(isOpen = false),
+                                snackbarMessage = "Đã cập nhật tên và phòng cho thiết bị."
                             )
                         }
                         onDeviceMutated()
@@ -375,7 +349,7 @@ class DeviceDetailViewModel(
                     is NetworkResult.Error -> {
                         _uiState.update {
                             it.copy(
-                                patchRoomDialog = it.patchRoomDialog.copy(
+                                renameMoveDialog = it.renameMoveDialog.copy(
                                     isSubmitting = false,
                                     generalError = res.error
                                 )
@@ -389,63 +363,8 @@ class DeviceDetailViewModel(
         }
     }
 
-    // DELETE /devices/{deviceId}
-    fun openDeleteDialog() {
-        _uiState.update {
-            it.copy(deleteDialog = DeleteConfirmDialogState(isOpen = true))
-        }
-    }
-
-    fun closeDeleteDialog() {
-        _uiState.update {
-            it.copy(deleteDialog = DeleteConfirmDialogState(isOpen = false))
-        }
-    }
-
-    fun confirmDeleteDevice() {
-        val dlg = _uiState.value.deleteDialog
-        if (dlg.isDeleting) return
-
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(deleteDialog = dlg.copy(isDeleting = true, error = null))
-            }
-            try {
-                when (val res = deviceRepository.deleteDevice(deviceId)) {
-                    is NetworkResult.Success -> {
-                        stopAutoPoll()
-                        onDeviceMutated()
-                        _uiState.update {
-                            it.copy(
-                                deleteDialog = DeleteConfirmDialogState(isOpen = false),
-                                isDeleted = true
-                            )
-                        }
-                    }
-                    is NetworkResult.Error -> {
-                        _uiState.update {
-                            it.copy(
-                                deleteDialog = it.deleteDialog.copy(
-                                    isDeleting = false,
-                                    error = res.error
-                                )
-                            )
-                        }
-                    }
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            }
-        }
-    }
-
-    private fun stopAutoPoll() {
-        autoPollJob?.cancel()
-        autoPollJob = null
-    }
-
     override fun onCleared() {
-        stopAutoPoll()
+        liveTickerJob?.cancel()
         loadJob?.cancel()
         super.onCleared()
     }

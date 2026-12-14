@@ -43,7 +43,7 @@ private fun parseToLocalTime(raw: String?): LocalDateTime? {
 }
 
 fun AppEnvironment.consumerLabel(): String = when (this) {
-    AppEnvironment.DEVELOPMENT -> "Máy chủ mặc định"
+    AppEnvironment.DEVELOPMENT -> "Máy chủ nội bộ (Dự phòng)"
     AppEnvironment.TESTING -> "Máy chủ thử nghiệm"
     AppEnvironment.PRODUCTION -> "Máy chủ chính thức"
 }
@@ -77,6 +77,7 @@ fun formatTriggerSource(source: String?): String = when (source?.trim()?.lowerca
     "pir" -> "Cảm biến chuyển động"
     "mqtt_command" -> "Điều khiển từ xa"
     "switch" -> "Công tắc trên thiết bị"
+    "homeowner_app" -> "Ứng dụng Chủ nhà"
     null, "" -> "--"
     else -> source.trim().replace('_', ' ')
 }

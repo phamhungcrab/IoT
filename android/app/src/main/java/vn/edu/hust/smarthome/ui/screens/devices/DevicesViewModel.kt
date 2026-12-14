@@ -8,15 +8,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.core.result.NetworkResult
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
-import vn.edu.hust.smarthome.domain.model.CreateDeviceInput
 import vn.edu.hust.smarthome.domain.model.DerivedRoomSummary
+import vn.edu.hust.smarthome.domain.model.DeviceControlCommand
 import vn.edu.hust.smarthome.domain.model.DeviceQueryFilter
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.SessionState
@@ -24,20 +26,6 @@ import vn.edu.hust.smarthome.domain.model.SmartDevice
 import vn.edu.hust.smarthome.domain.model.UserProfile
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.DeviceRepository
-
-data class CreateDeviceFormState(
-    val isOpen: Boolean = false,
-    val id: String = "",
-    val homeIdText: String = "",
-    val roomIdText: String = "",
-    val name: String = "",
-    val tbDeviceId: String = "",
-    val tbDeviceName: String = "",
-    val deviceType: DeviceType = DeviceType.ENVIRONMENT,
-    val fieldErrors: Map<String, String> = emptyMap(),
-    val generalError: AppError? = null,
-    val isSubmitting: Boolean = false
-)
 
 data class DevicesUiState(
     val user: UserProfile? = null,
@@ -56,17 +44,8 @@ data class DevicesUiState(
     val error: AppError? = null,
     val canRetry: Boolean = true,
     val loadMoreError: AppError? = null,
-    val createForm: CreateDeviceFormState = CreateDeviceFormState(),
     val snackbarMessage: String? = null
 ) {
-    val canCreateDevice: Boolean
-        get() {
-            val u = user ?: return false
-            if (u.isSystemAdmin) return true
-            val hId = selectedHomeId ?: return false
-            return u.canCreateOrEditDevice(hId)
-        }
-
     val hasActiveFilters: Boolean
         get() = keyword.isNotBlank() ||
             filterDeviceType != null ||
@@ -78,16 +57,17 @@ class DevicesViewModel(
     private val authRepository: AuthRepository,
     private val deviceRepository: DeviceRepository,
     initialRoomId: Long? = null,
-    initialMutationVersion: Int = 0,
-    private val onDeviceMutated: () -> Unit = {}
+    initialMutationVersion: Int = 0
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DevicesUiState(filterRoomId = initialRoomId))
     val uiState: StateFlow<DevicesUiState> = _uiState.asStateFlow()
 
+    private var rawDevices: List<SmartDevice> = emptyList()
     private var searchDebounceJob: Job? = null
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
+    private var tickerJob: Job? = null
     private var lastSyncedMutationVersion: Int = initialMutationVersion
 
     init {
@@ -101,7 +81,10 @@ class DevicesViewModel(
                 }
                 .distinctUntilChanged()
                 .collect { pair ->
-                    if (pair == null) return@collect
+                    if (pair == null) {
+                        tickerJob?.cancel()
+                        return@collect
+                    }
                     val (user, selectedHomeId) = pair
                     val effectiveHomeId = when {
                         user.isSystemAdmin -> selectedHomeId
@@ -118,6 +101,47 @@ class DevicesViewModel(
                     }
                     loadFirstPage()
                 }
+        }
+
+        viewModelScope.launch {
+            combine(
+                deviceRepository.demoSimulationEnabled,
+                deviceRepository.homeAutomationState,
+                deviceRepository.realtimeFeedEvents
+            ) { demoEnabled, automation, events ->
+                Triple(demoEnabled, automation, events.firstOrNull()?.id ?: 0L)
+            }
+                .distinctUntilChanged()
+                .collect {
+                    reprojectVisibleDevices()
+                }
+        }
+
+        tickerJob = viewModelScope.launch {
+            while (isActive) {
+                delay(2_500L)
+                if (deviceRepository.demoSimulationEnabled.value && rawDevices.isNotEmpty()) {
+                    deviceRepository.emitDemoTelemetryTick(rawDevices)
+                    reprojectVisibleDevices()
+                }
+            }
+        }
+    }
+
+    private fun reprojectVisibleDevices() {
+        val projectedAll = deviceRepository.effectiveDevices(rawDevices)
+        val statusFilter = _uiState.value.filterConnectionStatus
+        val filtered = if (statusFilter != null && deviceRepository.demoSimulationEnabled.value) {
+            projectedAll.filter { it.connectionStatus == statusFilter }
+        } else {
+            projectedAll
+        }
+        val mergedRooms = mergeKnownRooms(_uiState.value.knownRooms, projectedAll)
+        _uiState.update {
+            it.copy(
+                devices = filtered,
+                knownRooms = mergedRooms
+            )
         }
     }
 
@@ -150,15 +174,23 @@ class DevicesViewModel(
     }
 
     fun setDeviceTypeFilter(deviceType: DeviceType?) {
-        val safeType = deviceType?.takeIf { it == DeviceType.ENVIRONMENT || it == DeviceType.SECURITY }
+        val safeType = deviceType?.takeIf {
+            it == DeviceType.ENVIRONMENT || it == DeviceType.SECURITY
+        }
         _uiState.update { it.copy(filterDeviceType = safeType) }
         loadFirstPage()
     }
 
     fun setConnectionStatusFilter(status: ConnectionStatus?) {
-        val safeStatus = status?.takeIf { it == ConnectionStatus.ONLINE || it == ConnectionStatus.OFFLINE }
+        val safeStatus = status?.takeIf {
+            it == ConnectionStatus.ONLINE || it == ConnectionStatus.OFFLINE
+        }
         _uiState.update { it.copy(filterConnectionStatus = safeStatus) }
-        loadFirstPage()
+        if (deviceRepository.demoSimulationEnabled.value && rawDevices.isNotEmpty()) {
+            reprojectVisibleDevices()
+        } else {
+            loadFirstPage()
+        }
     }
 
     fun setRoomFilter(roomId: Long?) {
@@ -187,6 +219,31 @@ class DevicesViewModel(
         _uiState.update { it.copy(snackbarMessage = null) }
     }
 
+    fun executeQuickCommand(device: SmartDevice, command: DeviceControlCommand) {
+        val user = _uiState.value.user ?: return
+        if (!user.canControlDevice(device.homeId)) return
+
+        viewModelScope.launch {
+            try {
+                when (val res = deviceRepository.executeControlCommand(device, command)) {
+                    is NetworkResult.Success -> {
+                        reprojectVisibleDevices()
+                        _uiState.update {
+                            it.copy(snackbarMessage = "${device.name}: ${res.data.summaryLabel}")
+                        }
+                    }
+                    is NetworkResult.Error -> {
+                        _uiState.update {
+                            it.copy(snackbarMessage = res.error.userMessage)
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            }
+        }
+    }
+
     fun loadFirstPage() {
         if (_uiState.value.user == null) return
 
@@ -206,17 +263,32 @@ class DevicesViewModel(
                 when (val res = deviceRepository.getDevices(filter)) {
                     is NetworkResult.Success -> {
                         val pageData = res.data
+                        rawDevices = pageData.items
+                        if (deviceRepository.demoSimulationEnabled.value && rawDevices.isNotEmpty()) {
+                            deviceRepository.emitDemoTelemetryTick(rawDevices)
+                        }
+                        val projectedAll = deviceRepository.effectiveDevices(rawDevices)
+                        val statusFilter = _uiState.value.filterConnectionStatus
+                        val visible = if (statusFilter != null && deviceRepository.demoSimulationEnabled.value) {
+                            projectedAll.filter { it.connectionStatus == statusFilter }
+                        } else {
+                            projectedAll
+                        }
                         val mergedRooms = mergeKnownRooms(
                             existing = _uiState.value.knownRooms,
-                            devices = pageData.items
+                            devices = projectedAll
                         )
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
-                                devices = pageData.items,
+                                devices = visible,
                                 knownRooms = mergedRooms,
                                 currentPage = pageData.page,
-                                totalElements = pageData.totalElements,
+                                totalElements = if (statusFilter != null && deviceRepository.demoSimulationEnabled.value) {
+                                    visible.size.toLong()
+                                } else {
+                                    pageData.totalElements
+                                },
                                 hasNext = pageData.hasNext,
                                 error = null
                             )
@@ -251,12 +323,22 @@ class DevicesViewModel(
                 when (val res = deviceRepository.getDevices(filter)) {
                     is NetworkResult.Success -> {
                         val pageData = res.data
-                        val combined = (current.devices + pageData.items).distinctBy { it.id }
-                        val mergedRooms = mergeKnownRooms(current.knownRooms, combined)
+                        rawDevices = (rawDevices + pageData.items).distinctBy { it.id }
+                        if (deviceRepository.demoSimulationEnabled.value && pageData.items.isNotEmpty()) {
+                            deviceRepository.emitDemoTelemetryTick(pageData.items)
+                        }
+                        val projectedAll = deviceRepository.effectiveDevices(rawDevices)
+                        val statusFilter = _uiState.value.filterConnectionStatus
+                        val visible = if (statusFilter != null && deviceRepository.demoSimulationEnabled.value) {
+                            projectedAll.filter { it.connectionStatus == statusFilter }
+                        } else {
+                            projectedAll
+                        }
+                        val mergedRooms = mergeKnownRooms(current.knownRooms, projectedAll)
                         _uiState.update {
                             it.copy(
                                 isLoadingMore = false,
-                                devices = combined,
+                                devices = visible,
                                 knownRooms = mergedRooms,
                                 currentPage = pageData.page,
                                 totalElements = pageData.totalElements,
@@ -280,135 +362,18 @@ class DevicesViewModel(
         }
     }
 
-    fun openCreateDialog() {
-        val state = _uiState.value
-        val defaultHomeId = state.selectedHomeId
-            ?: state.user?.homes?.firstOrNull()?.homeId
-            ?: state.devices.firstOrNull()?.homeId
-        _uiState.update {
-            it.copy(
-                createForm = CreateDeviceFormState(
-                    isOpen = true,
-                    homeIdText = defaultHomeId?.toString().orEmpty(),
-                    roomIdText = it.filterRoomId?.toString().orEmpty(),
-                    deviceType = it.filterDeviceType ?: DeviceType.ENVIRONMENT
-                )
-            )
-        }
-    }
-
-    fun closeCreateDialog() {
-        _uiState.update { it.copy(createForm = CreateDeviceFormState(isOpen = false)) }
-    }
-
-    fun updateCreateForm(transform: (CreateDeviceFormState) -> CreateDeviceFormState) {
-        _uiState.update { it.copy(createForm = transform(it.createForm)) }
-    }
-
-    fun submitCreateDevice() {
-        val form = _uiState.value.createForm
-        if (form.isSubmitting) return
-
-        val errors = mutableMapOf<String, String>()
-        val idTrim = form.id.trim()
-        val nameTrim = form.name.trim()
-        val tbIdTrim = form.tbDeviceId.trim()
-        val tbNameTrim = form.tbDeviceName.trim()
-        val homeIdVal = form.homeIdText.trim().toLongOrNull()
-        val roomText = form.roomIdText.trim()
-        val roomIdVal = if (roomText.isEmpty()) null else roomText.toLongOrNull()
-
-        if (idTrim.length !in 2..64 || !DEVICE_ID_REGEX.matches(idTrim)) {
-            errors["id"] = "Mã thiết bị (2–64 ký tự) chỉ gồm chữ, số, dấu gạch dưới hoặc gạch ngang."
-        }
-        if (homeIdVal == null || homeIdVal <= 0L) {
-            errors["home_id"] = "Vui lòng nhập mã ngôi nhà hợp lệ."
-        }
-        if (roomText.isNotEmpty() && (roomIdVal == null || roomIdVal <= 0L)) {
-            errors["room_id"] = "Mã phòng phải là số dương (hoặc để trống)."
-        }
-        if (nameTrim.isEmpty() || nameTrim.length > 120) {
-            errors["name"] = "Vui lòng nhập tên thiết bị (1–120 ký tự)."
-        }
-        if (tbIdTrim.isEmpty() || tbIdTrim.length > 64) {
-            errors["tb_device_id"] = "Vui lòng nhập mã liên kết thiết bị (1–64 ký tự)."
-        }
-        if (tbNameTrim.isEmpty() || tbNameTrim.length > 100) {
-            errors["tb_device_name"] = "Vui lòng nhập tên liên kết (1–100 ký tự)."
-        }
-        if (form.deviceType != DeviceType.ENVIRONMENT && form.deviceType != DeviceType.SECURITY) {
-            errors["device_type"] = "Vui lòng chọn loại thiết bị."
-        }
-
-        if (errors.isNotEmpty()) {
-            _uiState.update {
-                it.copy(createForm = form.copy(fieldErrors = errors, generalError = null))
-            }
-            return
-        }
-
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    createForm = form.copy(
-                        isSubmitting = true,
-                        fieldErrors = emptyMap(),
-                        generalError = null
-                    )
-                )
-            }
-            try {
-                val input = CreateDeviceInput(
-                    id = idTrim,
-                    homeId = homeIdVal!!,
-                    roomId = roomIdVal,
-                    name = nameTrim,
-                    tbDeviceId = tbIdTrim,
-                    tbDeviceName = tbNameTrim,
-                    deviceType = form.deviceType
-                )
-                when (val res = deviceRepository.createDevice(input)) {
-                    is NetworkResult.Success -> {
-                        _uiState.update {
-                            it.copy(
-                                createForm = CreateDeviceFormState(isOpen = false),
-                                snackbarMessage = "Đã tạo thiết bị \"${res.data.name}\" thành công."
-                            )
-                        }
-                        lastSyncedMutationVersion++
-                        onDeviceMutated()
-                        loadFirstPage()
-                    }
-                    is NetworkResult.Error -> {
-                        val fieldMap = if (res.error is AppError.ValidationError) {
-                            res.error.fieldErrors
-                        } else {
-                            emptyMap()
-                        }
-                        _uiState.update {
-                            it.copy(
-                                createForm = it.createForm.copy(
-                                    isSubmitting = false,
-                                    fieldErrors = fieldMap,
-                                    generalError = res.error
-                                )
-                            )
-                        }
-                    }
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            }
-        }
-    }
-
     private fun buildQueryFilter(page: Int): DeviceQueryFilter {
         val s = _uiState.value
+        val wireStatus = if (deviceRepository.demoSimulationEnabled.value) {
+            null
+        } else {
+            s.filterConnectionStatus
+        }
         return DeviceQueryFilter(
             homeId = s.selectedHomeId,
             roomId = s.filterRoomId,
             deviceType = s.filterDeviceType,
-            connectionStatus = s.filterConnectionStatus,
+            connectionStatus = wireStatus,
             keyword = s.keyword.trim().takeIf { it.isNotEmpty() },
             page = page,
             size = 20,
@@ -439,7 +404,11 @@ class DevicesViewModel(
             .sortedBy { it.displayName }
     }
 
-    companion object {
-        private val DEVICE_ID_REGEX = Regex("^[a-zA-Z0-9_-]+$")
+    override fun onCleared() {
+        searchDebounceJob?.cancel()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
+        tickerJob?.cancel()
+        super.onCleared()
     }
 }

@@ -60,10 +60,11 @@ import vn.edu.hust.smarthome.ui.screens.homes.HomesRoomsScreen
 import vn.edu.hust.smarthome.ui.screens.homes.HomesRoomsViewModel
 import vn.edu.hust.smarthome.ui.screens.profile.ProfileScreen
 import vn.edu.hust.smarthome.ui.screens.profile.ProfileViewModel
+import vn.edu.hust.smarthome.ui.screens.realtime.RealtimeScreen
+import vn.edu.hust.smarthome.ui.screens.realtime.RealtimeViewModel
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
 import vn.edu.hust.smarthome.ui.theme.SmartHomeTheme
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
-import vn.edu.hust.smarthome.ui.theme.tabularFigures
 
 @Composable
 fun SmartHomeApp(appContainer: AppContainer) {
@@ -161,7 +162,8 @@ private fun AuthenticatedResponsiveShell(
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val isExpandedLayout = screenWidth >= SpacingTokens.AdaptiveBreakpoint
 
-    val isDetailRoute = currentDestination?.route == SmartHomeRoutes.DEVICE_DETAIL_PATTERN
+    val isSubRoute = currentDestination?.route == SmartHomeRoutes.DEVICE_DETAIL_PATTERN ||
+        currentDestination?.route == SmartHomeRoutes.HOMES_ROOMS
 
     fun navigateTopLevel(destination: TopLevelDestination) {
         navController.navigate(destination.navigateRoute) {
@@ -191,7 +193,8 @@ private fun AuthenticatedResponsiveShell(
                 SmartHomeTopLevelDestinations.forEach { dest ->
                     val selected = currentDestination?.hierarchy?.any {
                         it.route == dest.routePattern
-                    } == true
+                    } == true || (dest.routePattern == SmartHomeRoutes.PROFILE &&
+                        currentDestination?.route == SmartHomeRoutes.HOMES_ROOMS)
                     NavigationRailItem(
                         selected = selected,
                         onClick = { navigateTopLevel(dest) },
@@ -216,7 +219,7 @@ private fun AuthenticatedResponsiveShell(
     } else {
         Scaffold(
             bottomBar = {
-                if (!isDetailRoute) {
+                if (!isSubRoute) {
                     NavigationBar {
                         SmartHomeTopLevelDestinations.forEach { dest ->
                             val selected = currentDestination?.hierarchy?.any {
@@ -299,6 +302,109 @@ private fun SmartHomeNavHost(
                         }
                         launchSingleTop = true
                     }
+                },
+                onOpenRealtimeStream = {
+                    navController.navigate(SmartHomeRoutes.realtimeRoute(null)) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            )
+        }
+
+        composable(
+            route = SmartHomeRoutes.DEVICES_PATTERN,
+            arguments = listOf(
+                navArgument(SmartHomeRoutes.ARG_ROOM_ID) {
+                    type = NavType.LongType
+                    defaultValue = SmartHomeRoutes.UNFILTERED_ROOM_ID
+                }
+            )
+        ) { backStackEntry ->
+            val rawRoomId = backStackEntry.arguments?.getLong(SmartHomeRoutes.ARG_ROOM_ID)
+                ?: SmartHomeRoutes.UNFILTERED_ROOM_ID
+            val targetRoomId = rawRoomId.takeIf { it != SmartHomeRoutes.UNFILTERED_ROOM_ID }
+
+            val vm: DevicesViewModel = viewModel(
+                key = "devices_vm_$userKey",
+                factory = singleViewModelFactory {
+                    DevicesViewModel(
+                        authRepository = appContainer.authRepository,
+                        deviceRepository = appContainer.deviceRepository,
+                        initialRoomId = targetRoomId,
+                        initialMutationVersion = devicesMutationVersion
+                    )
+                }
+            )
+
+            LaunchedEffect(targetRoomId) {
+                vm.applyExternalRoomFilter(targetRoomId)
+            }
+            LaunchedEffect(devicesMutationVersion) {
+                vm.syncOnExternalMutation(devicesMutationVersion)
+            }
+
+            DevicesScreen(
+                viewModel = vm,
+                onOpenDeviceDetail = { id ->
+                    navController.navigate(SmartHomeRoutes.deviceDetailRoute(id))
+                }
+            )
+        }
+
+        composable(
+            route = SmartHomeRoutes.REALTIME_PATTERN,
+            arguments = listOf(
+                navArgument(SmartHomeRoutes.ARG_DEVICE_ID) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) { backStackEntry ->
+            val rawDeviceId = backStackEntry.arguments?.getString(SmartHomeRoutes.ARG_DEVICE_ID)
+            val decodedDeviceId = rawDeviceId?.let { Uri.decode(it) }
+
+            val vm: RealtimeViewModel = viewModel(
+                key = "realtime_vm_$userKey",
+                factory = singleViewModelFactory {
+                    RealtimeViewModel(
+                        authRepository = appContainer.authRepository,
+                        deviceRepository = appContainer.deviceRepository,
+                        initialDeviceId = decodedDeviceId
+                    )
+                }
+            )
+
+            LaunchedEffect(decodedDeviceId) {
+                vm.applyExternalDeviceSelection(decodedDeviceId)
+            }
+
+            RealtimeScreen(
+                viewModel = vm,
+                onOpenDeviceDetail = { id ->
+                    navController.navigate(SmartHomeRoutes.deviceDetailRoute(id))
+                }
+            )
+        }
+
+        composable(route = SmartHomeRoutes.PROFILE) {
+            val vm: ProfileViewModel = viewModel(
+                key = "profile_vm_$userKey",
+                factory = singleViewModelFactory {
+                    ProfileViewModel(
+                        authRepository = appContainer.authRepository,
+                        environmentRepository = appContainer.environmentRepository
+                    )
+                }
+            )
+            ProfileScreen(
+                viewModel = vm,
+                onOpenHomesAndRooms = {
+                    navController.navigate(SmartHomeRoutes.HOMES_ROOMS)
                 }
             )
         }
@@ -334,48 +440,8 @@ private fun SmartHomeNavHost(
                         }
                         launchSingleTop = true
                     }
-                }
-            )
-        }
-
-        composable(
-            route = SmartHomeRoutes.DEVICES_PATTERN,
-            arguments = listOf(
-                navArgument(SmartHomeRoutes.ARG_ROOM_ID) {
-                    type = NavType.LongType
-                    defaultValue = SmartHomeRoutes.UNFILTERED_ROOM_ID
-                }
-            )
-        ) { backStackEntry ->
-            val rawRoomId = backStackEntry.arguments?.getLong(SmartHomeRoutes.ARG_ROOM_ID)
-                ?: SmartHomeRoutes.UNFILTERED_ROOM_ID
-            val targetRoomId = rawRoomId.takeIf { it != SmartHomeRoutes.UNFILTERED_ROOM_ID }
-
-            val vm: DevicesViewModel = viewModel(
-                key = "devices_vm_$userKey",
-                factory = singleViewModelFactory {
-                    DevicesViewModel(
-                        authRepository = appContainer.authRepository,
-                        deviceRepository = appContainer.deviceRepository,
-                        initialRoomId = targetRoomId,
-                        initialMutationVersion = devicesMutationVersion,
-                        onDeviceMutated = { devicesMutationVersion++ }
-                    )
-                }
-            )
-
-            LaunchedEffect(targetRoomId) {
-                vm.applyExternalRoomFilter(targetRoomId)
-            }
-            LaunchedEffect(devicesMutationVersion) {
-                vm.syncOnExternalMutation(devicesMutationVersion)
-            }
-
-            DevicesScreen(
-                viewModel = vm,
-                onOpenDeviceDetail = { id ->
-                    navController.navigate(SmartHomeRoutes.deviceDetailRoute(id))
-                }
+                },
+                onNavigateBack = { navController.popBackStack() }
             )
         }
 
@@ -407,19 +473,6 @@ private fun SmartHomeNavHost(
                 viewModel = vm,
                 onNavigateBack = { navController.popBackStack() }
             )
-        }
-
-        composable(route = SmartHomeRoutes.PROFILE) {
-            val vm: ProfileViewModel = viewModel(
-                key = "profile_vm_$userKey",
-                factory = singleViewModelFactory {
-                    ProfileViewModel(
-                        authRepository = appContainer.authRepository,
-                        environmentRepository = appContainer.environmentRepository
-                    )
-                }
-            )
-            ProfileScreen(viewModel = vm)
         }
     }
 }

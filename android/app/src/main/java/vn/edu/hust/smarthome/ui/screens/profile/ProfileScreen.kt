@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.edu.hust.smarthome.R
+import vn.edu.hust.smarthome.domain.model.HomeRole
 import vn.edu.hust.smarthome.ui.components.CollapsibleServerSettingsCard
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
 import vn.edu.hust.smarthome.ui.components.HomeRoleBadge
@@ -75,7 +77,8 @@ import vn.edu.hust.smarthome.ui.theme.tabularFigures
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
-    viewModel: ProfileViewModel
+    viewModel: ProfileViewModel,
+    onOpenHomesAndRooms: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val endpointSettings by viewModel.endpointSettings.collectAsStateWithLifecycle()
@@ -178,8 +181,14 @@ fun ProfileScreen(
                                         color = scheme.onSurfaceVariant
                                     )
                                 }
-                                if (user.isSystemAdmin) {
-                                    SystemRoleBadge(role = user.systemRole)
+                                if (user.isSystemAdmin ||
+                                    user.homes.any {
+                                        it.homeRole == HomeRole.OWNER || it.homeRole == HomeRole.ADMIN
+                                    }
+                                ) {
+                                    HomeRoleBadge(role = HomeRole.OWNER)
+                                } else if (user.homes.isNotEmpty()) {
+                                    HomeRoleBadge(role = HomeRole.MEMBER)
                                 }
                             }
 
@@ -201,7 +210,7 @@ fun ProfileScreen(
                             if (user.homes.isEmpty()) {
                                 Text(
                                     text = if (user.isSystemAdmin) {
-                                        "Đang quản lý toàn bộ ngôi nhà trên hệ thống."
+                                        "Vai trò Chủ nhà • Quản lý toàn bộ thiết bị trong nhà."
                                     } else {
                                         "Bạn chưa tham gia ngôi nhà nào."
                                     },
@@ -226,6 +235,23 @@ fun ProfileScreen(
                                             HomeRoleBadge(role = membership.homeRole)
                                         }
                                     }
+                                }
+                            }
+
+                            if (onOpenHomesAndRooms != null) {
+                                OutlinedButton(
+                                    onClick = onOpenHomesAndRooms,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Home,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                                    Text("Xem danh sách Nhà & Phòng")
                                 }
                             }
                         }

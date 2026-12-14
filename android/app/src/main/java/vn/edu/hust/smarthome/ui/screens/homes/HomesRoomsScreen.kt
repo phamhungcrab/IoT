@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MeetingRoom
@@ -52,7 +52,8 @@ import vn.edu.hust.smarthome.ui.theme.tabularFigures
 fun HomesRoomsScreen(
     viewModel: HomesRoomsViewModel,
     onFilterDevicesByRoom: (Long?) -> Unit,
-    onOpenAllDevices: () -> Unit
+    onOpenAllDevices: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
@@ -61,6 +62,22 @@ fun HomesRoomsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    if (onNavigateBack != null) {
+                        IconButton(
+                            onClick = onNavigateBack,
+                            modifier = Modifier.defaultMinSize(
+                                minWidth = SpacingTokens.TouchMin,
+                                minHeight = SpacingTokens.TouchMin
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Quay lại"
+                            )
+                        }
+                    }
+                },
                 title = { Text(stringResource(R.string.ui_nav_homes)) },
                 actions = {
                     IconButton(
@@ -105,11 +122,11 @@ fun HomesRoomsScreen(
 
             if (uiState.homes.isEmpty()) {
                 if (user?.isSystemAdmin == true) {
-                    item(key = "admin_global_access") {
+                    item(key = "homeowner_global_access") {
                         EmptyStateCard(
-                            icon = Icons.Default.AdminPanelSettings,
-                            title = "Quản lý toàn bộ ngôi nhà",
-                            description = "Tài khoản quản trị viên của bạn có thể theo dõi và quản lý tất cả ngôi nhà và thiết bị trên hệ thống.",
+                            icon = Icons.Default.Home,
+                            title = "Chủ nhà • Quản lý ngôi nhà thông minh",
+                            description = "Bạn đang đăng nhập với quyền Chủ nhà và có thể điều khiển, theo dõi toàn bộ thiết bị trong các phòng.",
                             actionLabel = "Xem danh sách thiết bị",
                             onAction = onOpenAllDevices
                         )

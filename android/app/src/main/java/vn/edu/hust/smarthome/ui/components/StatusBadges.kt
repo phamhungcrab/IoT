@@ -186,10 +186,10 @@ fun SystemRoleBadge(
     val scheme = MaterialTheme.colorScheme
     if (role == SystemRole.ROLE_ADMIN) {
         SemanticPillBadge(
-            label = "Quản trị viên",
-            icon = Icons.Default.AdminPanelSettings,
-            containerColor = scheme.tertiaryContainer,
-            contentColor = scheme.onTertiaryContainer,
+            label = "Chủ nhà",
+            icon = Icons.Default.Home,
+            containerColor = scheme.primaryContainer,
+            contentColor = scheme.onPrimaryContainer,
             modifier = modifier
         )
     }
@@ -202,18 +202,11 @@ fun HomeRoleBadge(
 ) {
     val scheme = MaterialTheme.colorScheme
     when (role) {
-        HomeRole.OWNER -> SemanticPillBadge(
+        HomeRole.OWNER, HomeRole.ADMIN -> SemanticPillBadge(
             label = "Chủ nhà",
             icon = Icons.Default.Home,
             containerColor = scheme.primaryContainer,
             contentColor = scheme.onPrimaryContainer,
-            modifier = modifier
-        )
-        HomeRole.ADMIN -> SemanticPillBadge(
-            label = "Quản lý",
-            icon = Icons.Default.Shield,
-            containerColor = scheme.tertiaryContainer,
-            contentColor = scheme.onTertiaryContainer,
             modifier = modifier
         )
         HomeRole.MEMBER, HomeRole.UNKNOWN -> SemanticPillBadge(
