@@ -14,21 +14,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +36,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
-import vn.edu.hust.smarthome.domain.model.DeviceControlCommand
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.EnvironmentTelemetry
 import vn.edu.hust.smarthome.domain.model.SecurityTelemetry
@@ -57,9 +50,7 @@ import vn.edu.hust.smarthome.ui.theme.tabularFigures
 fun DeviceSummaryCard(
     device: SmartDevice,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    canControl: Boolean = false,
-    onQuickCommand: ((DeviceControlCommand) -> Unit)? = null
+    modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = SmartHomeThemeTokens.semanticColors
@@ -138,15 +129,11 @@ fun DeviceSummaryCard(
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
 
             when (device.deviceType) {
-                DeviceType.ENVIRONMENT -> EnvironmentQuickMetricsAndControls(
-                    telemetry = device.environmentTelemetry,
-                    canControl = canControl && onQuickCommand != null,
-                    onQuickCommand = onQuickCommand
+                DeviceType.ENVIRONMENT -> EnvironmentQuickMetrics(
+                    telemetry = device.environmentTelemetry
                 )
-                DeviceType.SECURITY -> SecurityQuickMetricsAndControls(
-                    telemetry = device.securityTelemetry,
-                    canControl = canControl && onQuickCommand != null,
-                    onQuickCommand = onQuickCommand
+                DeviceType.SECURITY -> SecurityQuickMetrics(
+                    telemetry = device.securityTelemetry
                 )
                 DeviceType.UNKNOWN -> GenericQuickMetrics(device)
             }
@@ -163,12 +150,9 @@ fun DeviceSummaryCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EnvironmentQuickMetricsAndControls(
-    telemetry: EnvironmentTelemetry?,
-    canControl: Boolean,
-    onQuickCommand: ((DeviceControlCommand) -> Unit)?
+private fun EnvironmentQuickMetrics(
+    telemetry: EnvironmentTelemetry?
 ) {
     val hasAnySensor = telemetry != null && (
         telemetry.temperatureC != null ||
@@ -221,53 +205,7 @@ private fun EnvironmentQuickMetricsAndControls(
         }
     }
 
-    val lampOn = telemetry?.lampOn == true
-    val fanOn = telemetry?.fanOn == true
-    val isAuto = telemetry?.mode?.equals("AUTO", ignoreCase = true) != false
-
-    if (canControl && onQuickCommand != null) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
-        ) {
-            FilterChip(
-                selected = lampOn,
-                onClick = { onQuickCommand(DeviceControlCommand.SetLamp(!lampOn)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Lightbulb,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                label = { Text(if (lampOn) "Đèn: Bật" else "Đèn: Tắt") },
-                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-            )
-            FilterChip(
-                selected = fanOn,
-                onClick = { onQuickCommand(DeviceControlCommand.SetFan(!fanOn)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Air,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                label = { Text(if (fanOn) "Quạt: Bật" else "Quạt: Tắt") },
-                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-            )
-            FilterChip(
-                selected = isAuto,
-                onClick = {
-                    onQuickCommand(
-                        DeviceControlCommand.SetEnvironmentMode(if (isAuto) "MANUAL" else "AUTO")
-                    )
-                },
-                label = { Text(if (isAuto) "Tự động" else "Thủ công") },
-                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-            )
-        }
-    } else if (telemetry != null &&
+    if (telemetry != null &&
         (telemetry.lampOn != null || telemetry.fanOn != null || !telemetry.mode.isNullOrBlank())
     ) {
         val parts = buildList {
@@ -287,12 +225,9 @@ private fun EnvironmentQuickMetricsAndControls(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SecurityQuickMetricsAndControls(
-    telemetry: SecurityTelemetry?,
-    canControl: Boolean,
-    onQuickCommand: ((DeviceControlCommand) -> Unit)?
+private fun SecurityQuickMetrics(
+    telemetry: SecurityTelemetry?
 ) {
     val scheme = MaterialTheme.colorScheme
     val hasAnySecurityData = telemetry != null && (
@@ -315,7 +250,7 @@ private fun SecurityQuickMetricsAndControls(
         ) {
             MiniMetricTile(
                 icon = Icons.Default.Shield,
-                label = "Chế độ",
+                label = "Chế độ bảo vệ",
                 value = formatSecurityMode(telemetry.securityMode),
                 isAlert = false,
                 modifier = Modifier.weight(1f)
@@ -333,7 +268,7 @@ private fun SecurityQuickMetricsAndControls(
             )
             MiniMetricTile(
                 icon = Icons.Default.Sensors,
-                label = "Cửa ra vào",
+                label = "Mô hình cửa",
                 value = telemetry.servoAngle?.let { angle ->
                     if (angle <= 5) "Đang đóng" else "Mở $angle°"
                 } ?: "--",
@@ -353,68 +288,6 @@ private fun SecurityQuickMetricsAndControls(
                 style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant
             )
-        }
-    }
-
-    val isAway = telemetry?.securityMode?.equals("AWAY", ignoreCase = true) == true
-    val doorOpen = (telemetry?.servoAngle ?: 0) > 5
-    val alarmActive = telemetry?.alarmOn == true
-
-    if (canControl && onQuickCommand != null) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
-        ) {
-            FilterChip(
-                selected = isAway,
-                onClick = {
-                    onQuickCommand(
-                        DeviceControlCommand.SetSecurityMode(if (isAway) "HOME" else "AWAY")
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Shield,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                label = { Text(if (isAway) "Chế độ: Vắng nhà" else "Chế độ: Ở nhà") },
-                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-            )
-            FilterChip(
-                selected = doorOpen,
-                onClick = {
-                    onQuickCommand(DeviceControlCommand.SetDoorAngle(if (doorOpen) 0 else 90))
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.MeetingRoom,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                label = { Text(if (doorOpen) "Đóng cửa" else "Mở cửa") },
-                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-            )
-            if (alarmActive) {
-                FilledTonalButton(
-                    onClick = { onQuickCommand(DeviceControlCommand.SetAlarm(false)) },
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = scheme.errorContainer,
-                        contentColor = scheme.onErrorContainer
-                    ),
-                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.NotificationsOff,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Tắt còi")
-                }
-            }
         }
     }
 }

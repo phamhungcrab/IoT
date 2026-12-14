@@ -396,14 +396,9 @@ fun DevicesScreen(
                         items = uiState.devices,
                         key = { it.id }
                     ) { device ->
-                        val canCtrl = user?.canControlDevice(device.homeId) == true
                         DeviceSummaryCard(
                             device = device,
-                            onClick = { onOpenDeviceDetail(device.id) },
-                            canControl = canCtrl,
-                            onQuickCommand = { cmd ->
-                                viewModel.executeQuickCommand(device, cmd)
-                            }
+                            onClick = { onOpenDeviceDetail(device.id) }
                         )
                     }
 

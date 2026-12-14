@@ -129,9 +129,6 @@ class HomesRoomsViewModel(
                 val filter = DeviceQueryFilter(homeId = homeId, page = 0, size = 100)
                 when (val res = deviceRepository.getDevices(filter)) {
                     is NetworkResult.Success -> {
-                        if (deviceRepository.demoSimulationEnabled.value && res.data.items.isNotEmpty()) {
-                            deviceRepository.emitDemoTelemetryTick(res.data.items)
-                        }
                         val projected = deviceRepository.effectiveDevices(res.data.items)
                         val rooms = projected
                             .groupBy { it.roomId }

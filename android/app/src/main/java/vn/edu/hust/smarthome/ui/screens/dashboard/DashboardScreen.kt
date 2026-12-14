@@ -1,10 +1,8 @@
 package vn.edu.hust.smarthome.ui.screens.dashboard
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,34 +14,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Thermostat
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,7 +49,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -71,7 +59,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.edu.hust.smarthome.R
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.domain.model.DerivedRoomSummary
-import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.ui.components.ConnectivityBanner
 import vn.edu.hust.smarthome.ui.components.DeviceSummaryCard
 import vn.edu.hust.smarthome.ui.components.EmptyStateCard
@@ -89,8 +76,7 @@ fun DashboardScreen(
     viewModel: DashboardViewModel,
     onOpenDeviceDetail: (String) -> Unit,
     onOpenDevicesForRoom: (Long?) -> Unit,
-    onOpenAllDevices: () -> Unit,
-    onOpenRealtimeStream: () -> Unit
+    onOpenAllDevices: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
@@ -196,7 +182,7 @@ fun DashboardScreen(
                 return@LazyColumn
             }
 
-            // Home Header Card (Active Home + strictly 2-role badge: Chủ nhà vs Thành viên + Live link)
+            // Home Header Card (Active Home + strictly 2-role badge: Chủ nhà vs Thành viên)
             if (user != null) {
                 item(key = "home_role_bar") {
                     Card(
@@ -213,57 +199,24 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-                                ) {
-                                    SemanticPillBadge(
-                                        label = if (uiState.isHomeownerRole) "Chủ nhà" else "Thành viên",
-                                        icon = if (uiState.isHomeownerRole) {
-                                            Icons.Default.Home
-                                        } else {
-                                            Icons.Default.Person
-                                        },
-                                        containerColor = if (uiState.isHomeownerRole) {
-                                            scheme.primaryContainer
-                                        } else {
-                                            scheme.secondaryContainer
-                                        },
-                                        contentColor = if (uiState.isHomeownerRole) {
-                                            scheme.onPrimaryContainer
-                                        } else {
-                                            scheme.onSecondaryContainer
-                                        }
-                                    )
-                                    if (uiState.demoSimulationEnabled) {
-                                        Surface(
-                                            onClick = onOpenRealtimeStream,
-                                            shape = CornerTokens.Badge,
-                                            color = semantic.onlineContainer,
-                                            contentColor = semantic.onOnlineContainer
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(
-                                                    horizontal = SpacingTokens.xs,
-                                                    vertical = SpacingTokens.xxs
-                                                ),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(8.dp)
-                                                        .clip(CircleShape)
-                                                        .background(semantic.online)
-                                                )
-                                                Text(
-                                                    text = "Trực tiếp",
-                                                    style = MaterialTheme.typography.labelMedium
-                                                )
-                                            }
-                                        }
+                                SemanticPillBadge(
+                                    label = if (uiState.isHomeownerRole) "Chủ nhà" else "Thành viên",
+                                    icon = if (uiState.isHomeownerRole) {
+                                        Icons.Default.Home
+                                    } else {
+                                        Icons.Default.Person
+                                    },
+                                    containerColor = if (uiState.isHomeownerRole) {
+                                        scheme.primaryContainer
+                                    } else {
+                                        scheme.secondaryContainer
+                                    },
+                                    contentColor = if (uiState.isHomeownerRole) {
+                                        scheme.onPrimaryContainer
+                                    } else {
+                                        scheme.onSecondaryContainer
                                     }
-                                }
+                                )
 
                                 FilterChip(
                                     selected = uiState.autoRefreshEnabled,
@@ -312,7 +265,7 @@ fun DashboardScreen(
                 }
             }
 
-            // Active Security Alarm Banner + Instant Silence Button for Chủ nhà
+            // Active Security Alarm Banner (from authentic server telemetry)
             if (uiState.summary.activeAlarmCount > 0) {
                 item(key = "active_alarm_banner") {
                     Surface(
@@ -324,87 +277,29 @@ fun DashboardScreen(
                         Row(
                             modifier = Modifier.padding(SpacingTokens.md),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.NotificationsActive,
-                                    contentDescription = null
-                                )
-                                Text(
-                                    text = "Cảnh báo an ninh: Phát hiện báo động tại ${uiState.summary.activeAlarmCount} thiết bị!",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                            }
-                            if (uiState.isHomeownerRole) {
-                                Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                                Button(
-                                    onClick = viewModel::silenceAllAlarms,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = scheme.error,
-                                        contentColor = scheme.onError
-                                    ),
-                                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.NotificationsOff,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Tắt còi")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Bảng chế độ nhanh của Chủ nhà (Quick Scenes for Homeowner)
-            if (uiState.isHomeownerRole && uiState.devices.isNotEmpty()) {
-                item(key = "homeowner_quick_scenes") {
-                    HomeownerQuickScenesCard(
-                        devices = uiState.devices,
-                        automation = uiState.automationState,
-                        hasActiveAlarm = uiState.summary.activeAlarmCount > 0,
-                        onSelectSecurityMode = viewModel::applyHomeSecurityScene,
-                        onSilenceAlarm = viewModel::silenceAllAlarms,
-                        onSelectEnvironmentMode = viewModel::applyHomeEnvironmentScene
-                    )
-                }
-            }
-
-            // Trạng thái & Số liệu trực tiếp (Live Summary Cards)
-            item(key = "live_metrics_summary") {
-                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Trạng thái & Số liệu trực tiếp",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = scheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(
-                            onClick = onOpenRealtimeStream,
-                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.ShowChart,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                imageVector = Icons.Default.NotificationsActive,
+                                contentDescription = null
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Xem biểu đồ")
+                            Text(
+                                text = "Cảnh báo an ninh: Phát hiện báo động tại ${uiState.summary.activeAlarmCount} thiết bị!",
+                                style = MaterialTheme.typography.titleSmall
+                            )
                         }
                     }
+                }
+            }
+
+            // Tổng quan trạng thái hệ thống (4 thẻ thống kê thực từ máy chủ)
+            item(key = "live_metrics_summary") {
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
+                    Text(
+                        text = "Trạng thái hệ thống",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -419,8 +314,30 @@ fun DashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         LiveStatCard(
-                            title = "An ninh cửa",
-                            value = uiState.summary.doorSecurityDisplay,
+                            title = "Ngoại tuyến",
+                            value = "${uiState.summary.offlineCount}",
+                            icon = Icons.Default.CloudOff,
+                            accentColor = semantic.offline,
+                            containerColor = scheme.surfaceContainerLow,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                    ) {
+                        LiveStatCard(
+                            title = "Môi trường",
+                            value = "${uiState.summary.environmentCount}",
+                            icon = Icons.Default.Thermostat,
+                            accentColor = semantic.chartTemp,
+                            containerColor = scheme.surfaceContainerLow,
+                            modifier = Modifier.weight(1f)
+                        )
+                        LiveStatCard(
+                            title = "An ninh",
+                            value = "${uiState.summary.securityCount}",
                             icon = Icons.Default.Shield,
                             accentColor = if (uiState.summary.activeAlarmCount > 0) {
                                 semantic.alert
@@ -432,36 +349,6 @@ fun DashboardScreen(
                             } else {
                                 scheme.surfaceContainerLow
                             },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-                    ) {
-                        LiveStatCard(
-                            title = "Nhiệt độ",
-                            value = uiState.summary.roomTempDisplay,
-                            icon = Icons.Default.Thermostat,
-                            accentColor = semantic.chartTemp,
-                            containerColor = scheme.surfaceContainerLow,
-                            modifier = Modifier.weight(1f)
-                        )
-                        LiveStatCard(
-                            title = "Độ ẩm",
-                            value = uiState.summary.humidityDisplay,
-                            icon = Icons.Default.WaterDrop,
-                            accentColor = semantic.chartHumidity,
-                            containerColor = scheme.surfaceContainerLow,
-                            modifier = Modifier.weight(1f)
-                        )
-                        LiveStatCard(
-                            title = "Ánh sáng",
-                            value = uiState.summary.lightDisplay,
-                            icon = Icons.Default.LightMode,
-                            accentColor = semantic.chartLight,
-                            containerColor = scheme.surfaceContainerLow,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -532,11 +419,7 @@ fun DashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (uiState.isHomeownerRole) {
-                                    "Điều khiển nhanh theo thiết bị"
-                                } else {
-                                    "Trạng thái các thiết bị"
-                                },
+                                text = "Thiết bị trong nhà",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = scheme.onSurface
                             )
@@ -553,14 +436,9 @@ fun DashboardScreen(
                         items = uiState.devices,
                         key = { it.id }
                     ) { device ->
-                        val canCtrl = user?.canControlDevice(device.homeId) == true
                         DeviceSummaryCard(
                             device = device,
-                            onClick = { onOpenDeviceDetail(device.id) },
-                            canControl = canCtrl,
-                            onQuickCommand = { cmd ->
-                                viewModel.executeDeviceCommand(device, cmd)
-                            }
+                            onClick = { onOpenDeviceDetail(device.id) }
                         )
                     }
                 }
@@ -569,133 +447,7 @@ fun DashboardScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HomeownerQuickScenesCard(
-    devices: List< vn.edu.hust.smarthome.domain.model.SmartDevice>,
-    automation: vn.edu.hust.smarthome.domain.model.HomeAutomationDraft,
-    hasActiveAlarm: Boolean,
-    onSelectSecurityMode: (String) -> Unit,
-    onSilenceAlarm: () -> Unit,
-    onSelectEnvironmentMode: (String) -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    val hasSecurityDevices = devices.any { it.deviceType == DeviceType.SECURITY }
-    val hasEnvironmentDevices = devices.any { it.deviceType == DeviceType.ENVIRONMENT }
 
-    val currentSecMode = devices
-        .firstOrNull { it.deviceType == DeviceType.SECURITY }
-        ?.securityTelemetry?.securityMode
-        ?: automation.securityMode
-    val isAway = currentSecMode.equals("AWAY", ignoreCase = true)
-
-    val currentEnvMode = devices
-        .firstOrNull { it.deviceType == DeviceType.ENVIRONMENT }
-        ?.environmentTelemetry?.mode
-        ?: automation.envMode
-    val isAuto = !currentEnvMode.equals("MANUAL", ignoreCase = true)
-
-    Card(
-        shape = CornerTokens.Card,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(SpacingTokens.md),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Tune,
-                    contentDescription = null,
-                    tint = scheme.primary
-                )
-                Text(
-                    text = "Bảng chế độ nhanh của Chủ nhà",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onSurface
-                )
-            }
-
-            if (hasSecurityDevices) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Chế độ bảo vệ ngôi nhà",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = scheme.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
-                    ) {
-                        FilterChip(
-                            selected = !isAway,
-                            onClick = { onSelectSecurityMode("HOME") },
-                            label = { Text("Ở nhà") },
-                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                        )
-                        FilterChip(
-                            selected = isAway,
-                            onClick = { onSelectSecurityMode("AWAY") },
-                            label = { Text("Vắng nhà") },
-                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                        )
-                        if (hasActiveAlarm) {
-                            FilterChip(
-                                selected = true,
-                                onClick = onSilenceAlarm,
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.NotificationsOff,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = { Text("Tắt còi ngay") },
-                                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (hasSecurityDevices && hasEnvironmentDevices) {
-                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-            }
-
-            if (hasEnvironmentDevices) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Vận hành đèn & quạt môi trường",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = scheme.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
-                    ) {
-                        FilterChip(
-                            selected = isAuto,
-                            onClick = { onSelectEnvironmentMode("AUTO") },
-                            label = { Text("Tự động theo cảm biến") },
-                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                        )
-                        FilterChip(
-                            selected = !isAuto,
-                            onClick = { onSelectEnvironmentMode("MANUAL") },
-                            label = { Text("Điều khiển thủ công") },
-                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun LiveStatCard(

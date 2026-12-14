@@ -60,8 +60,6 @@ import vn.edu.hust.smarthome.ui.screens.homes.HomesRoomsScreen
 import vn.edu.hust.smarthome.ui.screens.homes.HomesRoomsViewModel
 import vn.edu.hust.smarthome.ui.screens.profile.ProfileScreen
 import vn.edu.hust.smarthome.ui.screens.profile.ProfileViewModel
-import vn.edu.hust.smarthome.ui.screens.realtime.RealtimeScreen
-import vn.edu.hust.smarthome.ui.screens.realtime.RealtimeViewModel
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
 import vn.edu.hust.smarthome.ui.theme.SmartHomeTheme
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
@@ -302,15 +300,6 @@ private fun SmartHomeNavHost(
                         }
                         launchSingleTop = true
                     }
-                },
-                onOpenRealtimeStream = {
-                    navController.navigate(SmartHomeRoutes.realtimeRoute(null)) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
                 }
             )
         }
@@ -348,42 +337,6 @@ private fun SmartHomeNavHost(
             }
 
             DevicesScreen(
-                viewModel = vm,
-                onOpenDeviceDetail = { id ->
-                    navController.navigate(SmartHomeRoutes.deviceDetailRoute(id))
-                }
-            )
-        }
-
-        composable(
-            route = SmartHomeRoutes.REALTIME_PATTERN,
-            arguments = listOf(
-                navArgument(SmartHomeRoutes.ARG_DEVICE_ID) {
-                    type = NavType.StringType
-                    nullable = true
-                    defaultValue = null
-                }
-            )
-        ) { backStackEntry ->
-            val rawDeviceId = backStackEntry.arguments?.getString(SmartHomeRoutes.ARG_DEVICE_ID)
-            val decodedDeviceId = rawDeviceId?.let { Uri.decode(it) }
-
-            val vm: RealtimeViewModel = viewModel(
-                key = "realtime_vm_$userKey",
-                factory = singleViewModelFactory {
-                    RealtimeViewModel(
-                        authRepository = appContainer.authRepository,
-                        deviceRepository = appContainer.deviceRepository,
-                        initialDeviceId = decodedDeviceId
-                    )
-                }
-            )
-
-            LaunchedEffect(decodedDeviceId) {
-                vm.applyExternalDeviceSelection(decodedDeviceId)
-            }
-
-            RealtimeScreen(
                 viewModel = vm,
                 onOpenDeviceDetail = { id ->
                     navController.navigate(SmartHomeRoutes.deviceDetailRoute(id))

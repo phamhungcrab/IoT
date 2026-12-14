@@ -11,7 +11,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -21,10 +20,8 @@ import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.core.result.NetworkResult
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
 import vn.edu.hust.smarthome.domain.model.DerivedRoomSummary
-import vn.edu.hust.smarthome.domain.model.DeviceControlCommand
 import vn.edu.hust.smarthome.domain.model.DeviceQueryFilter
 import vn.edu.hust.smarthome.domain.model.DeviceType
-import vn.edu.hust.smarthome.domain.model.HomeAutomationDraft
 import vn.edu.hust.smarthome.domain.model.HomeRole
 import vn.edu.hust.smarthome.domain.model.SessionState
 import vn.edu.hust.smarthome.domain.model.SmartDevice
@@ -38,11 +35,7 @@ data class DashboardLiveSummary(
     val offlineCount: Int = 0,
     val environmentCount: Int = 0,
     val securityCount: Int = 0,
-    val activeAlarmCount: Int = 0,
-    val roomTempDisplay: String = "--",
-    val humidityDisplay: String = "--",
-    val lightDisplay: String = "--",
-    val doorSecurityDisplay: String = "--"
+    val activeAlarmCount: Int = 0
 )
 
 data class DashboardUiState(
@@ -50,8 +43,6 @@ data class DashboardUiState(
     val selectedHomeId: Long? = null,
     val activeHomeName: String = "Ngôi nhà của tôi",
     val isHomeownerRole: Boolean = false,
-    val demoSimulationEnabled: Boolean = true,
-    val automationState: HomeAutomationDraft = HomeAutomationDraft(),
     val isLoading: Boolean = true,
     val isRefreshingProfile: Boolean = false,
     val autoRefreshEnabled: Boolean = true,
@@ -81,7 +72,6 @@ class DashboardViewModel(
 
     init {
         observeSession()
-        observeRealtimeOverlay()
         startLiveTicker()
     }
 
@@ -138,65 +128,14 @@ class DashboardViewModel(
         }
     }
 
-    private fun observeRealtimeOverlay() {
-        viewModelScope.launch {
-            combine(
-                deviceRepository.demoSimulationEnabled,
-                deviceRepository.homeAutomationState,
-                deviceRepository.realtimeFeedEvents
-            ) { demoEnabled, automation, events ->
-                Triple(demoEnabled, automation, events.firstOrNull()?.id ?: 0L)
-            }
-                .distinctUntilChanged()
-                .collect { (demoEnabled, automation, _) ->
-                    if (demoEnabled && rawDevices.isNotEmpty()) {
-                        // Ensure overlay exists immediately when toggled ON
-                        val projectedCheck = deviceRepository.effectiveDevices(rawDevices)
-                        val needsInitialSeed = projectedCheck.any {
-                            it.deviceType == DeviceType.ENVIRONMENT &&
-                                it.environmentTelemetry?.temperatureC == null
-                        }
-                        if (needsInitialSeed) {
-                            deviceRepository.emitDemoTelemetryTick(rawDevices)
-                        }
-                    }
-                    val projected = deviceRepository.effectiveDevices(rawDevices)
-                    _uiState.update {
-                        it.copy(
-                            demoSimulationEnabled = demoEnabled,
-                            automationState = automation,
-                            devices = projected,
-                            summary = computeLiveSummary(projected, rawTotalElements),
-                            rooms = deriveRooms(projected)
-                        )
-                    }
-                }
-        }
-    }
-
     private fun startLiveTicker() {
         liveTickerJob?.cancel()
         liveTickerJob = viewModelScope.launch {
-            var tickCounter = 0
             while (isActive) {
-                delay(2_500L)
+                delay(5_000L)
                 val state = _uiState.value
                 if (!state.autoRefreshEnabled || state.user == null) continue
-                tickCounter++
-                if (deviceRepository.demoSimulationEnabled.value && rawDevices.isNotEmpty()) {
-                    deviceRepository.emitDemoTelemetryTick(rawDevices)
-                    val projected = deviceRepository.effectiveDevices(rawDevices)
-                    _uiState.update {
-                        it.copy(
-                            devices = projected,
-                            summary = computeLiveSummary(projected, rawTotalElements),
-                            rooms = deriveRooms(projected),
-                            lastSyncedLabel = currentTimeLabel()
-                        )
-                    }
-                } else if (tickCounter % 2 == 0) {
-                    loadDashboardDevices(silent = true)
-                }
+                loadDashboardDevices(silent = true)
             }
         }
     }
@@ -223,121 +162,6 @@ class DashboardViewModel(
 
     fun toggleAutoRefresh(enabled: Boolean) {
         _uiState.update { it.copy(autoRefreshEnabled = enabled) }
-    }
-
-    fun executeDeviceCommand(device: SmartDevice, command: DeviceControlCommand) {
-        val user = _uiState.value.user ?: return
-        if (!user.canControlDevice(device.homeId)) return
-
-        viewModelScope.launch {
-            try {
-                when (val res = deviceRepository.executeControlCommand(device, command)) {
-                    is NetworkResult.Success -> {
-                        val projected = deviceRepository.effectiveDevices(rawDevices)
-                        _uiState.update {
-                            it.copy(
-                                devices = projected,
-                                summary = computeLiveSummary(projected, rawTotalElements),
-                                rooms = deriveRooms(projected),
-                                snackbarMessage = "${device.name}: ${res.data.summaryLabel}"
-                            )
-                        }
-                    }
-                    is NetworkResult.Error -> {
-                        _uiState.update {
-                            it.copy(snackbarMessage = res.error.userMessage)
-                        }
-                    }
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            }
-        }
-    }
-
-    fun applyHomeSecurityScene(mode: String) {
-        val user = _uiState.value.user ?: return
-        val targets = _uiState.value.devices.filter {
-            it.deviceType == DeviceType.SECURITY && user.canControlDevice(it.homeId)
-        }
-        if (targets.isEmpty()) return
-
-        viewModelScope.launch {
-            try {
-                val cmd = DeviceControlCommand.SetSecurityMode(mode)
-                targets.forEach { dev ->
-                    deviceRepository.executeControlCommand(dev, cmd)
-                }
-                val projected = deviceRepository.effectiveDevices(rawDevices)
-                val label = if (mode.equals("AWAY", ignoreCase = true)) "Vắng nhà" else "Ở nhà"
-                _uiState.update {
-                    it.copy(
-                        devices = projected,
-                        summary = computeLiveSummary(projected, rawTotalElements),
-                        snackbarMessage = "Đã bật chế độ bảo vệ: $label"
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            }
-        }
-    }
-
-    fun silenceAllAlarms() {
-        val user = _uiState.value.user ?: return
-        val targets = _uiState.value.devices.filter {
-            it.deviceType == DeviceType.SECURITY &&
-                it.securityTelemetry?.alarmOn == true &&
-                user.canControlDevice(it.homeId)
-        }
-        if (targets.isEmpty()) return
-
-        viewModelScope.launch {
-            try {
-                val cmd = DeviceControlCommand.SetAlarm(false)
-                targets.forEach { dev ->
-                    deviceRepository.executeControlCommand(dev, cmd)
-                }
-                val projected = deviceRepository.effectiveDevices(rawDevices)
-                _uiState.update {
-                    it.copy(
-                        devices = projected,
-                        summary = computeLiveSummary(projected, rawTotalElements),
-                        snackbarMessage = "Đã tắt còi báo động"
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            }
-        }
-    }
-
-    fun applyHomeEnvironmentScene(mode: String) {
-        val user = _uiState.value.user ?: return
-        val targets = _uiState.value.devices.filter {
-            it.deviceType == DeviceType.ENVIRONMENT && user.canControlDevice(it.homeId)
-        }
-        if (targets.isEmpty()) return
-
-        viewModelScope.launch {
-            try {
-                val cmd = DeviceControlCommand.SetEnvironmentMode(mode)
-                targets.forEach { dev ->
-                    deviceRepository.executeControlCommand(dev, cmd)
-                }
-                val projected = deviceRepository.effectiveDevices(rawDevices)
-                val label = if (mode.equals("AUTO", ignoreCase = true)) "Tự động" else "Thủ công"
-                _uiState.update {
-                    it.copy(
-                        devices = projected,
-                        summary = computeLiveSummary(projected, rawTotalElements),
-                        snackbarMessage = "Đã chuyển vận hành môi trường: $label"
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            }
-        }
     }
 
     fun refreshProfileAndDevices() {
@@ -400,13 +224,10 @@ class DashboardViewModel(
                     is NetworkResult.Success -> {
                         rawDevices = res.data.items
                         rawTotalElements = res.data.totalElements.toInt()
-                        if (deviceRepository.demoSimulationEnabled.value && rawDevices.isNotEmpty()) {
-                            deviceRepository.emitDemoTelemetryTick(rawDevices)
-                        }
                         val projected = deviceRepository.effectiveDevices(rawDevices)
                         val canCtrlAny = user.isSystemAdmin ||
-                            projected.any { user.canControlDevice(it.homeId) } ||
-                            (_uiState.value.selectedHomeId?.let { user.canControlDevice(it) } == true)
+                            projected.any { user.canControlHomeownerSecurity(it.homeId) } ||
+                            (_uiState.value.selectedHomeId?.let { user.canControlHomeownerSecurity(it) } == true)
                         val resolvedHomeName = when {
                             _uiState.value.selectedHomeId != null -> {
                                 user.homes.find { it.homeId == _uiState.value.selectedHomeId }?.homeName
@@ -451,59 +272,17 @@ class DashboardViewModel(
     ): DashboardLiveSummary {
         val online = items.count { it.connectionStatus == ConnectionStatus.ONLINE }
         val offline = items.count { it.connectionStatus == ConnectionStatus.OFFLINE }
-        val envDevices = items.filter { it.deviceType == DeviceType.ENVIRONMENT }
+        val envCount = items.count { it.deviceType == DeviceType.ENVIRONMENT }
         val secDevices = items.filter { it.deviceType == DeviceType.SECURITY }
         val alarms = secDevices.count { it.securityTelemetry?.alarmOn == true }
-
-        val temps = envDevices.mapNotNull { it.environmentTelemetry?.temperatureC }
-        val hums = envDevices.mapNotNull { it.environmentTelemetry?.humidityPct }
-        val luxes = envDevices.mapNotNull { it.environmentTelemetry?.lightLux }
-        val raws = envDevices.mapNotNull { it.environmentTelemetry?.lightRaw }
-
-        val tempDisplay = if (temps.isNotEmpty()) {
-            String.format(Locale.US, "%.1f °C", temps.average())
-        } else {
-            "--"
-        }
-        val humDisplay = if (hums.isNotEmpty()) {
-            String.format(Locale.US, "%.0f %%", hums.average())
-        } else {
-            "--"
-        }
-        val lightDisplay = when {
-            luxes.isNotEmpty() -> String.format(Locale.US, "%.0f lux", luxes.average())
-            raws.isNotEmpty() -> "${raws.first()} mức sáng"
-            else -> "--"
-        }
-
-        val primarySec = secDevices.firstOrNull()?.securityTelemetry
-        val doorSecDisplay = when {
-            alarms > 0 -> "Đang báo động!"
-            primarySec != null -> {
-                val modeStr = when (primarySec.securityMode?.uppercase(Locale.ROOT)) {
-                    "AWAY" -> "Vắng nhà"
-                    "HOME" -> "Ở nhà"
-                    else -> null
-                }
-                val doorStr = primarySec.servoAngle?.let { angle ->
-                    if (angle <= 5) "Cửa đóng" else "Mở ${angle}°"
-                }
-                listOfNotNull(modeStr, doorStr).joinToString(" • ").ifBlank { "--" }
-            }
-            else -> "--"
-        }
 
         return DashboardLiveSummary(
             totalDevices = maxOf(totalElements, items.size),
             onlineCount = online,
             offlineCount = offline,
-            environmentCount = envDevices.size,
+            environmentCount = envCount,
             securityCount = secDevices.size,
-            activeAlarmCount = alarms,
-            roomTempDisplay = tempDisplay,
-            humidityDisplay = humDisplay,
-            lightDisplay = lightDisplay,
-            doorSecurityDisplay = doorSecDisplay
+            activeAlarmCount = alarms
         )
     }
 

@@ -211,7 +211,7 @@ class RepositoryContractTest {
     }
 
     @Test
-    fun `Homeowner control commands, realtime demo ticks, raw server toggle, and logout cleanup work end-to-end`() = runTest {
+    fun `Authentic live server mode is default, README RBAC helpers match spec, and opt-in control seam cleans up on logout`() = runTest {
         val server = MockWebServer()
         server.start()
         try {
@@ -223,7 +223,7 @@ class RepositoryContractTest {
                 .create(SmartHomeDeviceApi::class.java)
 
             val repo = DeviceRepositoryImpl(deviceApi = deviceApi)
-            assertTrue("Demo simulation should be enabled by default for Homeowner showcase", repo.demoSimulationEnabled.value)
+            assertFalse("Demo simulation MUST be disabled by default so app always displays 100% authentic server data", repo.demoSimulationEnabled.value)
 
             val homeowner = UserProfile(
                 id = 1L,
@@ -240,7 +240,13 @@ class RepositoryContractTest {
                 homes = listOf(HomeMembership(homeId = 1L, homeName = "Nhà HUST", homeRole = HomeRole.MEMBER))
             )
             assertTrue(homeowner.canControlDevice(1L))
+            assertTrue(homeowner.canControlBasicEnvironment(1L))
+            assertTrue(homeowner.canControlHomeownerSecurity(1L))
+
             assertFalse(member.canControlDevice(1L))
+            assertTrue("README §2: Family MEMBER can control basic environment Lamp/Fan once backend opens", member.canControlBasicEnvironment(1L))
+            assertFalse("README §2: Family MEMBER cannot control Homeowner security mode/door", member.canControlHomeownerSecurity(1L))
+            assertFalse("Non-member of Home 99 cannot control environment", member.canControlBasicEnvironment(99L))
 
             val emptyAttrs = DeviceAttributes(
                 nodeId = null, role = null, env = null, tempSensor = null,
@@ -295,16 +301,20 @@ class RepositoryContractTest {
                 isTelemetryStale = true
             )
 
-            // 1. Demo mode populates realistic live readings & seeds chart history immediately
+            // 1. Out of the box (demoSimulationEnabled == false), raw server OFFLINE / null readings are preserved 1:1
+            val authenticEnv = repo.effectiveDevice(rawOfflineEnv)
+            assertEquals(ConnectionStatus.OFFLINE, authenticEnv.connectionStatus)
+            assertNull(authenticEnv.environmentTelemetry?.temperatureC)
+            assertTrue(repo.observeSessionSamples("env-living").value.isEmpty())
+
+            // 2. Opting in to control preview seam verifies RPC command contract transitions cleanly
+            repo.setDemoSimulationEnabled(true)
             val liveEnv0 = repo.effectiveDevice(rawOfflineEnv)
             assertEquals(ConnectionStatus.ONLINE, liveEnv0.connectionStatus)
             assertNotNull(liveEnv0.environmentTelemetry?.temperatureC)
             assertEquals("AUTO", liveEnv0.environmentTelemetry?.mode)
-            val initialSamples = repo.observeSessionSamples("env-living").value
-            assertTrue("Initial demo chart should be pre-seeded (>= 6 points)", initialSamples.size >= 6)
             val luxBeforeLamp = liveEnv0.environmentTelemetry!!.lightLux!!
 
-            // 2. Manual SetLamp(true) switches mode from AUTO -> MANUAL and boosts light lux
             val lampRes = repo.executeControlCommand(liveEnv0, DeviceControlCommand.SetLamp(enabled = true))
             assertTrue(lampRes is NetworkResult.Success)
             val liveEnvAfterLamp = repo.effectiveDevice(rawOfflineEnv)
@@ -312,7 +322,6 @@ class RepositoryContractTest {
             assertEquals("MANUAL", liveEnvAfterLamp.environmentTelemetry?.mode)
             assertTrue(liveEnvAfterLamp.environmentTelemetry!!.lightLux!! > luxBeforeLamp)
 
-            // 3. Security controls update door angle and security mode + emit realtime feed events
             repo.executeControlCommand(rawOfflineSec, DeviceControlCommand.SetSecurityMode("AWAY"))
             repo.executeControlCommand(rawOfflineSec, DeviceControlCommand.SetDoorAngle(45))
             val liveSec = repo.effectiveDevice(rawOfflineSec)
@@ -321,23 +330,13 @@ class RepositoryContractTest {
             assertTrue(repo.realtimeFeedEvents.value.any { it.category == RealtimeEventCategory.SECURITY })
             assertTrue(repo.realtimeFeedEvents.value.any { it.category == RealtimeEventCategory.CONTROL })
 
-            // 4. Realtime tick evolves telemetry samples and feed
             val samplesBeforeTick = repo.observeSessionSamples("env-living").value.size
             repo.emitDemoTelemetryTick(listOf(liveEnvAfterLamp, liveSec))
             assertEquals(samplesBeforeTick + 1, repo.observeSessionSamples("env-living").value.size)
 
-            // 5. Turning OFF demo simulation immediately restores authentic raw server state (null sensors, OFFLINE)
-            repo.setDemoSimulationEnabled(false)
-            val restoredRawEnv = repo.effectiveDevice(liveEnvAfterLamp)
-            assertEquals(ConnectionStatus.OFFLINE, restoredRawEnv.connectionStatus)
-            assertNull(restoredRawEnv.environmentTelemetry?.temperatureC)
-            assertTrue(repo.observeSessionSamples("env-living").value.isEmpty())
-
-            // 6. Re-enabling demo and calling clearSessionSamples() resets overlays & feed events on logout
-            repo.setDemoSimulationEnabled(true)
-            repo.executeControlCommand(rawOfflineSec, DeviceControlCommand.SetAlarm(true))
-            assertTrue(repo.realtimeFeedEvents.value.isNotEmpty())
+            // 3. Calling clearSessionSamples() resets overlays, feed events, AND resets demoSimulationEnabled back to false
             repo.clearSessionSamples()
+            assertFalse("clearSessionSamples must reset demoSimulationEnabled back to false (authentic server data)", repo.demoSimulationEnabled.value)
             assertTrue(repo.realtimeFeedEvents.value.isEmpty())
             assertTrue(repo.observeSessionSamples("env-living").value.isEmpty())
         } finally {
@@ -346,7 +345,7 @@ class RepositoryContractTest {
     }
 
     @Test
-    fun `executeControlCommand rejects actuation when demo simulation is disabled and clearSessionSamples restores showcase default`() = runTest {
+    fun `executeControlCommand returns pending ThingsBoard backend message by default without mutating state`() = runTest {
         val server = MockWebServer()
         server.start()
         try {
@@ -358,6 +357,8 @@ class RepositoryContractTest {
                 .create(SmartHomeDeviceApi::class.java)
 
             val repo = DeviceRepositoryImpl(deviceApi = deviceApi)
+            assertFalse(repo.demoSimulationEnabled.value)
+
             val emptyAttrs = DeviceAttributes(
                 nodeId = null, role = null, env = null, tempSensor = null,
                 lightSensor = null, firmwareVersion = null, tbDeviceName = null,
@@ -384,19 +385,13 @@ class RepositoryContractTest {
                 isTelemetryStale = true
             )
 
-            repo.setDemoSimulationEnabled(false)
-            assertFalse(repo.demoSimulationEnabled.value)
-
             val blockedResult = repo.executeControlCommand(rawDevice, DeviceControlCommand.SetLamp(true))
             assertTrue(blockedResult is NetworkResult.Error)
             val err = (blockedResult as NetworkResult.Error).error
             assertTrue(err is AppError.ValidationError)
-            assertTrue(err.userMessage.contains("Mô phỏng trình diễn"))
-            assertTrue("Feed must remain untouched when demo simulation is OFF", repo.realtimeFeedEvents.value.isEmpty())
+            assertEquals("Tính năng gửi lệnh điều khiển đang chờ máy chủ mở kết nối ThingsBoard.", err.userMessage)
+            assertTrue("Feed must remain untouched when live server mode is active", repo.realtimeFeedEvents.value.isEmpty())
             assertEquals("AUTO", repo.homeAutomationState.value.envMode)
-
-            repo.clearSessionSamples()
-            assertTrue("clearSessionSamples must restore showcase default for next login", repo.demoSimulationEnabled.value)
         } finally {
             server.shutdown()
         }

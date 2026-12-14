@@ -76,7 +76,7 @@ class DeviceRepositoryImpl(
     private val eventIdSeq = AtomicLong(1L)
     private val tickSeq = AtomicLong(0L)
 
-    private val _demoSimulationEnabled = MutableStateFlow(true)
+    private val _demoSimulationEnabled = MutableStateFlow(false)
     override val demoSimulationEnabled: StateFlow<Boolean> = _demoSimulationEnabled.asStateFlow()
 
     private val _realtimeFeedEvents = MutableStateFlow<List<RealtimeFeedEvent>>(emptyList())
@@ -187,7 +187,7 @@ class DeviceRepositoryImpl(
             rawDevicesById.clear()
             _realtimeFeedEvents.value = emptyList()
             _homeAutomationState.value = HomeAutomationDraft()
-            _demoSimulationEnabled.value = true
+            _demoSimulationEnabled.value = false
         }
     }
 
@@ -384,7 +384,7 @@ class DeviceRepositoryImpl(
             if (!_demoSimulationEnabled.value) {
                 return@synchronized NetworkResult.Error(
                     error = AppError.ValidationError(
-                        userMessage = "Chế độ mô phỏng đang tắt và máy chủ chưa mở điều khiển trực tiếp. Hãy bật \"Mô phỏng trình diễn\" để dùng thử điều khiển."
+                        userMessage = "Tính năng gửi lệnh điều khiển đang chờ máy chủ mở kết nối ThingsBoard."
                     ),
                     canRetry = false
                 )

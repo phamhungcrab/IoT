@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
@@ -49,10 +50,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -63,10 +62,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -78,19 +74,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
-import kotlin.math.roundToInt
 import vn.edu.hust.smarthome.R
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
-import vn.edu.hust.smarthome.domain.model.DeviceControlCommand
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.EnvironmentTelemetry
-import vn.edu.hust.smarthome.domain.model.HomeAutomationDraft
 import vn.edu.hust.smarthome.domain.model.SecurityTelemetry
 import vn.edu.hust.smarthome.domain.model.SmartDevice
+import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
 import vn.edu.hust.smarthome.ui.components.ConnectionStatusBadge
 import vn.edu.hust.smarthome.ui.components.DeviceTypeBadge
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
-import vn.edu.hust.smarthome.ui.components.SemanticPillBadge
 import vn.edu.hust.smarthome.ui.components.SensorHealthBadge
 import vn.edu.hust.smarthome.ui.components.SkeletonCardList
 import vn.edu.hust.smarthome.ui.components.TelemetrySessionChart
@@ -114,7 +107,6 @@ fun DeviceDetailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val sessionSamples by viewModel.sessionSamples.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
-    val semantic = SmartHomeThemeTokens.semanticColors
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -145,7 +137,7 @@ fun DeviceDetailScreen(
                 title = {
                     Column {
                         Text(
-                            text = uiState.device?.name ?: "Chi tiết & Điều khiển",
+                            text = uiState.device?.name ?: "Chi tiết thiết bị",
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -162,6 +154,19 @@ fun DeviceDetailScreen(
                     }
                 },
                 actions = {
+                    FilterChip(
+                        selected = uiState.autoPollEnabled,
+                        onClick = { viewModel.toggleAutoPoll(!uiState.autoPollEnabled) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Autorenew,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(stringResource(R.string.ui_dashboard_auto_refresh)) },
+                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    )
                     IconButton(
                         onClick = { viewModel.refreshDeviceDetail(silent = false) },
                         modifier = Modifier.defaultMinSize(
@@ -214,199 +219,30 @@ fun DeviceDetailScreen(
                         }
                     }
 
-                    // Demo Simulation Pill / Toggle Bar
-                    item(key = "demo_simulation_pill") {
-                        Surface(
-                            shape = CornerTokens.Card,
-                            color = if (uiState.demoSimulationEnabled) {
-                                scheme.primaryContainer.copy(alpha = 0.4f)
-                            } else {
-                                scheme.surfaceContainerLow
-                            },
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (uiState.demoSimulationEnabled) {
-                                    scheme.primary
-                                } else {
-                                    scheme.outlineVariant
-                                }
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        horizontal = SpacingTokens.md,
-                                        vertical = SpacingTokens.xs
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = if (uiState.demoSimulationEnabled) {
-                                        stringResource(R.string.ui_demo_detail_pill)
-                                    } else {
-                                        "Bật chế độ trình diễn trực tiếp"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                                Switch(
-                                    checked = uiState.demoSimulationEnabled,
-                                    onCheckedChange = viewModel::setDemoSimulation
-                                )
-                            }
-                        }
-                    }
-
-                    // Top Status Pills Row
-                    item(key = "status_pills") {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
-                        ) {
-                            ConnectionStatusBadge(
-                                status = device.connectionStatus,
-                                isStale = device.isTelemetryStale
-                            )
-                            DeviceTypeBadge(deviceType = device.deviceType)
-                            SemanticPillBadge(
-                                label = device.roomName?.takeIf { it.isNotBlank() } ?: "Chưa xếp phòng",
-                                icon = Icons.Default.MeetingRoom,
-                                containerColor = scheme.surfaceContainerHigh,
-                                contentColor = scheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    // Natural Consumer Offline Banner (only when not online)
-                    if (device.connectionStatus == ConnectionStatus.OFFLINE) {
-                        item(key = "offline_banner") {
-                            Surface(
-                                shape = CornerTokens.Card,
-                                color = semantic.offlineContainer,
-                                contentColor = semantic.onOfflineContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(SpacingTokens.md),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CloudOff,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.ui_device_offline_banner),
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Bảng điều khiển Chủ nhà (or Thành viên read-only notice)
-                    item(key = "homeowner_control_console") {
-                        HomeownerDeviceControlCard(
+                    // Card 1 — Số liệu & Trạng thái hiện tại
+                    item(key = "card_current_telemetry") {
+                        CurrentTelemetryStatusCard(
                             device = device,
-                            canControl = uiState.canControl,
-                            automationState = uiState.automationState,
-                            onCommand = viewModel::executeControlCommand
+                            sessionSamples = sessionSamples
                         )
                     }
 
-                    // Live Telemetry & Chart Cards
-                    when (device.deviceType) {
-                        DeviceType.ENVIRONMENT -> {
-                            item(key = "environment_room_card") {
-                                RoomEnvironmentCard(
-                                    telemetry = device.environmentTelemetry
-                                )
-                            }
-                            item(key = "environment_canvas_chart") {
-                                val lightUnit = when {
-                                    device.environmentTelemetry?.lightLux != null -> "lux"
-                                    device.environmentTelemetry?.lightRaw != null -> "mức sáng"
-                                    device.attributes.lightSensor?.contains("LDR", ignoreCase = true) == true -> "mức sáng"
-                                    else -> "lux"
-                                }
-                                TelemetrySessionChart(
-                                    samples = sessionSamples,
-                                    lightUnitHint = lightUnit
-                                )
-                            }
-                        }
-                        DeviceType.SECURITY -> {
-                            item(key = "security_entrance_card") {
-                                SecurityEntranceCard(
-                                    telemetry = device.securityTelemetry
-                                )
-                            }
-                            if (sessionSamples.any {
-                                    it.temperatureC != null || it.humidityPct != null || it.lightValue != null
-                                }
-                            ) {
-                                item(key = "generic_canvas_chart") {
-                                    TelemetrySessionChart(samples = sessionSamples)
-                                }
-                            }
-                        }
-                        DeviceType.UNKNOWN -> {
-                            if (sessionSamples.isNotEmpty()) {
-                                item(key = "unknown_canvas_chart") {
-                                    TelemetrySessionChart(samples = sessionSamples)
-                                }
-                            }
-                        }
+                    // Card 2 — Điều khiển thiết bị (preview chờ máy chủ mở API điều khiển)
+                    item(key = "card_device_control") {
+                        PendingDeviceControlCard(
+                            device = device,
+                            canControlEnvironment = uiState.canControlEnvironment,
+                            canControlSecurity = uiState.canControlSecurityAndManage
+                        )
                     }
 
-                    // Simple Consumer Rename & Room Move Card (Chủ nhà only, zero ThingsBoard fields)
-                    if (uiState.canControl) {
-                        item(key = "device_rename_move_card") {
-                            Card(
-                                shape = CornerTokens.Card,
-                                colors = CardDefaults.cardColors(
-                                    containerColor = scheme.surfaceContainerLowest
-                                ),
-                                border = BorderStroke(1.dp, scheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(SpacingTokens.md),
-                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-                                ) {
-                                    Text(
-                                        text = "Sắp xếp thiết bị",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = scheme.onSurface
-                                    )
-                                    FilledTonalButton(
-                                        onClick = viewModel::openRenameAndMoveDialog,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                                        Text("Đổi tên & Chuyển phòng")
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Neat Bottom Detail Info Card
-                    item(key = "device_info_card") {
-                        DeviceDetailInfoCard(device = device)
+                    // Card 3 — Quản lý & Thông tin
+                    item(key = "card_management_info") {
+                        ManagementAndInfoCard(
+                            device = device,
+                            canManageDevice = uiState.canControlSecurityAndManage,
+                            onOpenRenameAndMove = viewModel::openRenameAndMoveDialog
+                        )
                     }
                 }
             }
@@ -429,13 +265,13 @@ fun DeviceDetailScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HomeownerDeviceControlCard(
+private fun PendingDeviceControlCard(
     device: SmartDevice,
-    canControl: Boolean,
-    automationState: HomeAutomationDraft,
-    onCommand: (DeviceControlCommand) -> Unit
+    canControlEnvironment: Boolean,
+    canControlSecurity: Boolean
 ) {
     val scheme = MaterialTheme.colorScheme
+    val showSecurityViewOnly = device.deviceType == DeviceType.SECURITY && !canControlSecurity
 
     Card(
         shape = CornerTokens.Card,
@@ -447,51 +283,43 @@ private fun HomeownerDeviceControlCard(
             modifier = Modifier.padding(SpacingTokens.md),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-            ) {
-                Icon(
-                    imageVector = if (canControl) Icons.Default.Tune else Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = scheme.primary
-                )
-                Text(
-                    text = "Bảng điều khiển Chủ nhà",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onSurface
-                )
-            }
-
-            if (!canControl) {
-                Surface(
-                    shape = CornerTokens.Input,
-                    color = scheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
                 ) {
+                    Icon(
+                        imageVector = if (showSecurityViewOnly) Icons.Default.Lock else Icons.Default.Tune,
+                        contentDescription = null,
+                        tint = scheme.primary
+                    )
                     Text(
-                        text = stringResource(R.string.ui_member_readonly_notice),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(SpacingTokens.sm)
+                        text = "Điều khiển thiết bị",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface
                     )
                 }
-                return@Column
+                Text(
+                    text = stringResource(R.string.ui_control_pending_backend),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant
+                )
             }
 
             when (device.deviceType) {
                 DeviceType.ENVIRONMENT -> {
+                    if (!canControlEnvironment) {
+                        Text(
+                            text = "Bạn cần là thành viên ngôi nhà để điều khiển thiết bị này.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant
+                        )
+                        return@Column
+                    }
                     val env = device.environmentTelemetry
                     val isAuto = env?.mode?.equals("AUTO", ignoreCase = true) != false
                     val lampOn = env?.lampOn == true
                     val fanOn = env?.fanOn == true
-
-                    var tempHighDraft by rememberSaveable(automationState.tempHighC) {
-                        mutableFloatStateOf(automationState.tempHighC.toFloat().coerceIn(28f, 35f))
-                    }
-                    var lightLowDraft by rememberSaveable(automationState.lightLowLux) {
-                        mutableFloatStateOf(automationState.lightLowLux.toFloat().coerceIn(50f, 300f))
-                    }
 
                     Text(
                         text = "Chế độ vận hành",
@@ -504,9 +332,8 @@ private fun HomeownerDeviceControlCard(
                     ) {
                         FilterChip(
                             selected = isAuto,
-                            onClick = {
-                                onCommand(DeviceControlCommand.SetEnvironmentMode("AUTO"))
-                            },
+                            onClick = {},
+                            enabled = false,
                             label = { Text("Tự động") },
                             modifier = Modifier
                                 .weight(1f)
@@ -514,9 +341,8 @@ private fun HomeownerDeviceControlCard(
                         )
                         FilterChip(
                             selected = !isAuto,
-                            onClick = {
-                                onCommand(DeviceControlCommand.SetEnvironmentMode("MANUAL"))
-                            },
+                            onClick = {},
+                            enabled = false,
                             label = { Text("Thủ công") },
                             modifier = Modifier
                                 .weight(1f)
@@ -524,88 +350,49 @@ private fun HomeownerDeviceControlCard(
                         )
                     }
 
-                    TactileSwitchControlRow(
+                    DisabledSwitchPreviewRow(
                         icon = Icons.Default.Lightbulb,
                         title = "Đèn chiếu sáng",
-                        subtitle = if (lampOn) "Đang bật" else "Đang tắt",
-                        checked = lampOn,
-                        onCheckedChange = { enabled ->
-                            onCommand(DeviceControlCommand.SetLamp(enabled))
-                        }
+                        subtitle = when (env?.lampOn) {
+                            true -> "Đang bật"
+                            false -> "Đang tắt"
+                            null -> "Chưa rõ trạng thái"
+                        },
+                        checked = lampOn
                     )
 
-                    TactileSwitchControlRow(
+                    DisabledSwitchPreviewRow(
                         icon = Icons.Default.Air,
                         title = "Quạt thông gió",
-                        subtitle = if (fanOn) "Đang bật" else "Đang tắt",
-                        checked = fanOn,
-                        onCheckedChange = { enabled ->
-                            onCommand(DeviceControlCommand.SetFan(enabled))
-                        }
-                    )
-
-                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
-
-                    Text(
-                        text = "Ngưỡng tự động",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Bật quạt khi nhiệt độ > ${tempHighDraft.roundToInt()}°C",
-                            style = MaterialTheme.typography.bodyMedium.tabularFigures(),
-                            color = scheme.onSurface
-                        )
-                        Slider(
-                            value = tempHighDraft,
-                            onValueChange = { tempHighDraft = it },
-                            valueRange = 28f..35f,
-                            steps = 6
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Bật đèn khi ánh sáng < ${lightLowDraft.roundToInt()} lux",
-                            style = MaterialTheme.typography.bodyMedium.tabularFigures(),
-                            color = scheme.onSurface
-                        )
-                        Slider(
-                            value = lightLowDraft,
-                            onValueChange = { lightLowDraft = it },
-                            valueRange = 50f..300f,
-                            steps = 9
-                        )
-                    }
-
-                    FilledTonalButton(
-                        onClick = {
-                            onCommand(
-                                DeviceControlCommand.SetEnvironmentThresholds(
-                                    tempHighC = tempHighDraft.roundToInt().toDouble(),
-                                    lightLowLux = lightLowDraft.roundToInt().toDouble()
-                                )
-                            )
+                        subtitle = when (env?.fanOn) {
+                            true -> "Đang bật"
+                            false -> "Đang tắt"
+                            null -> "Chưa rõ trạng thái"
                         },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                    ) {
-                        Text("Áp dụng ngưỡng")
-                    }
+                        checked = fanOn
+                    )
                 }
 
                 DeviceType.SECURITY -> {
+                    if (!canControlSecurity) {
+                        Surface(
+                            shape = CornerTokens.Input,
+                            color = scheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ui_security_member_view_only),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(SpacingTokens.sm)
+                            )
+                        }
+                        return@Column
+                    }
+
                     val sec = device.securityTelemetry
                     val isAway = sec?.securityMode?.equals("AWAY", ignoreCase = true) == true
                     val currentAngle = (sec?.servoAngle ?: 0).coerceIn(0, 180)
-                    val alarmOn = sec?.alarmOn == true
-
-                    var doorAngleDraft by remember(currentAngle) {
-                        mutableFloatStateOf(currentAngle.toFloat())
-                    }
 
                     Text(
                         text = "Chế độ bảo vệ",
@@ -618,9 +405,8 @@ private fun HomeownerDeviceControlCard(
                     ) {
                         FilterChip(
                             selected = !isAway,
-                            onClick = {
-                                onCommand(DeviceControlCommand.SetSecurityMode("HOME"))
-                            },
+                            onClick = {},
+                            enabled = false,
                             label = { Text("Ở nhà") },
                             modifier = Modifier
                                 .weight(1f)
@@ -628,9 +414,8 @@ private fun HomeownerDeviceControlCard(
                         )
                         FilterChip(
                             selected = isAway,
-                            onClick = {
-                                onCommand(DeviceControlCommand.SetSecurityMode("AWAY"))
-                            },
+                            onClick = {},
+                            enabled = false,
                             label = { Text("Vắng nhà") },
                             modifier = Modifier
                                 .weight(1f)
@@ -638,110 +423,56 @@ private fun HomeownerDeviceControlCard(
                         )
                     }
 
-                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
-
                     Text(
-                        text = "Điều khiển cửa ra vào",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
+                        text = "Mô hình cửa",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurfaceVariant
                     )
-
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
                         verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
                     ) {
                         FilterChip(
                             selected = currentAngle <= 5,
-                            onClick = {
-                                doorAngleDraft = 0f
-                                onCommand(DeviceControlCommand.SetDoorAngle(0))
-                            },
-                            label = { Text("Đóng cửa 0°") },
+                            onClick = {},
+                            enabled = false,
+                            label = { Text("0°") },
                             modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                         )
                         FilterChip(
                             selected = currentAngle in 40..50,
-                            onClick = {
-                                doorAngleDraft = 45f
-                                onCommand(DeviceControlCommand.SetDoorAngle(45))
-                            },
-                            label = { Text("Mở hé 45°") },
+                            onClick = {},
+                            enabled = false,
+                            label = { Text("45°") },
                             modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                         )
                         FilterChip(
                             selected = currentAngle in 85..95,
-                            onClick = {
-                                doorAngleDraft = 90f
-                                onCommand(DeviceControlCommand.SetDoorAngle(90))
-                            },
-                            label = { Text("Mở rộng 90°") },
+                            onClick = {},
+                            enabled = false,
+                            label = { Text("90°") },
                             modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                         )
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Góc mở tùy chỉnh: ${doorAngleDraft.roundToInt()}°",
-                            style = MaterialTheme.typography.bodyMedium.tabularFigures(),
-                            color = scheme.onSurface
-                        )
-                        Slider(
-                            value = doorAngleDraft,
-                            onValueChange = { doorAngleDraft = it },
-                            onValueChangeFinished = {
-                                onCommand(
-                                    DeviceControlCommand.SetDoorAngle(doorAngleDraft.roundToInt())
-                                )
-                            },
-                            valueRange = 0f..180f
-                        )
-                    }
-
-                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
-
-                    Text(
-                        text = "Còi cảnh báo",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                    Button(
+                        onClick = {},
+                        enabled = false,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = scheme.error,
+                            contentColor = scheme.onError
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = SpacingTokens.TouchMin)
                     ) {
-                        Button(
-                            onClick = { onCommand(DeviceControlCommand.SetAlarm(false)) },
-                            enabled = alarmOn,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = scheme.error,
-                                contentColor = scheme.onError
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.NotificationsOff,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Tắt còi")
-                        }
-                        OutlinedButton(
-                            onClick = { onCommand(DeviceControlCommand.SetAlarm(!alarmOn)) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.NotificationsActive,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (alarmOn) "Đang thử còi" else "Kiểm tra còi")
-                        }
+                        Icon(
+                            imageVector = Icons.Default.NotificationsOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Tắt còi")
                     }
                 }
 
@@ -758,25 +489,19 @@ private fun HomeownerDeviceControlCard(
 }
 
 @Composable
-private fun TactileSwitchControlRow(
+private fun DisabledSwitchPreviewRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    checked: Boolean
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         shape = CornerTokens.Input,
-        color = if (checked) {
-            scheme.primaryContainer.copy(alpha = 0.35f)
-        } else {
-            scheme.surfaceContainerLow
-        },
+        color = scheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .clickable { onCheckedChange(!checked) }
     ) {
         Row(
             modifier = Modifier
@@ -793,13 +518,13 @@ private fun TactileSwitchControlRow(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (checked) scheme.primary else scheme.onSurfaceVariant
+                    tint = scheme.onSurfaceVariant
                 )
                 Column {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
+                        color = scheme.onSurface.copy(alpha = 0.7f)
                     )
                     Text(
                         text = subtitle,
@@ -810,7 +535,8 @@ private fun TactileSwitchControlRow(
             }
             Switch(
                 checked = checked,
-                onCheckedChange = onCheckedChange
+                onCheckedChange = null,
+                enabled = false
             )
         }
     }
@@ -818,103 +544,16 @@ private fun TactileSwitchControlRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RoomEnvironmentCard(telemetry: EnvironmentTelemetry?) {
-    val scheme = MaterialTheme.colorScheme
-
-    Card(
-        shape = CornerTokens.Card,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(SpacingTokens.md),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Số liệu môi trường trực tiếp",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                if (telemetry != null) {
-                    Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                    SensorHealthBadge(health = telemetry.sensorHealth)
-                }
-            }
-
-            DetailMetricRow(
-                icon = Icons.Default.Thermostat,
-                title = "Nhiệt độ",
-                value = telemetry?.temperatureC?.let {
-                    String.format(Locale.US, "%.1f °C", it)
-                } ?: "--",
-                subtitle = if (telemetry?.temperatureC == null) "Chưa có dữ liệu" else null
-            )
-
-            DetailMetricRow(
-                icon = Icons.Default.WaterDrop,
-                title = "Độ ẩm",
-                value = telemetry?.humidityPct?.let {
-                    String.format(Locale.US, "%.1f %%", it)
-                } ?: "--",
-                subtitle = if (telemetry?.humidityPct == null) "Chưa có dữ liệu" else null
-            )
-
-            val lightVal = when {
-                telemetry?.lightLux != null -> String.format(Locale.US, "%.0f lux", telemetry.lightLux)
-                telemetry?.lightRaw != null -> "${telemetry.lightRaw} mức sáng"
-                else -> "--"
-            }
-            val lightMissing = telemetry?.lightLux == null && telemetry?.lightRaw == null
-            DetailMetricRow(
-                icon = Icons.Default.LightMode,
-                title = "Ánh sáng",
-                value = lightVal,
-                subtitle = if (lightMissing) "Chưa có dữ liệu" else null
-            )
-
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-            ) {
-                StatusInfoTile(
-                    label = "Đèn chiếu sáng",
-                    stateText = when (telemetry?.lampOn) {
-                        true -> "Đang bật"
-                        false -> "Đang tắt"
-                        null -> "--"
-                    }
-                )
-                StatusInfoTile(
-                    label = "Quạt thông gió",
-                    stateText = when (telemetry?.fanOn) {
-                        true -> "Đang bật"
-                        false -> "Đang tắt"
-                        null -> "--"
-                    }
-                )
-                StatusInfoTile(
-                    label = "Chế độ hoạt động",
-                    stateText = formatOperationMode(telemetry?.mode)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SecurityEntranceCard(telemetry: SecurityTelemetry?) {
+private fun CurrentTelemetryStatusCard(
+    device: SmartDevice,
+    sessionSamples: List<TelemetrySamplePoint>
+) {
     val scheme = MaterialTheme.colorScheme
     val semantic = SmartHomeThemeTokens.semanticColors
-    val isAlarmActive = telemetry?.alarmOn == true
+    val isAlarmActive = device.securityTelemetry?.alarmOn == true
+    val hasNumericSamples = sessionSamples.any {
+        it.temperatureC != null || it.humidityPct != null || it.lightValue != null
+    }
 
     Card(
         shape = CornerTokens.Card,
@@ -929,62 +568,205 @@ private fun SecurityEntranceCard(telemetry: SecurityTelemetry?) {
             modifier = Modifier.padding(SpacingTokens.md),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
         ) {
-            Text(
-                text = "Trạng thái an ninh & cửa ra vào",
-                style = MaterialTheme.typography.titleMedium,
-                color = scheme.onSurface
-            )
-
-            DetailMetricRow(
-                icon = Icons.Default.Shield,
-                title = "Chế độ bảo vệ",
-                value = formatSecurityMode(telemetry?.securityMode),
-                subtitle = if (telemetry?.securityMode.isNullOrBlank()) "Chưa có dữ liệu" else null
-            )
-
-            DetailMetricRow(
-                icon = Icons.Default.Sensors,
-                title = "Phát hiện chuyển động",
-                value = when (telemetry?.motionDetected) {
-                    true -> "Có chuyển động"
-                    false -> "Bình thường"
-                    null -> "--"
-                },
-                subtitle = if (telemetry?.motionDetected == null) "Chưa có dữ liệu" else null,
-                isAlert = telemetry?.motionDetected == true &&
-                    telemetry.securityMode?.equals("AWAY", ignoreCase = true) == true
-            )
-
-            DetailMetricRow(
-                icon = Icons.Default.NotificationsActive,
-                title = "Còi báo động",
-                value = when (telemetry?.alarmOn) {
-                    true -> "Đang báo động"
-                    false -> "Tắt"
-                    null -> "--"
-                },
-                subtitle = if (telemetry?.alarmOn == null) "Chưa có dữ liệu" else null,
-                isAlert = isAlarmActive
-            )
-
-            DetailMetricRow(
-                icon = Icons.Default.MeetingRoom,
-                title = "Trạng thái cửa",
-                value = telemetry?.servoAngle?.let { angle ->
-                    if (angle <= 5) "Đang đóng (0°)" else "Góc mở $angle°"
-                } ?: "--",
-                subtitle = if (telemetry?.servoAngle == null) "Chưa có dữ liệu" else null
-            )
-
-            if (!telemetry?.eventType.isNullOrBlank() || !telemetry?.triggerSource.isNullOrBlank()) {
-                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
-                if (!telemetry?.eventType.isNullOrBlank()) {
-                    KeyValueRow("Hoạt động gần nhất", formatSecurityEvent(telemetry?.eventType))
-                }
-                if (!telemetry?.triggerSource.isNullOrBlank()) {
-                    KeyValueRow("Nguồn kích hoạt", formatTriggerSource(telemetry?.triggerSource))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Số liệu & Trạng thái hiện tại",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                device.environmentTelemetry?.let { env ->
+                    Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                    SensorHealthBadge(health = env.sensorHealth)
                 }
             }
+
+            if (device.connectionStatus == ConnectionStatus.OFFLINE) {
+                Surface(
+                    shape = CornerTokens.Input,
+                    color = semantic.offlineContainer,
+                    contentColor = semantic.onOfflineContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(SpacingTokens.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.ui_device_offline_banner),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
+            when (device.deviceType) {
+                DeviceType.ENVIRONMENT -> EnvironmentMetricsContent(device.environmentTelemetry)
+                DeviceType.SECURITY -> SecurityMetricsContent(device.securityTelemetry)
+                DeviceType.UNKNOWN -> {
+                    Text(
+                        text = if (device.rawTelemetry.isEmpty()) {
+                            "Chưa có số liệu cảm biến"
+                        } else {
+                            "Đã nhận số liệu hoạt động mới"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (hasNumericSamples) {
+                val lightUnit = when {
+                    device.environmentTelemetry?.lightLux != null -> "lux"
+                    device.environmentTelemetry?.lightRaw != null -> "mức sáng"
+                    device.attributes.lightSensor?.contains("LDR", ignoreCase = true) == true -> "mức sáng"
+                    else -> "lux"
+                }
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+                TelemetrySessionChart(
+                    samples = sessionSamples,
+                    lightUnitHint = lightUnit
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.ui_history_7d_pending_backend),
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EnvironmentMetricsContent(telemetry: EnvironmentTelemetry?) {
+    val scheme = MaterialTheme.colorScheme
+
+    DetailMetricRow(
+        icon = Icons.Default.Thermostat,
+        title = "Nhiệt độ",
+        value = telemetry?.temperatureC?.let {
+            String.format(Locale.US, "%.1f °C", it)
+        } ?: "--",
+        subtitle = if (telemetry?.temperatureC == null) "Chưa có dữ liệu" else null
+    )
+
+    DetailMetricRow(
+        icon = Icons.Default.WaterDrop,
+        title = "Độ ẩm",
+        value = telemetry?.humidityPct?.let {
+            String.format(Locale.US, "%.1f %%", it)
+        } ?: "--",
+        subtitle = if (telemetry?.humidityPct == null) "Chưa có dữ liệu" else null
+    )
+
+    val lightVal = when {
+        telemetry?.lightLux != null -> String.format(Locale.US, "%.0f lux", telemetry.lightLux)
+        telemetry?.lightRaw != null -> "${telemetry.lightRaw} mức sáng"
+        else -> "--"
+    }
+    val lightMissing = telemetry?.lightLux == null && telemetry?.lightRaw == null
+    DetailMetricRow(
+        icon = Icons.Default.LightMode,
+        title = "Ánh sáng",
+        value = lightVal,
+        subtitle = if (lightMissing) "Chưa có dữ liệu" else null
+    )
+
+    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+    ) {
+        StatusInfoTile(
+            label = "Đèn chiếu sáng",
+            stateText = when (telemetry?.lampOn) {
+                true -> "Đang bật"
+                false -> "Đang tắt"
+                null -> "--"
+            }
+        )
+        StatusInfoTile(
+            label = "Quạt thông gió",
+            stateText = when (telemetry?.fanOn) {
+                true -> "Đang bật"
+                false -> "Đang tắt"
+                null -> "--"
+            }
+        )
+        StatusInfoTile(
+            label = "Chế độ",
+            stateText = formatOperationMode(telemetry?.mode)
+        )
+    }
+}
+
+@Composable
+private fun SecurityMetricsContent(telemetry: SecurityTelemetry?) {
+    val scheme = MaterialTheme.colorScheme
+    val isAlarmActive = telemetry?.alarmOn == true
+
+    DetailMetricRow(
+        icon = Icons.Default.Shield,
+        title = "Chế độ bảo vệ",
+        value = formatSecurityMode(telemetry?.securityMode),
+        subtitle = if (telemetry?.securityMode.isNullOrBlank()) "Chưa có dữ liệu" else null
+    )
+
+    DetailMetricRow(
+        icon = Icons.Default.Sensors,
+        title = "Phát hiện chuyển động",
+        value = when (telemetry?.motionDetected) {
+            true -> "Có chuyển động"
+            false -> "Bình thường"
+            null -> "--"
+        },
+        subtitle = if (telemetry?.motionDetected == null) "Chưa có dữ liệu" else null,
+        isAlert = telemetry?.motionDetected == true &&
+            telemetry.securityMode?.equals("AWAY", ignoreCase = true) == true
+    )
+
+    DetailMetricRow(
+        icon = Icons.Default.NotificationsActive,
+        title = "Còi báo động",
+        value = when (telemetry?.alarmOn) {
+            true -> "Đang báo động"
+            false -> "Tắt"
+            null -> "--"
+        },
+        subtitle = if (telemetry?.alarmOn == null) "Chưa có dữ liệu" else null,
+        isAlert = isAlarmActive
+    )
+
+    DetailMetricRow(
+        icon = Icons.Default.MeetingRoom,
+        title = "Mô hình cửa",
+        value = telemetry?.servoAngle?.let { angle ->
+            if (angle <= 5) "Đang đóng (0°)" else "Góc mở $angle°"
+        } ?: "--",
+        subtitle = if (telemetry?.servoAngle == null) "Chưa có dữ liệu" else null
+    )
+
+    if (!telemetry?.eventType.isNullOrBlank() || !telemetry?.triggerSource.isNullOrBlank()) {
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+        if (!telemetry?.eventType.isNullOrBlank()) {
+            KeyValueRow("Hoạt động gần nhất", formatSecurityEvent(telemetry?.eventType))
+        }
+        if (!telemetry?.triggerSource.isNullOrBlank()) {
+            KeyValueRow("Nguồn kích hoạt", formatTriggerSource(telemetry?.triggerSource))
         }
     }
 }
@@ -1084,8 +866,13 @@ private fun StatusInfoTile(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DeviceDetailInfoCard(device: SmartDevice) {
+private fun ManagementAndInfoCard(
+    device: SmartDevice,
+    canManageDevice: Boolean,
+    onOpenRenameAndMove: () -> Unit
+) {
     val scheme = MaterialTheme.colorScheme
     val uptimeMs = device.environmentTelemetry?.uptimeMs ?: device.securityTelemetry?.uptimeMs
     val lastUpdated = device.lastTelemetryTs ?: device.lastSeenAt
@@ -1098,7 +885,7 @@ private fun DeviceDetailInfoCard(device: SmartDevice) {
     ) {
         Column(
             modifier = Modifier.padding(SpacingTokens.md),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1111,10 +898,32 @@ private fun DeviceDetailInfoCard(device: SmartDevice) {
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Thông tin chi tiết",
-                    style = MaterialTheme.typography.titleSmall,
+                    text = "Quản lý & Thông tin",
+                    style = MaterialTheme.typography.titleMedium,
                     color = scheme.onSurface
                 )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Trạng thái kết nối",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
+                ) {
+                    ConnectionStatusBadge(
+                        status = device.connectionStatus,
+                        isStale = device.isTelemetryStale
+                    )
+                    DeviceTypeBadge(deviceType = device.deviceType)
+                }
             }
 
             KeyValueRow(
@@ -1128,6 +937,24 @@ private fun DeviceDetailInfoCard(device: SmartDevice) {
             }
             if (!device.createdAt.isNullOrBlank()) {
                 KeyValueRow("Ngày thêm thiết bị", formatDateOnly(device.createdAt))
+            }
+
+            if (canManageDevice) {
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+                FilledTonalButton(
+                    onClick = onOpenRenameAndMove,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                    Text("Đổi tên & Chuyển phòng")
+                }
             }
         }
     }

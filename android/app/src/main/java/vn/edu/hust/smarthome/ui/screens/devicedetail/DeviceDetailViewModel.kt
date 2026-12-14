@@ -8,16 +8,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.core.result.NetworkResult
-import vn.edu.hust.smarthome.domain.model.DeviceControlCommand
-import vn.edu.hust.smarthome.domain.model.DeviceType
-import vn.edu.hust.smarthome.domain.model.HomeAutomationDraft
 import vn.edu.hust.smarthome.domain.model.PatchDeviceInput
 import vn.edu.hust.smarthome.domain.model.SessionState
 import vn.edu.hust.smarthome.domain.model.SmartDevice
@@ -41,18 +36,23 @@ data class DeviceDetailUiState(
     val deviceId: String,
     val user: UserProfile? = null,
     val device: SmartDevice? = null,
-    val demoSimulationEnabled: Boolean = true,
-    val automationState: HomeAutomationDraft = HomeAutomationDraft(),
+    val autoPollEnabled: Boolean = true,
     val isLoading: Boolean = true,
     val error: AppError? = null,
     val canRetry: Boolean = true,
     val renameMoveDialog: RenameAndMoveDialogState = RenameAndMoveDialogState(),
     val snackbarMessage: String? = null
 ) {
-    val canControl: Boolean
+    val canControlEnvironment: Boolean
         get() {
             val d = device ?: return false
-            return user?.canControlDevice(d.homeId) == true
+            return user?.canControlBasicEnvironment(d.homeId) == true
+        }
+
+    val canControlSecurityAndManage: Boolean
+        get() {
+            val d = device ?: return false
+            return user?.canControlHomeownerSecurity(d.homeId) == true
         }
 }
 
@@ -63,13 +63,7 @@ class DeviceDetailViewModel(
     private val onDeviceMutated: () -> Unit = {}
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(
-        DeviceDetailUiState(
-            deviceId = deviceId,
-            demoSimulationEnabled = deviceRepository.demoSimulationEnabled.value,
-            automationState = deviceRepository.homeAutomationState.value
-        )
-    )
+    private val _uiState = MutableStateFlow(DeviceDetailUiState(deviceId = deviceId))
     val uiState: StateFlow<DeviceDetailUiState> = _uiState.asStateFlow()
 
     val sessionSamples: StateFlow<List<TelemetrySamplePoint>> =
@@ -87,35 +81,6 @@ class DeviceDetailViewModel(
             }
         }
 
-        viewModelScope.launch {
-            combine(
-                deviceRepository.demoSimulationEnabled,
-                deviceRepository.homeAutomationState,
-                deviceRepository.realtimeFeedEvents
-            ) { demoEnabled, automation, events ->
-                Triple(demoEnabled, automation, events.firstOrNull()?.id ?: 0L)
-            }
-                .distinctUntilChanged()
-                .collect { (demoEnabled, automation, _) ->
-                    val raw = rawDevice
-                    if (demoEnabled && raw != null) {
-                        val projectedCheck = deviceRepository.effectiveDevice(raw)
-                        if (projectedCheck.deviceType == DeviceType.ENVIRONMENT &&
-                            projectedCheck.environmentTelemetry?.temperatureC == null
-                        ) {
-                            deviceRepository.emitDemoTelemetryTick(listOf(raw))
-                        }
-                    }
-                    _uiState.update {
-                        it.copy(
-                            demoSimulationEnabled = demoEnabled,
-                            automationState = automation,
-                            device = raw?.let { r -> deviceRepository.effectiveDevice(r) } ?: it.device
-                        )
-                    }
-                }
-        }
-
         refreshDeviceDetail(silent = false)
         startLiveTicker()
     }
@@ -123,64 +88,16 @@ class DeviceDetailViewModel(
     private fun startLiveTicker() {
         liveTickerJob?.cancel()
         liveTickerJob = viewModelScope.launch {
-            var tickCounter = 0
             while (isActive) {
-                delay(2_500L)
-                val raw = rawDevice ?: continue
-                tickCounter++
-                if (deviceRepository.demoSimulationEnabled.value) {
-                    deviceRepository.emitDemoTelemetryTick(listOf(raw))
-                    _uiState.update {
-                        it.copy(device = deviceRepository.effectiveDevice(raw))
-                    }
-                } else if (tickCounter % 2 == 0) {
-                    refreshDeviceDetail(silent = true)
-                }
+                delay(5_000L)
+                if (!_uiState.value.autoPollEnabled) continue
+                refreshDeviceDetail(silent = true)
             }
         }
     }
 
-    fun setDemoSimulation(enabled: Boolean) {
-        deviceRepository.setDemoSimulationEnabled(enabled)
-        val raw = rawDevice
-        if (enabled && raw != null) {
-            deviceRepository.emitDemoTelemetryTick(listOf(raw))
-        }
-        _uiState.update {
-            it.copy(
-                demoSimulationEnabled = enabled,
-                device = raw?.let { r -> deviceRepository.effectiveDevice(r) } ?: it.device
-            )
-        }
-    }
-
-    fun executeControlCommand(command: DeviceControlCommand) {
-        val currentDevice = _uiState.value.device ?: return
-        if (!_uiState.value.canControl) return
-
-        viewModelScope.launch {
-            try {
-                when (val res = deviceRepository.executeControlCommand(currentDevice, command)) {
-                    is NetworkResult.Success -> {
-                        val raw = rawDevice
-                        _uiState.update {
-                            it.copy(
-                                device = raw?.let { r -> deviceRepository.effectiveDevice(r) } ?: currentDevice,
-                                automationState = deviceRepository.homeAutomationState.value,
-                                snackbarMessage = res.data.summaryLabel
-                            )
-                        }
-                    }
-                    is NetworkResult.Error -> {
-                        _uiState.update {
-                            it.copy(snackbarMessage = res.error.userMessage)
-                        }
-                    }
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            }
-        }
+    fun toggleAutoPoll(enabled: Boolean) {
+        _uiState.update { it.copy(autoPollEnabled = enabled) }
     }
 
     fun refreshDeviceDetail(silent: Boolean = false) {
@@ -193,9 +110,6 @@ class DeviceDetailViewModel(
                 when (val res = deviceRepository.getDeviceDetail(deviceId)) {
                     is NetworkResult.Success -> {
                         rawDevice = res.data
-                        if (deviceRepository.demoSimulationEnabled.value) {
-                            deviceRepository.emitDemoTelemetryTick(listOf(res.data))
-                        }
                         _uiState.update {
                             it.copy(
                                 isLoading = false,

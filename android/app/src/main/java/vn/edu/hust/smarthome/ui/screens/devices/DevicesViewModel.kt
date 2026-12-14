@@ -8,17 +8,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.core.result.NetworkResult
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
 import vn.edu.hust.smarthome.domain.model.DerivedRoomSummary
-import vn.edu.hust.smarthome.domain.model.DeviceControlCommand
 import vn.edu.hust.smarthome.domain.model.DeviceQueryFilter
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.SessionState
@@ -67,7 +64,6 @@ class DevicesViewModel(
     private var searchDebounceJob: Job? = null
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
-    private var tickerJob: Job? = null
     private var lastSyncedMutationVersion: Int = initialMutationVersion
 
     init {
@@ -82,7 +78,8 @@ class DevicesViewModel(
                 .distinctUntilChanged()
                 .collect { pair ->
                     if (pair == null) {
-                        tickerJob?.cancel()
+                        loadJob?.cancel()
+                        loadMoreJob?.cancel()
                         return@collect
                     }
                     val (user, selectedHomeId) = pair
@@ -101,47 +98,6 @@ class DevicesViewModel(
                     }
                     loadFirstPage()
                 }
-        }
-
-        viewModelScope.launch {
-            combine(
-                deviceRepository.demoSimulationEnabled,
-                deviceRepository.homeAutomationState,
-                deviceRepository.realtimeFeedEvents
-            ) { demoEnabled, automation, events ->
-                Triple(demoEnabled, automation, events.firstOrNull()?.id ?: 0L)
-            }
-                .distinctUntilChanged()
-                .collect {
-                    reprojectVisibleDevices()
-                }
-        }
-
-        tickerJob = viewModelScope.launch {
-            while (isActive) {
-                delay(2_500L)
-                if (deviceRepository.demoSimulationEnabled.value && rawDevices.isNotEmpty()) {
-                    deviceRepository.emitDemoTelemetryTick(rawDevices)
-                    reprojectVisibleDevices()
-                }
-            }
-        }
-    }
-
-    private fun reprojectVisibleDevices() {
-        val projectedAll = deviceRepository.effectiveDevices(rawDevices)
-        val statusFilter = _uiState.value.filterConnectionStatus
-        val filtered = if (statusFilter != null && deviceRepository.demoSimulationEnabled.value) {
-            projectedAll.filter { it.connectionStatus == statusFilter }
-        } else {
-            projectedAll
-        }
-        val mergedRooms = mergeKnownRooms(_uiState.value.knownRooms, projectedAll)
-        _uiState.update {
-            it.copy(
-                devices = filtered,
-                knownRooms = mergedRooms
-            )
         }
     }
 
@@ -186,11 +142,7 @@ class DevicesViewModel(
             it == ConnectionStatus.ONLINE || it == ConnectionStatus.OFFLINE
         }
         _uiState.update { it.copy(filterConnectionStatus = safeStatus) }
-        if (deviceRepository.demoSimulationEnabled.value && rawDevices.isNotEmpty()) {
-            reprojectVisibleDevices()
-        } else {
-            loadFirstPage()
-        }
+        loadFirstPage()
     }
 
     fun setRoomFilter(roomId: Long?) {
@@ -219,31 +171,6 @@ class DevicesViewModel(
         _uiState.update { it.copy(snackbarMessage = null) }
     }
 
-    fun executeQuickCommand(device: SmartDevice, command: DeviceControlCommand) {
-        val user = _uiState.value.user ?: return
-        if (!user.canControlDevice(device.homeId)) return
-
-        viewModelScope.launch {
-            try {
-                when (val res = deviceRepository.executeControlCommand(device, command)) {
-                    is NetworkResult.Success -> {
-                        reprojectVisibleDevices()
-                        _uiState.update {
-                            it.copy(snackbarMessage = "${device.name}: ${res.data.summaryLabel}")
-                        }
-                    }
-                    is NetworkResult.Error -> {
-                        _uiState.update {
-                            it.copy(snackbarMessage = res.error.userMessage)
-                        }
-                    }
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            }
-        }
-    }
-
     fun loadFirstPage() {
         if (_uiState.value.user == null) return
 
@@ -264,19 +191,10 @@ class DevicesViewModel(
                     is NetworkResult.Success -> {
                         val pageData = res.data
                         rawDevices = pageData.items
-                        if (deviceRepository.demoSimulationEnabled.value && rawDevices.isNotEmpty()) {
-                            deviceRepository.emitDemoTelemetryTick(rawDevices)
-                        }
-                        val projectedAll = deviceRepository.effectiveDevices(rawDevices)
-                        val statusFilter = _uiState.value.filterConnectionStatus
-                        val visible = if (statusFilter != null && deviceRepository.demoSimulationEnabled.value) {
-                            projectedAll.filter { it.connectionStatus == statusFilter }
-                        } else {
-                            projectedAll
-                        }
+                        val visible = deviceRepository.effectiveDevices(rawDevices)
                         val mergedRooms = mergeKnownRooms(
                             existing = _uiState.value.knownRooms,
-                            devices = projectedAll
+                            devices = visible
                         )
                         _uiState.update {
                             it.copy(
@@ -284,11 +202,7 @@ class DevicesViewModel(
                                 devices = visible,
                                 knownRooms = mergedRooms,
                                 currentPage = pageData.page,
-                                totalElements = if (statusFilter != null && deviceRepository.demoSimulationEnabled.value) {
-                                    visible.size.toLong()
-                                } else {
-                                    pageData.totalElements
-                                },
+                                totalElements = pageData.totalElements,
                                 hasNext = pageData.hasNext,
                                 error = null
                             )
@@ -324,17 +238,8 @@ class DevicesViewModel(
                     is NetworkResult.Success -> {
                         val pageData = res.data
                         rawDevices = (rawDevices + pageData.items).distinctBy { it.id }
-                        if (deviceRepository.demoSimulationEnabled.value && pageData.items.isNotEmpty()) {
-                            deviceRepository.emitDemoTelemetryTick(pageData.items)
-                        }
-                        val projectedAll = deviceRepository.effectiveDevices(rawDevices)
-                        val statusFilter = _uiState.value.filterConnectionStatus
-                        val visible = if (statusFilter != null && deviceRepository.demoSimulationEnabled.value) {
-                            projectedAll.filter { it.connectionStatus == statusFilter }
-                        } else {
-                            projectedAll
-                        }
-                        val mergedRooms = mergeKnownRooms(current.knownRooms, projectedAll)
+                        val visible = deviceRepository.effectiveDevices(rawDevices)
+                        val mergedRooms = mergeKnownRooms(current.knownRooms, visible)
                         _uiState.update {
                             it.copy(
                                 isLoadingMore = false,
@@ -364,16 +269,11 @@ class DevicesViewModel(
 
     private fun buildQueryFilter(page: Int): DeviceQueryFilter {
         val s = _uiState.value
-        val wireStatus = if (deviceRepository.demoSimulationEnabled.value) {
-            null
-        } else {
-            s.filterConnectionStatus
-        }
         return DeviceQueryFilter(
             homeId = s.selectedHomeId,
             roomId = s.filterRoomId,
             deviceType = s.filterDeviceType,
-            connectionStatus = wireStatus,
+            connectionStatus = s.filterConnectionStatus,
             keyword = s.keyword.trim().takeIf { it.isNotEmpty() },
             page = page,
             size = 20,
@@ -408,7 +308,6 @@ class DevicesViewModel(
         searchDebounceJob?.cancel()
         loadJob?.cancel()
         loadMoreJob?.cancel()
-        tickerJob?.cancel()
         super.onCleared()
     }
 }
