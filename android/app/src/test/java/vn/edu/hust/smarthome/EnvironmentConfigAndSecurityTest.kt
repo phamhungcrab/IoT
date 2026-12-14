@@ -33,15 +33,20 @@ import vn.edu.hust.smarthome.domain.model.UserProfile
 class EnvironmentConfigAndSecurityTest {
 
     @Test
-    fun `PRODUCTION rejects cleartext HTTP override and accepts normalized HTTPS DNS domain`() = runTest {
+    fun `PRODUCTION https api_taika_id_vn is default out of the box and enforces HTTPS while preserving local fallback`() = runTest {
         val repo = EnvironmentRepositoryImpl(
-            store = InMemoryEnvironmentStore(),
-            defaultEnvironment = AppEnvironment.DEVELOPMENT
+            store = InMemoryEnvironmentStore()
         )
 
+        assertEquals(AppEnvironment.PRODUCTION, repo.endpointSettings.value.environment)
+        assertTrue(repo.endpointSettings.value.isHttps)
         assertEquals(
-            "http://100.72.238.14:8090/smarthome/api/v1/",
+            "https://api.taika.id.vn/smarthome/api/v1/",
             repo.endpointSettings.value.apiBaseUrl
+        )
+        assertEquals(
+            "https://api.taika.id.vn/actuator/health",
+            repo.endpointSettings.value.healthUrl
         )
 
         val rejectedHttp = repo.updateEnvironment(
@@ -49,7 +54,14 @@ class EnvironmentConfigAndSecurityTest {
             customOriginOverride = "http://100.72.238.14:8090"
         )
         assertTrue("PRODUCTION must reject non-HTTPS origin override", rejectedHttp.isFailure)
-        assertEquals(AppEnvironment.DEVELOPMENT, repo.endpointSettings.value.environment)
+        assertEquals(AppEnvironment.PRODUCTION, repo.endpointSettings.value.environment)
+
+        // Internal fallback (DEVELOPMENT) remains selectable for whitelisted local/Tailscale IP
+        assertTrue(repo.updateEnvironment(AppEnvironment.DEVELOPMENT, null).isSuccess)
+        assertEquals(
+            "http://100.72.238.14:8090/smarthome/api/v1/",
+            repo.endpointSettings.value.apiBaseUrl
+        )
 
         val rejectedUnwhitelistedCleartext = repo.updateEnvironment(
             environment = AppEnvironment.DEVELOPMENT,
@@ -70,9 +82,12 @@ class EnvironmentConfigAndSecurityTest {
             "https://smarthome.hust.edu.vn/smarthome/api/v1/",
             repo.endpointSettings.value.apiBaseUrl
         )
+
+        repo.resetToDefault()
+        assertEquals(AppEnvironment.PRODUCTION, repo.endpointSettings.value.environment)
         assertEquals(
-            "https://smarthome.hust.edu.vn/actuator/health",
-            repo.endpointSettings.value.healthUrl
+            "https://api.taika.id.vn/smarthome/api/v1/",
+            repo.endpointSettings.value.apiBaseUrl
         )
     }
 

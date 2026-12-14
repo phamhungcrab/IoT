@@ -9,9 +9,9 @@ enum class AppEnvironment(
     val defaultOriginUrl: String,
     val allowsCleartext: Boolean
 ) {
-    DEVELOPMENT("Máy chủ mặc định", BuildConfig.DEFAULT_DEV_ORIGIN_URL, true),
+    DEVELOPMENT("Máy chủ nội bộ (Dự phòng)", BuildConfig.DEFAULT_DEV_ORIGIN_URL, true),
     TESTING("Máy chủ thử nghiệm", BuildConfig.DEFAULT_DEV_ORIGIN_URL, true),
-    PRODUCTION("Máy chủ chính thức", BuildConfig.DEFAULT_PROD_ORIGIN_URL, false)
+    PRODUCTION("Máy chủ chính thức", BuildConfig.DEFAULT_PROD_ORIGIN_URL.ifBlank { "https://api.taika.id.vn" }, false)
 }
 
 fun HttpUrl.canonicalOrigin(): String {

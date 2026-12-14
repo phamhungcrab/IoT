@@ -44,7 +44,7 @@ class DefaultAppContainer(
 
     private val defaultEnvironment: AppEnvironment =
         AppEnvironment.entries.firstOrNull { it.name == BuildConfig.DEFAULT_ENVIRONMENT }
-            ?: AppEnvironment.DEVELOPMENT
+            ?: AppEnvironment.PRODUCTION
 
     private val loggingInterceptor = RedactingLoggingInterceptor(isEnabled = isDebugLoggingEnabled)
 
@@ -97,7 +97,7 @@ class DefaultAppContainer(
         .build()
 
     private val refreshRetrofit: Retrofit = Retrofit.Builder()
-        .baseUrl(AppEnvironment.DEVELOPMENT.defaultOriginUrl + "/smarthome/api/v1/")
+        .baseUrl(AppEnvironment.PRODUCTION.defaultOriginUrl + "/smarthome/api/v1/")
         .client(refreshOkHttpClient)
         .addConverterFactory(converterFactory)
         .build()
@@ -137,7 +137,7 @@ class DefaultAppContainer(
         .build()
 
     private val apiRetrofit: Retrofit = Retrofit.Builder()
-        .baseUrl(AppEnvironment.DEVELOPMENT.defaultOriginUrl + "/smarthome/api/v1/")
+        .baseUrl(AppEnvironment.PRODUCTION.defaultOriginUrl + "/smarthome/api/v1/")
         .client(apiOkHttpClient)
         .addConverterFactory(converterFactory)
         .build()

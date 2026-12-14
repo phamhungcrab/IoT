@@ -22,7 +22,7 @@ import vn.edu.hust.smarthome.domain.repository.EnvironmentRepository
 
 class EnvironmentRepositoryImpl(
     private val store: EnvironmentPreferencesStore,
-    private val defaultEnvironment: AppEnvironment = AppEnvironment.DEVELOPMENT,
+    private val defaultEnvironment: AppEnvironment = AppEnvironment.PRODUCTION,
     private val healthHttpClient: OkHttpClient = defaultHealthProbeClient(),
     private val onOriginChanged: ((previousOriginUrl: String, newOriginUrl: String) -> Unit)? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO

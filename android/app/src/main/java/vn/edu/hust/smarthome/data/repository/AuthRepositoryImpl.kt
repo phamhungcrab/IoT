@@ -32,7 +32,7 @@ import vn.edu.hust.smarthome.domain.repository.AuthRepository
 class AuthRepositoryImpl(
     private val authApi: SmartHomeAuthApi,
     private val tokenStore: SessionTokenStore,
-    private val activeOriginProvider: () -> String = { AppEnvironment.DEVELOPMENT.defaultOriginUrl },
+    private val activeOriginProvider: () -> String = { AppEnvironment.PRODUCTION.defaultOriginUrl },
     private val onClearSessionArtifacts: () -> Unit = {},
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AuthRepository {

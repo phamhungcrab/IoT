@@ -6,7 +6,7 @@ import vn.edu.hust.smarthome.core.config.EndpointOriginValidator
 import vn.edu.hust.smarthome.core.config.EndpointSettings
 
 interface EnvironmentPreferencesStore {
-    fun load(defaultEnvironment: AppEnvironment = AppEnvironment.DEVELOPMENT): EndpointSettings
+    fun load(defaultEnvironment: AppEnvironment = AppEnvironment.PRODUCTION): EndpointSettings
     fun save(settings: EndpointSettings)
     fun clear()
 }
@@ -41,7 +41,7 @@ class SharedPrefsEnvironmentStore(
     }
 
     companion object {
-        private const val PREFS_NAME = "smarthome_environment_config_v1"
+        private const val PREFS_NAME = "smarthome_environment_config_v2"
         private const val KEY_ENV = "selected_environment"
         private const val KEY_CUSTOM_ORIGIN = "custom_origin_override"
     }

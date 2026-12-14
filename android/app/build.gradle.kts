@@ -22,14 +22,14 @@ android {
         }
 
         buildConfigField("String", "DEFAULT_DEV_ORIGIN_URL", "\"http://100.72.238.14:8090\"")
-        buildConfigField("String", "DEFAULT_PROD_ORIGIN_URL", "\"https://smarthome-iot.example.com\"")
-        buildConfigField("String", "DEFAULT_ENVIRONMENT", "\"DEVELOPMENT\"")
+        buildConfigField("String", "DEFAULT_PROD_ORIGIN_URL", "\"https://api.taika.id.vn\"")
+        buildConfigField("String", "DEFAULT_ENVIRONMENT", "\"PRODUCTION\"")
     }
 
     buildTypes {
         debug {
             isMinifyEnabled = false
-            buildConfigField("String", "DEFAULT_ENVIRONMENT", "\"DEVELOPMENT\"")
+            buildConfigField("String", "DEFAULT_ENVIRONMENT", "\"PRODUCTION\"")
         }
         release {
             isMinifyEnabled = false
