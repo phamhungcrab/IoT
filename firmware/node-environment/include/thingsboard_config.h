@@ -86,6 +86,9 @@ constexpr int64_t kMinValidEpochSec = 1735689600LL;  // 2025-01-01T00:00:00Z
 // Topic chuẩn ThingsBoard Device MQTT API
 constexpr const char* kTopicTelemetry = "v1/devices/me/telemetry";
 constexpr const char* kTopicAttributes = "v1/devices/me/attributes";
+constexpr const char* kTopicAttributesRequestPrefix = "v1/devices/me/attributes/request/";
+constexpr const char* kTopicAttributesResponsePattern = "v1/devices/me/attributes/response/+";
+constexpr const char* kTopicAttributesResponsePrefix = "v1/devices/me/attributes/response/";
 constexpr const char* kTopicRpcRequestPattern = "v1/devices/me/rpc/request/+";
 constexpr const char* kTopicRpcRequestPrefix = "v1/devices/me/rpc/request/";
 constexpr const char* kTopicRpcResponsePrefix = "v1/devices/me/rpc/response/";

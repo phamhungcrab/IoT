@@ -6,6 +6,7 @@
 
 #include "node_automation.h"
 #include "nvs_credential_store.h"
+#include "nvs_threshold_store.h"
 #include "tb_provisioning.h"
 #include "thingsboard_config.h"
 
@@ -38,6 +39,7 @@ public:
     ThingsBoardClient();
 
     void begin();
+    bool loadPersistedThresholds(AutomationController& automation);
     void tick(uint32_t now_ms,
               bool wifi_connected,
               AutomationController& automation,
@@ -59,6 +61,7 @@ private:
     PubSubClient mqtt_client_;
     AutomationController* automation_ptr_ = nullptr;
     tb_auth::NvsCredentialStore nvs_store_;
+    NvsThresholdStore threshold_store_;
     tb_auth::ProvisioningManager provision_mgr_;
 
     char client_id_[36]{};
@@ -87,9 +90,12 @@ private:
     void handleProvisioningTick(uint32_t now_ms);
     bool reconnect(uint32_t now_ms);
     void sendClientAttributes();
+    void requestSharedThresholds();
+    void publishThresholdAttributes(const char* sync_status);
     void sendTelemetry(uint32_t now_ms,
                        const AutomationState& auto_state,
                        const TelemetrySnapshot& telemetry);
+    void handleAttributesMessage(const uint8_t* payload, unsigned int length);
     void handleRpcRequest(const char* request_id,
                           const uint8_t* payload,
                           unsigned int length);

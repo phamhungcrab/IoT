@@ -16,6 +16,7 @@ using node_env::DeviceMode;
 using node_env::NodeACommand;
 using node_env::SensorHealth;
 using node_env::SensorReading;
+using node_env::ThresholdsPatch;
 
 void setUp(void) {}
 void tearDown(void) {}
@@ -279,6 +280,50 @@ void test_sensor_errors_nan_inf_and_partial_faults_are_safe(void) {
     TEST_ASSERT_FALSE(s.fan_on);
 }
 
+void test_partial_threshold_patch_merges_and_validates_hysteresis(void) {
+    AutomationController ctrl;
+
+    // Empty patch must be rejected.
+    ThresholdsPatch empty_patch;
+    CommandResult res = ctrl.applyThresholdsPatch(empty_patch);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandStatus::REJECTED), static_cast<uint8_t>(res.status));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandRejectReason::INVALID_THRESHOLDS),
+                            static_cast<uint8_t>(res.reason));
+
+    // Partial update of a single slider key (fan_on_temp_c) preserves the remaining thresholds.
+    ThresholdsPatch fan_on_patch;
+    fan_on_patch.has_fan_on_temp_c = true;
+    fan_on_patch.fan_on_temp_c = 33.5f;
+    res = ctrl.applyThresholdsPatch(fan_on_patch);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandStatus::APPLIED), static_cast<uint8_t>(res.status));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 33.5f, ctrl.state().thresholds.fan_on_temp_c);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 28.0f, ctrl.state().thresholds.fan_off_temp_c);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 100.0f, ctrl.state().thresholds.light_on_lux);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 150.0f, ctrl.state().thresholds.light_off_lux);
+
+    // Partial update violating hysteresis (fan_off >= fan_on) must reject and keep old values.
+    ThresholdsPatch invalid_fan_off;
+    invalid_fan_off.has_fan_off_temp_c = true;
+    invalid_fan_off.fan_off_temp_c = 33.5f;
+    res = ctrl.applyThresholdsPatch(invalid_fan_off);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandStatus::REJECTED), static_cast<uint8_t>(res.status));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 28.0f, ctrl.state().thresholds.fan_off_temp_c);
+
+    // Partial update violating light hysteresis (light_on >= light_off) must reject.
+    ThresholdsPatch invalid_light_on;
+    invalid_light_on.has_light_on_lux = true;
+    invalid_light_on.light_on_lux = 160.0f;
+    res = ctrl.applyThresholdsPatch(invalid_light_on);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandStatus::REJECTED), static_cast<uint8_t>(res.status));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 100.0f, ctrl.state().thresholds.light_on_lux);
+
+    // New fan threshold takes effect in AUTO evaluation.
+    AutomationState s = ctrl.evaluateSensors({31.0f, true, 120.0f, true});
+    TEST_ASSERT_FALSE(s.fan_on);
+    s = ctrl.evaluateSensors({33.5f, true, 120.0f, true});
+    TEST_ASSERT_TRUE(s.fan_on);
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -291,5 +336,6 @@ int main(int argc, char** argv) {
     RUN_TEST(test_mode_transitions_and_invalid_mode_rejection);
     RUN_TEST(test_command_validation_and_threshold_updates);
     RUN_TEST(test_sensor_errors_nan_inf_and_partial_faults_are_safe);
+    RUN_TEST(test_partial_threshold_patch_merges_and_validates_hysteresis);
     return UNITY_END();
 }

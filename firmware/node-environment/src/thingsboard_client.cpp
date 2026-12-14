@@ -9,6 +9,27 @@
 
 namespace node_env {
 
+namespace {
+
+void extractFloatField(JsonObjectConst obj, const char* key, bool* has_field, float* out_value) {
+    JsonVariantConst val = obj[key];
+    if (val.is<float>() || val.is<double>() || val.is<int>()) {
+        *has_field = true;
+        *out_value = val.as<float>();
+    }
+}
+
+ThresholdsPatch extractThresholdsPatch(JsonObjectConst obj) {
+    ThresholdsPatch patch;
+    extractFloatField(obj, "light_on_lux", &patch.has_light_on_lux, &patch.light_on_lux);
+    extractFloatField(obj, "light_off_lux", &patch.has_light_off_lux, &patch.light_off_lux);
+    extractFloatField(obj, "fan_on_temp_c", &patch.has_fan_on_temp_c, &patch.fan_on_temp_c);
+    extractFloatField(obj, "fan_off_temp_c", &patch.has_fan_off_temp_c, &patch.fan_off_temp_c);
+    return patch;
+}
+
+}  // namespace
+
 ThingsBoardClient* ThingsBoardClient::instance_ = nullptr;
 
 ThingsBoardClient::ThingsBoardClient()
@@ -60,6 +81,28 @@ void ThingsBoardClient::begin() {
         Serial.println(F("[tb_auth] NVS device_name mismatch detected; cleared stale token"));
     }
     Serial.println(F("[tb_auth] tip: send TB_RESET_AUTH via Serial to clear NVS token"));
+}
+
+bool ThingsBoardClient::loadPersistedThresholds(AutomationController& automation) {
+    automation_ptr_ = &automation;
+    AutomationThresholds saved;
+    if (!threshold_store_.load(&saved)) {
+        Serial.println(F("[tb_cfg] no saved thresholds in NVS; using defaults"));
+        return false;
+    }
+    const CommandResult res = automation.setThresholds(saved);
+    if (res.status == CommandStatus::APPLIED) {
+        Serial.print(F("[tb_cfg] loaded NVS thresholds: light_on="));
+        Serial.print(saved.light_on_lux, 1);
+        Serial.print(F(" light_off="));
+        Serial.print(saved.light_off_lux, 1);
+        Serial.print(F(" fan_on="));
+        Serial.print(saved.fan_on_temp_c, 1);
+        Serial.print(F(" fan_off="));
+        Serial.println(saved.fan_off_temp_c, 1);
+        return true;
+    }
+    return false;
 }
 
 bool ThingsBoardClient::isConnected() {
@@ -132,10 +175,59 @@ void ThingsBoardClient::onMqttMessage(char* topic, uint8_t* payload, unsigned in
         return;
     }
 
-    const size_t prefix_len = strlen(thingsboard_config::kTopicRpcRequestPrefix);
-    if (strncmp(topic, thingsboard_config::kTopicRpcRequestPrefix, prefix_len) == 0) {
-        const char* request_id = topic + prefix_len;
+    const size_t rpc_prefix_len = strlen(thingsboard_config::kTopicRpcRequestPrefix);
+    if (strncmp(topic, thingsboard_config::kTopicRpcRequestPrefix, rpc_prefix_len) == 0) {
+        const char* request_id = topic + rpc_prefix_len;
         handleRpcRequest(request_id, payload, length);
+        return;
+    }
+
+    const size_t attr_resp_prefix_len = strlen(thingsboard_config::kTopicAttributesResponsePrefix);
+    if (strcmp(topic, thingsboard_config::kTopicAttributes) == 0 ||
+        strncmp(topic, thingsboard_config::kTopicAttributesResponsePrefix, attr_resp_prefix_len) == 0) {
+        handleAttributesMessage(payload, length);
+    }
+}
+
+void ThingsBoardClient::handleAttributesMessage(const uint8_t* payload, unsigned int length) {
+    JsonDocument doc;
+    DeserializationError error = deserializeJson(doc, payload, length);
+    if (error) {
+        Serial.print(F("[tb_cfg] attributes json parse error: "));
+        Serial.println(error.c_str());
+        return;
+    }
+
+    JsonObjectConst attr_obj = doc["shared"].is<JsonObjectConst>()
+                                   ? doc["shared"].as<JsonObjectConst>()
+                                   : doc.as<JsonObjectConst>();
+    if (attr_obj.isNull()) {
+        return;
+    }
+
+    const ThresholdsPatch patch = extractThresholdsPatch(attr_obj);
+    if (!patch.any() || automation_ptr_ == nullptr) {
+        return;
+    }
+
+    const CommandResult res = automation_ptr_->applyThresholdsPatch(patch);
+    if (res.status == CommandStatus::APPLIED) {
+        const bool saved_ok = threshold_store_.save(res.state.thresholds);
+        Serial.print(F("[tb_cfg] thresholds updated: light_on="));
+        Serial.print(res.state.thresholds.light_on_lux, 1);
+        Serial.print(F(" light_off="));
+        Serial.print(res.state.thresholds.light_off_lux, 1);
+        Serial.print(F(" fan_on="));
+        Serial.print(res.state.thresholds.fan_on_temp_c, 1);
+        Serial.print(F(" fan_off="));
+        Serial.print(res.state.thresholds.fan_off_temp_c, 1);
+        Serial.print(F(" nvs_saved="));
+        Serial.println(saved_ok ? F("true") : F("false"));
+        publishThresholdAttributes("applied");
+    } else {
+        Serial.print(F("[tb_cfg] thresholds rejected: reason="));
+        Serial.println(AutomationController::rejectReasonToString(res.reason));
+        publishThresholdAttributes("rejected_invalid_thresholds");
     }
 }
 
@@ -203,6 +295,18 @@ void ThingsBoardClient::handleRpcRequest(const char* request_id,
         if (mode_str != nullptr) {
             CommandResult res = automation_ptr_->setModeFromString(mode_str);
             applied = (res.status == CommandStatus::APPLIED);
+        }
+    } else if (strcmp(method, "setThresholds") == 0) {
+        if (doc["params"].is<JsonObjectConst>()) {
+            const ThresholdsPatch patch = extractThresholdsPatch(doc["params"].as<JsonObjectConst>());
+            CommandResult res = automation_ptr_->applyThresholdsPatch(patch);
+            applied = (res.status == CommandStatus::APPLIED);
+            if (applied) {
+                threshold_store_.save(res.state.thresholds);
+                publishThresholdAttributes("applied");
+            } else {
+                publishThresholdAttributes("rejected_invalid_thresholds");
+            }
         }
     } else if (strcmp(method, "getState") == 0 || strcmp(method, "getTelemetry") == 0) {
         applied = true;
@@ -350,11 +454,14 @@ bool ThingsBoardClient::reconnect(uint32_t now_ms) {
         ++stats_.connect_count;
         was_connected_ = true;
 
-        // Subscribe to RPC commands (QoS 1)
+        // Subscribe to RPC commands and Shared Attributes (QoS 1)
         mqtt_client_.subscribe(thingsboard_config::kTopicRpcRequestPattern, 1);
+        mqtt_client_.subscribe(thingsboard_config::kTopicAttributes, 1);
+        mqtt_client_.subscribe(thingsboard_config::kTopicAttributesResponsePattern, 1);
 
-        // Send metadata attributes upon connecting
+        // Send metadata attributes and pull latest shared thresholds upon connecting
         sendClientAttributes();
+        requestSharedThresholds();
         return true;
     }
 
@@ -381,13 +488,49 @@ void ThingsBoardClient::sendClientAttributes() {
     attr_doc["auth_source"] =
         tb_auth::ProvisioningManager::sourceToString(provision_mgr_.credentialSource());
     attr_doc["tls_enabled"] = thingsboard_config::kUseTls;
+    if (automation_ptr_ != nullptr) {
+        const AutomationThresholds& th = automation_ptr_->state().thresholds;
+        attr_doc["light_on_lux"] = th.light_on_lux;
+        attr_doc["light_off_lux"] = th.light_off_lux;
+        attr_doc["fan_on_temp_c"] = th.fan_on_temp_c;
+        attr_doc["fan_off_temp_c"] = th.fan_off_temp_c;
+    }
 
-    char attr_buf[384];
+    char attr_buf[512];
     serializeJson(attr_doc, attr_buf, sizeof(attr_buf));
     mqtt_client_.publish(thingsboard_config::kTopicAttributes, attr_buf);
 
     Serial.print(F("[tb_mqtt] client attributes sent: "));
     Serial.println(attr_buf);
+}
+
+void ThingsBoardClient::requestSharedThresholds() {
+    char req_topic[64];
+    snprintf(req_topic, sizeof(req_topic), "%s1", thingsboard_config::kTopicAttributesRequestPrefix);
+    const char* req_payload =
+        "{\"sharedKeys\":\"light_on_lux,light_off_lux,fan_on_temp_c,fan_off_temp_c\"}";
+    if (mqtt_client_.publish(req_topic, req_payload)) {
+        Serial.println(F("[tb_cfg] requested shared thresholds from ThingsBoard"));
+    }
+}
+
+void ThingsBoardClient::publishThresholdAttributes(const char* sync_status) {
+    if (automation_ptr_ == nullptr || !mqtt_client_.connected()) {
+        return;
+    }
+    const AutomationThresholds& th = automation_ptr_->state().thresholds;
+    JsonDocument doc;
+    doc["light_on_lux"] = th.light_on_lux;
+    doc["light_off_lux"] = th.light_off_lux;
+    doc["fan_on_temp_c"] = th.fan_on_temp_c;
+    doc["fan_off_temp_c"] = th.fan_off_temp_c;
+    if (sync_status != nullptr) {
+        doc["thresholds_sync_status"] = sync_status;
+    }
+
+    char buf[256];
+    serializeJson(doc, buf, sizeof(buf));
+    mqtt_client_.publish(thingsboard_config::kTopicAttributes, buf);
 }
 
 void ThingsBoardClient::sendTelemetry(uint32_t now_ms,

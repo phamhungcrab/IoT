@@ -52,6 +52,21 @@ struct AutomationThresholds {
     float fan_off_temp_c = 28.0f;
 };
 
+struct ThresholdsPatch {
+    bool has_light_on_lux = false;
+    float light_on_lux = 0.0f;
+    bool has_light_off_lux = false;
+    float light_off_lux = 0.0f;
+    bool has_fan_on_temp_c = false;
+    float fan_on_temp_c = 0.0f;
+    bool has_fan_off_temp_c = false;
+    float fan_off_temp_c = 0.0f;
+
+    bool any() const {
+        return has_light_on_lux || has_light_off_lux || has_fan_on_temp_c || has_fan_off_temp_c;
+    }
+};
+
 struct SensorReading {
     float temperature_c = 0.0f;
     bool temperature_valid = false;
@@ -104,6 +119,7 @@ public:
     CommandResult setLampManual(bool on);
     CommandResult setFanManual(bool on);
     CommandResult setThresholds(const AutomationThresholds& thresholds);
+    CommandResult applyThresholdsPatch(const ThresholdsPatch& patch);
     CommandResult applyCommand(const NodeACommand& cmd);
 
     static bool isValidThresholds(const AutomationThresholds& thresholds);
