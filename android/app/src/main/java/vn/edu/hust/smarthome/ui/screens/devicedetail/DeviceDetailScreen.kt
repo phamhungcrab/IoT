@@ -1,6 +1,8 @@
 package vn.edu.hust.smarthome.ui.screens.devicedetail
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -24,10 +26,11 @@ import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MeetingRoom
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sensors
@@ -40,6 +43,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -60,7 +64,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,11 +88,16 @@ import vn.edu.hust.smarthome.domain.model.SmartDevice
 import vn.edu.hust.smarthome.ui.components.ConnectionStatusBadge
 import vn.edu.hust.smarthome.ui.components.DeviceTypeBadge
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
-import vn.edu.hust.smarthome.ui.components.HonestyNoticeCard
 import vn.edu.hust.smarthome.ui.components.SemanticPillBadge
 import vn.edu.hust.smarthome.ui.components.SensorHealthBadge
 import vn.edu.hust.smarthome.ui.components.SkeletonCardList
 import vn.edu.hust.smarthome.ui.components.TelemetrySessionChart
+import vn.edu.hust.smarthome.ui.components.formatDateOnly
+import vn.edu.hust.smarthome.ui.components.formatDateTimeFriendly
+import vn.edu.hust.smarthome.ui.components.formatOperationMode
+import vn.edu.hust.smarthome.ui.components.formatSecurityEvent
+import vn.edu.hust.smarthome.ui.components.formatSecurityMode
+import vn.edu.hust.smarthome.ui.components.formatTriggerSource
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
 import vn.edu.hust.smarthome.ui.theme.SmartHomeThemeTokens
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
@@ -142,9 +154,11 @@ fun DeviceDetailScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val roomSubtitle = uiState.device?.roomName?.takeIf { it.isNotBlank() }
+                            ?: "Chưa xếp phòng"
                         Text(
-                            text = "ID: ${uiState.deviceId}",
-                            style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                            text = roomSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -162,7 +176,7 @@ fun DeviceDetailScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text("5s") },
+                        label = { Text("Tự động") },
                         modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                     )
                     IconButton(
@@ -174,7 +188,7 @@ fun DeviceDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Làm mới thiết bị"
+                            contentDescription = "Tải lại thông tin thiết bị"
                         )
                     }
                 }
@@ -217,51 +231,29 @@ fun DeviceDetailScreen(
                         }
                     }
 
-                    // Header Overview Card
-                    item(key = "device_header_card") {
-                        Card(
-                            shape = CornerTokens.Card,
-                            colors = CardDefaults.cardColors(
-                                containerColor = scheme.surfaceContainerLowest
-                            ),
-                            border = BorderStroke(1.dp, scheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
+                    // Top Status Pills Row
+                    item(key = "status_pills") {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(SpacingTokens.md),
-                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
-                            ) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
-                                ) {
-                                    ConnectionStatusBadge(
-                                        status = device.connectionStatus,
-                                        isStale = device.isTelemetryStale
-                                    )
-                                    DeviceTypeBadge(deviceType = device.deviceType)
-                                    SemanticPillBadge(
-                                        label = device.roomName?.takeIf { it.isNotBlank() }
-                                            ?: (device.roomId?.let { "Phòng #$it" } ?: "Chưa gán phòng"),
-                                        icon = Icons.Default.MeetingRoom,
-                                        containerColor = scheme.surfaceContainerHigh,
-                                        contentColor = scheme.onSurfaceVariant
-                                    )
-                                }
-
-                                KeyValueRow("Home ID", "#${device.homeId}")
-                                KeyValueRow("Room ID", device.roomId?.let { "#$it" } ?: "Chưa gán (null)")
-                                KeyValueRow("ThingsBoard Name", device.tbDeviceName)
-                                KeyValueRow("ThingsBoard UUID", device.tbDeviceId)
-                                device.lastTelemetryTs?.let { KeyValueRow("Telemetry gần nhất", it) }
-                                device.lastSeenAt?.let { KeyValueRow("Last Seen", it) }
-                            }
+                            ConnectionStatusBadge(
+                                status = device.connectionStatus,
+                                isStale = device.isTelemetryStale
+                            )
+                            DeviceTypeBadge(deviceType = device.deviceType)
+                            SemanticPillBadge(
+                                label = device.roomName?.takeIf { it.isNotBlank() } ?: "Chưa xếp phòng",
+                                icon = Icons.Default.MeetingRoom,
+                                containerColor = scheme.surfaceContainerHigh,
+                                contentColor = scheme.onSurfaceVariant
+                            )
                         }
                     }
 
-                    // Offline Local Edge Rules Note
+                    // Natural Consumer Offline Banner
                     if (device.connectionStatus == ConnectionStatus.OFFLINE) {
-                        item(key = "offline_edge_note") {
+                        item(key = "offline_banner") {
                             Surface(
                                 shape = CornerTokens.Card,
                                 color = semantic.offlineContainer,
@@ -270,7 +262,7 @@ fun DeviceDetailScreen(
                             ) {
                                 Row(
                                     modifier = Modifier.padding(SpacingTokens.md),
-                                    verticalAlignment = Alignment.Top,
+                                    verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
                                 ) {
                                     Icon(
@@ -279,7 +271,7 @@ fun DeviceDetailScreen(
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Text(
-                                        text = stringResource(R.string.ui_device_offline_edge_note),
+                                        text = stringResource(R.string.ui_device_offline_banner),
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
@@ -287,19 +279,19 @@ fun DeviceDetailScreen(
                         }
                     }
 
-                    // Domain Telemetry Section: Node A (ENVIRONMENT) vs Node B (SECURITY)
+                    // Main Telemetry & Chart Cards
                     when (device.deviceType) {
                         DeviceType.ENVIRONMENT -> {
-                            item(key = "node_a_telemetry") {
-                                NodeAEnvironmentCard(
+                            item(key = "environment_room_card") {
+                                RoomEnvironmentCard(
                                     telemetry = device.environmentTelemetry
                                 )
                             }
-                            item(key = "node_a_canvas_chart") {
+                            item(key = "environment_canvas_chart") {
                                 val lightUnit = when {
                                     device.environmentTelemetry?.lightLux != null -> "lux"
-                                    device.environmentTelemetry?.lightRaw != null -> "ADC"
-                                    device.attributes.lightSensor?.contains("LDR", ignoreCase = true) == true -> "ADC"
+                                    device.environmentTelemetry?.lightRaw != null -> "mức sáng"
+                                    device.attributes.lightSensor?.contains("LDR", ignoreCase = true) == true -> "mức sáng"
                                     else -> "lux"
                                 }
                                 TelemetrySessionChart(
@@ -309,8 +301,8 @@ fun DeviceDetailScreen(
                             }
                         }
                         DeviceType.SECURITY -> {
-                            item(key = "node_b_telemetry") {
-                                NodeBSecurityCard(
+                            item(key = "security_entrance_card") {
+                                SecurityEntranceCard(
                                     telemetry = device.securityTelemetry
                                 )
                             }
@@ -332,28 +324,22 @@ fun DeviceDetailScreen(
                         }
                     }
 
-                    // Honest API v1 Read-Only Actuation & History Notice
-                    item(key = "honest_actuation_notice") {
-                        HonestyNoticeCard(
-                            badgeTitle = stringResource(R.string.ui_honesty_actuation_v1_badge),
-                            description = stringResource(R.string.ui_honesty_actuation_v1_desc)
-                        )
+                    // Management Action Buttons (shown ONLY when user has edit/delete permission)
+                    if (uiState.canEditOrPatch || uiState.canDelete) {
+                        item(key = "device_actions_card") {
+                            DeviceManagementActionsCard(
+                                canEditOrPatch = uiState.canEditOrPatch,
+                                canDelete = uiState.canDelete,
+                                onEditClick = viewModel::openEditDialog,
+                                onMoveRoomClick = viewModel::openPatchRoomDialog,
+                                onDeleteClick = viewModel::openDeleteDialog
+                            )
+                        }
                     }
 
-                    // Firmware Client Attributes & Raw Telemetry Card
-                    item(key = "firmware_attributes_card") {
-                        FirmwareAttributesCard(device = device)
-                    }
-
-                    // RBAC Management Card (PUT / PATCH / DELETE)
-                    item(key = "rbac_management_card") {
-                        RbacDeviceActionsCard(
-                            canEditOrPatch = uiState.canEditOrPatch,
-                            canDelete = uiState.canDelete,
-                            onEditClick = viewModel::openEditDialog,
-                            onPatchRoomClick = viewModel::openPatchRoomDialog,
-                            onDeleteClick = viewModel::openDeleteDialog
-                        )
+                    // Neat Bottom Detail Info & Collapsible Technical Specs Card
+                    item(key = "device_info_card") {
+                        DeviceDetailInfoCard(device = device)
                     }
                 }
             }
@@ -361,7 +347,7 @@ fun DeviceDetailScreen(
     }
 
     if (uiState.editDialog.isOpen) {
-        EditDeviceMetadataDialog(
+        EditDeviceDialog(
             form = uiState.editDialog,
             onUpdate = viewModel::updateEditForm,
             onDismiss = viewModel::closeEditDialog,
@@ -370,14 +356,13 @@ fun DeviceDetailScreen(
     }
 
     if (uiState.patchRoomDialog.isOpen) {
-        PatchDeviceRoomDialog(
+        MoveDeviceRoomDialog(
             dialog = uiState.patchRoomDialog,
-            currentRoomLabel = uiState.device?.roomName
-                ?: uiState.device?.roomId?.let { "Phòng #$it" }
-                ?: "Chưa gán phòng",
+            currentRoomLabel = uiState.device?.roomName?.takeIf { it.isNotBlank() }
+                ?: "Chưa xếp phòng",
             onUpdateRoomText = viewModel::updatePatchRoomText,
-            onReassign = viewModel::submitReassignRoom,
-            onClearRoom = viewModel::submitClearRoom,
+            onToggleUnassigned = viewModel::togglePatchRoomUnassigned,
+            onSave = viewModel::submitRoomChange,
             onDismiss = viewModel::closePatchRoomDialog
         )
     }
@@ -385,7 +370,6 @@ fun DeviceDetailScreen(
     if (uiState.deleteDialog.isOpen) {
         DeleteDeviceConfirmDialog(
             deviceName = uiState.device?.name ?: uiState.deviceId,
-            deviceId = uiState.deviceId,
             dialogState = uiState.deleteDialog,
             onConfirm = viewModel::confirmDeleteDevice,
             onDismiss = viewModel::closeDeleteDialog
@@ -395,9 +379,8 @@ fun DeviceDetailScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NodeAEnvironmentCard(telemetry: EnvironmentTelemetry?) {
+private fun RoomEnvironmentCard(telemetry: EnvironmentTelemetry?) {
     val scheme = MaterialTheme.colorScheme
-    val faultNaText = stringResource(R.string.ui_sensor_fault_na)
 
     Card(
         shape = CornerTokens.Card,
@@ -415,7 +398,7 @@ private fun NodeAEnvironmentCard(telemetry: EnvironmentTelemetry?) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Cảm biến & Trạng thái Môi trường (Node A)",
+                    text = "Môi trường trong phòng",
                     style = MaterialTheme.typography.titleMedium,
                     color = scheme.onSurface,
                     modifier = Modifier.weight(1f)
@@ -426,106 +409,86 @@ private fun NodeAEnvironmentCard(telemetry: EnvironmentTelemetry?) {
                 }
             }
 
-            if (telemetry == null) {
-                Text(
-                    text = "Thiết bị chưa gửi bản tin latest_telemetry lên máy chủ.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant
-                )
-            } else {
-                DetailSensorMetricRow(
-                    icon = Icons.Default.Thermostat,
-                    title = "Nhiệt độ (temperature_c)",
-                    value = telemetry.temperatureC?.let {
-                        String.format(Locale.US, "%.1f °C", it)
-                    } ?: faultNaText,
-                    isFault = telemetry.temperatureC == null
-                )
-                DetailSensorMetricRow(
-                    icon = Icons.Default.WaterDrop,
-                    title = "Độ ẩm tương đối (humidity_pct)",
-                    value = telemetry.humidityPct?.let {
-                        String.format(Locale.US, "%.1f %%RH", it)
-                    } ?: faultNaText,
-                    isFault = telemetry.humidityPct == null
-                )
-                val (lightTitle, lightVal, lightFault) = when {
-                    telemetry.lightLux != null -> Triple(
-                        "Cường độ sáng BH1750 (light_lux)",
-                        String.format(Locale.US, "%.1f lux", telemetry.lightLux),
-                        false
-                    )
-                    telemetry.lightRaw != null -> Triple(
-                        "Cảm biến sáng LDR mô phỏng (light_raw 0..4095)",
-                        "ADC ${telemetry.lightRaw}",
-                        false
-                    )
-                    else -> Triple(
-                        "Cảm biến ánh sáng (light_lux / light_raw)",
-                        faultNaText,
-                        true
-                    )
-                }
-                DetailSensorMetricRow(
-                    icon = Icons.Default.LightMode,
-                    title = lightTitle,
-                    value = lightVal,
-                    isFault = lightFault
-                )
+            DetailMetricRow(
+                icon = Icons.Default.Thermostat,
+                title = "Nhiệt độ",
+                value = telemetry?.temperatureC?.let {
+                    String.format(Locale.US, "%.1f °C", it)
+                } ?: "--",
+                subtitle = if (telemetry?.temperatureC == null) "Chưa có dữ liệu" else null
+            )
 
-                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+            DetailMetricRow(
+                icon = Icons.Default.WaterDrop,
+                title = "Độ ẩm",
+                value = telemetry?.humidityPct?.let {
+                    String.format(Locale.US, "%.1f %%", it)
+                } ?: "--",
+                subtitle = if (telemetry?.humidityPct == null) "Chưa có dữ liệu" else null
+            )
 
-                Text(
-                    text = "Trạng thái chấp hành tại nút (Chỉ đọc — Read-Only Status)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.onSurfaceVariant
+            val lightVal = when {
+                telemetry?.lightLux != null -> String.format(Locale.US, "%.0f lux", telemetry.lightLux)
+                telemetry?.lightRaw != null -> "${telemetry.lightRaw} mức sáng"
+                else -> "--"
+            }
+            val lightMissing = telemetry?.lightLux == null && telemetry?.lightRaw == null
+            DetailMetricRow(
+                icon = Icons.Default.LightMode,
+                title = "Ánh sáng",
+                value = lightVal,
+                subtitle = if (lightMissing) "Chưa có dữ liệu" else null
+            )
+
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+
+            Text(
+                text = "Trạng thái hoạt động",
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.onSurfaceVariant
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+            ) {
+                StatusInfoTile(
+                    label = "Đèn chiếu sáng",
+                    stateText = when (telemetry?.lampOn) {
+                        true -> "Đang bật"
+                        false -> "Đang tắt"
+                        null -> "--"
+                    }
                 )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-                ) {
-                    ReadOnlyActuatorChip(
-                        label = "Chế độ vận hành (mode)",
-                        stateText = telemetry.mode ?: "Chưa báo cáo"
-                    )
-                    ReadOnlyActuatorChip(
-                        label = "Đèn chiếu sáng (lamp_on)",
-                        stateText = when (telemetry.lampOn) {
-                            true -> "ĐANG BẬT"
-                            false -> "ĐANG TẮT"
-                            null -> "N/A"
-                        }
-                    )
-                    ReadOnlyActuatorChip(
-                        label = "Quạt 12V D4184 (fan_on)",
-                        stateText = when (telemetry.fanOn) {
-                            true -> "ĐANG BẬT"
-                            false -> "ĐANG TẮT"
-                            null -> "N/A"
-                        }
-                    )
-                }
-
-                telemetry.uptimeMs?.let { ms ->
-                    KeyValueRow("Thời gian chạy (uptime)", formatUptime(ms))
-                }
+                StatusInfoTile(
+                    label = "Quạt thông gió",
+                    stateText = when (telemetry?.fanOn) {
+                        true -> "Đang bật"
+                        false -> "Đang tắt"
+                        null -> "--"
+                    }
+                )
+                StatusInfoTile(
+                    label = "Chế độ hoạt động",
+                    stateText = formatOperationMode(telemetry?.mode)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun NodeBSecurityCard(telemetry: SecurityTelemetry?) {
+private fun SecurityEntranceCard(telemetry: SecurityTelemetry?) {
     val scheme = MaterialTheme.colorScheme
     val semantic = SmartHomeThemeTokens.semanticColors
+    val isAlarmActive = telemetry?.alarmOn == true
 
     Card(
         shape = CornerTokens.Card,
         colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
         border = BorderStroke(
             width = 1.dp,
-            color = if (telemetry?.alarmOn == true) semantic.alert else scheme.outlineVariant
+            color = if (isAlarmActive) semantic.alert else scheme.outlineVariant
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -534,58 +497,57 @@ private fun NodeBSecurityCard(telemetry: SecurityTelemetry?) {
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
         ) {
             Text(
-                text = "Giám sát An ninh & Lối vào (Node B)",
+                text = "An ninh & Cửa ra vào",
                 style = MaterialTheme.typography.titleMedium,
                 color = scheme.onSurface
             )
 
-            if (telemetry == null) {
-                Text(
-                    text = "Thiết bị chưa gửi bản tin latest_telemetry an ninh lên máy chủ.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant
-                )
-            } else {
-                DetailSensorMetricRow(
-                    icon = Icons.Default.Shield,
-                    title = "Chế độ an ninh (security_mode)",
-                    value = telemetry.securityMode ?: "N/A",
-                    isFault = false
-                )
-                DetailSensorMetricRow(
-                    icon = Icons.Default.NotificationsActive,
-                    title = "Còi báo động (alarm_on)",
-                    value = when (telemetry.alarmOn) {
-                        true -> "ĐANG BÁO ĐỘNG (ALARM ACTIVE)"
-                        false -> "An toàn (Tắt)"
-                        null -> "N/A"
-                    },
-                    isFault = telemetry.alarmOn == true
-                )
-                DetailSensorMetricRow(
-                    icon = Icons.Default.Sensors,
-                    title = "Cảm biến chuyển động PIR (motion_detected)",
-                    value = when (telemetry.motionDetected) {
-                        true -> "Phát hiện chuyển động"
-                        false -> "Không có chuyển động"
-                        null -> "N/A"
-                    },
-                    isFault = telemetry.motionDetected == true && telemetry.securityMode == "AWAY"
-                )
-                DetailSensorMetricRow(
-                    icon = Icons.Default.MeetingRoom,
-                    title = stringResource(R.string.ui_security_sg90_label),
-                    value = telemetry.servoAngle?.let { "$it°" } ?: "N/A",
-                    isFault = false,
-                    subtitle = stringResource(R.string.ui_security_sg90_note)
-                )
+            DetailMetricRow(
+                icon = Icons.Default.Shield,
+                title = "Chế độ bảo vệ",
+                value = formatSecurityMode(telemetry?.securityMode),
+                subtitle = if (telemetry?.securityMode.isNullOrBlank()) "Chưa có dữ liệu" else null
+            )
 
+            DetailMetricRow(
+                icon = Icons.Default.Sensors,
+                title = "Phát hiện chuyển động",
+                value = when (telemetry?.motionDetected) {
+                    true -> "Có chuyển động"
+                    false -> "Bình thường"
+                    null -> "--"
+                },
+                subtitle = if (telemetry?.motionDetected == null) "Chưa có dữ liệu" else null,
+                isAlert = telemetry?.motionDetected == true &&
+                    telemetry.securityMode?.equals("AWAY", ignoreCase = true) == true
+            )
+
+            DetailMetricRow(
+                icon = Icons.Default.NotificationsActive,
+                title = "Còi báo động",
+                value = when (telemetry?.alarmOn) {
+                    true -> "Đang báo động"
+                    false -> "Tắt"
+                    null -> "--"
+                },
+                subtitle = if (telemetry?.alarmOn == null) "Chưa có dữ liệu" else null,
+                isAlert = isAlarmActive
+            )
+
+            DetailMetricRow(
+                icon = Icons.Default.MeetingRoom,
+                title = "Trạng thái mô hình cửa",
+                value = telemetry?.servoAngle?.let { "Góc mở $it°" } ?: "--",
+                subtitle = if (telemetry?.servoAngle == null) "Chưa có dữ liệu" else null
+            )
+
+            if (!telemetry?.eventType.isNullOrBlank() || !telemetry?.triggerSource.isNullOrBlank()) {
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
-
-                KeyValueRow("Sự kiện gần nhất (event_type)", telemetry.eventType ?: "--")
-                KeyValueRow("Nguồn kích hoạt (trigger_source)", telemetry.triggerSource ?: "--")
-                telemetry.uptimeMs?.let { ms ->
-                    KeyValueRow("Thời gian chạy (uptime)", formatUptime(ms))
+                if (!telemetry?.eventType.isNullOrBlank()) {
+                    KeyValueRow("Hoạt động gần nhất", formatSecurityEvent(telemetry?.eventType))
+                }
+                if (!telemetry?.triggerSource.isNullOrBlank()) {
+                    KeyValueRow("Nguồn kích hoạt", formatTriggerSource(telemetry?.triggerSource))
                 }
             }
         }
@@ -593,17 +555,23 @@ private fun NodeBSecurityCard(telemetry: SecurityTelemetry?) {
 }
 
 @Composable
-private fun DetailSensorMetricRow(
+private fun DetailMetricRow(
     icon: ImageVector,
     title: String,
     value: String,
-    isFault: Boolean,
-    subtitle: String? = null
+    subtitle: String? = null,
+    isAlert: Boolean = false
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = SmartHomeThemeTokens.semanticColors
-    val container = if (isFault) semantic.warningContainer.copy(alpha = 0.7f) else scheme.surfaceContainerLow
-    val valueColor = if (isFault) semantic.onWarningContainer else scheme.onSurface
+    val container = if (isAlert) semantic.alertContainer else scheme.surfaceContainerLow
+    val valueColor = if (isAlert) {
+        semantic.onAlertContainer
+    } else if (value == "--") {
+        scheme.onSurfaceVariant
+    } else {
+        scheme.onSurface
+    }
 
     Surface(
         shape = CornerTokens.Input,
@@ -655,14 +623,14 @@ private fun DetailSensorMetricRow(
 }
 
 @Composable
-private fun ReadOnlyActuatorChip(
+private fun StatusInfoTile(
     label: String,
     stateText: String
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         shape = CornerTokens.Input,
-        color = scheme.surfaceContainerHigh
+        color = scheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier.padding(horizontal = SpacingTokens.sm, vertical = SpacingTokens.xs)
@@ -675,16 +643,101 @@ private fun ReadOnlyActuatorChip(
             Text(
                 text = stateText,
                 style = MaterialTheme.typography.labelLarge.tabularFigures(),
-                color = scheme.onSurface
+                color = if (stateText == "--") scheme.onSurfaceVariant else scheme.onSurface
             )
         }
     }
 }
 
 @Composable
-private fun FirmwareAttributesCard(device: SmartDevice) {
+private fun DeviceManagementActionsCard(
+    canEditOrPatch: Boolean,
+    canDelete: Boolean,
+    onEditClick: () -> Unit,
+    onMoveRoomClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
     val scheme = MaterialTheme.colorScheme
-    val attrs = device.attributes
+    Card(
+        shape = CornerTokens.Card,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(SpacingTokens.md),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+        ) {
+            Text(
+                text = "Quản lý thiết bị",
+                style = MaterialTheme.typography.titleSmall,
+                color = scheme.onSurface
+            )
+
+            if (canEditOrPatch) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                ) {
+                    FilledTonalButton(
+                        onClick = onEditClick,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Chỉnh sửa")
+                    }
+                    OutlinedButton(
+                        onClick = onMoveRoomClick,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SwapHoriz,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Chuyển phòng")
+                    }
+                }
+            }
+
+            if (canDelete) {
+                TextButton(
+                    onClick = onDeleteClick,
+                    colors = ButtonDefaults.textButtonColors(contentColor = scheme.error),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Xóa thiết bị")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceDetailInfoCard(device: SmartDevice) {
+    val scheme = MaterialTheme.colorScheme
+    var showTechSpecs by rememberSaveable { mutableStateOf(false) }
+
+    val uptimeMs = device.environmentTelemetry?.uptimeMs ?: device.securityTelemetry?.uptimeMs
+    val lastUpdated = device.lastTelemetryTs ?: device.lastSeenAt
 
     Card(
         shape = CornerTokens.Card,
@@ -701,134 +754,70 @@ private fun FirmwareAttributesCard(device: SmartDevice) {
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Memory,
+                    imageVector = Icons.Default.Info,
                     contentDescription = null,
-                    tint = scheme.primary
+                    tint = scheme.primary,
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Thuộc tính Firmware & Client Attributes",
+                    text = "Thông tin chi tiết",
                     style = MaterialTheme.typography.titleSmall,
                     color = scheme.onSurface
                 )
             }
 
-            attrs.nodeId?.let { KeyValueRow("Node ID", it) }
-            attrs.role?.let { KeyValueRow("Firmware Role", it) }
-            attrs.env?.let { KeyValueRow("Môi trường phần cứng (env)", it) }
-            attrs.firmwareVersion?.let { KeyValueRow("Firmware Version", it) }
-            attrs.tempSensor?.let { KeyValueRow("Cảm biến nhiệt ẩm", it) }
-            attrs.lightSensor?.let { KeyValueRow("Cảm biến ánh sáng", it) }
-            attrs.tlsEnabled?.let { KeyValueRow("MQTT TLS 8883", if (it) "Bật (Enabled)" else "Tắt") }
-            device.createdAt?.let { KeyValueRow("Ngày đăng ký", it) }
-            device.updatedAt?.let { KeyValueRow("Cập nhật metadata", it) }
+            KeyValueRow(
+                "Phòng",
+                device.roomName?.takeIf { it.isNotBlank() } ?: "Chưa xếp phòng"
+            )
+            KeyValueRow("Mã thiết bị", device.id)
+            KeyValueRow("Cập nhật gần nhất", formatDateTimeFriendly(lastUpdated))
+            uptimeMs?.let { ms ->
+                KeyValueRow("Thời gian hoạt động", formatUptime(ms))
+            }
+            if (!device.createdAt.isNullOrBlank()) {
+                KeyValueRow("Ngày thêm thiết bị", formatDateOnly(device.createdAt))
+            }
 
-            if (attrs.nodeId == null && attrs.firmwareVersion == null && attrs.rawAttributes.isEmpty()) {
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+
+            // Collapsible Technical Specs (collapsed by default)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 40.dp)
+                    .clickable { showTechSpecs = !showTechSpecs }
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = "Thiết bị chưa đồng bộ client_attributes từ firmware.",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Thông số kỹ thuật",
+                    style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant
                 )
+                Icon(
+                    imageVector = if (showTechSpecs) {
+                        Icons.Default.ExpandLess
+                    } else {
+                        Icons.Default.ExpandMore
+                    },
+                    contentDescription = if (showTechSpecs) "Thu gọn" else "Mở rộng",
+                    tint = scheme.onSurfaceVariant
+                )
             }
-        }
-    }
-}
 
-@Composable
-private fun RbacDeviceActionsCard(
-    canEditOrPatch: Boolean,
-    canDelete: Boolean,
-    onEditClick: () -> Unit,
-    onPatchRoomClick: () -> Unit,
-    onDeleteClick: () -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    Card(
-        shape = CornerTokens.Card,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(SpacingTokens.md),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
-        ) {
-            Text(
-                text = "Quản trị thiết bị (RBAC)",
-                style = MaterialTheme.typography.titleSmall,
-                color = scheme.onSurface
-            )
-
-            if (!canEditOrPatch && !canDelete) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+            AnimatedVisibility(visible = showTechSpecs) {
+                Column(
+                    modifier = Modifier.padding(top = SpacingTokens.xxs),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "Tài khoản của bạn có vai trò MEMBER (Chỉ xem) trong Nhà này nên các thao tác sửa/đổi phòng/xóa được ẩn theo phân quyền RBAC.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                if (canEditOrPatch) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-                    ) {
-                        FilledTonalButton(
-                            onClick = onEditClick,
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sửa thông tin (PUT)")
-                        }
-                        OutlinedButton(
-                            onClick = onPatchRoomClick,
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Đổi / Gỡ phòng")
-                        }
-                    }
-                }
-                if (canDelete) {
-                    Button(
-                        onClick = onDeleteClick,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = scheme.error,
-                            contentColor = scheme.onError
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Xóa thiết bị vĩnh viễn (DELETE)")
+                    KeyValueRow("Mã ngôi nhà", "#${device.homeId}")
+                    device.roomId?.let { KeyValueRow("Mã phòng", "#$it") }
+                    KeyValueRow("Tên liên kết", device.tbDeviceName)
+                    KeyValueRow("Mã liên kết", device.tbDeviceId)
+                    device.attributes.firmwareVersion?.let {
+                        KeyValueRow("Phiên bản phần mềm", it)
                     }
                 }
             }
@@ -863,7 +852,7 @@ private fun KeyValueRow(label: String, value: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EditDeviceMetadataDialog(
+private fun EditDeviceDialog(
     form: EditDeviceDialogState,
     onUpdate: ((EditDeviceDialogState) -> EditDeviceDialogState) -> Unit,
     onDismiss: () -> Unit,
@@ -871,7 +860,7 @@ private fun EditDeviceMetadataDialog(
 ) {
     AlertDialog(
         onDismissRequest = { if (!form.isSubmitting) onDismiss() },
-        title = { Text("Sửa thông tin thiết bị (PUT)") },
+        title = { Text("Chỉnh sửa thiết bị") },
         text = {
             Column(
                 modifier = Modifier
@@ -890,9 +879,41 @@ private fun EditDeviceMetadataDialog(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Tên hiển thị") },
+                    label = { Text("Tên thiết bị") },
                     isError = form.fieldErrors.containsKey("name"),
                     supportingText = form.fieldErrors["name"]?.let { m -> { Text(m) } }
+                )
+
+                Text(
+                    text = "Loại thiết bị",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
+                    FilterChip(
+                        selected = form.deviceType == DeviceType.ENVIRONMENT,
+                        onClick = { onUpdate { it.copy(deviceType = DeviceType.ENVIRONMENT) } },
+                        label = { Text("Cảm biến môi trường") },
+                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    )
+                    FilterChip(
+                        selected = form.deviceType == DeviceType.SECURITY,
+                        onClick = { onUpdate { it.copy(deviceType = DeviceType.SECURITY) } },
+                        label = { Text("Thiết bị an ninh") },
+                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    )
+                }
+
+                OutlinedTextField(
+                    value = form.roomIdText,
+                    onValueChange = { v ->
+                        onUpdate { it.copy(roomIdText = v, fieldErrors = it.fieldErrors - "room_id") }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Mã phòng (tùy chọn)") },
+                    isError = form.fieldErrors.containsKey("room_id"),
+                    supportingText = form.fieldErrors["room_id"]?.let { m -> { Text(m) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
 
                 OutlinedTextField(
@@ -904,7 +925,7 @@ private fun EditDeviceMetadataDialog(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("ThingsBoard Device ID") },
+                    label = { Text("Mã liên kết thiết bị") },
                     isError = form.fieldErrors.containsKey("tb_device_id"),
                     supportingText = form.fieldErrors["tb_device_id"]?.let { m -> { Text(m) } }
                 )
@@ -918,38 +939,10 @@ private fun EditDeviceMetadataDialog(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("ThingsBoard Device Name") },
+                    label = { Text("Tên liên kết") },
                     isError = form.fieldErrors.containsKey("tb_device_name"),
                     supportingText = form.fieldErrors["tb_device_name"]?.let { m -> { Text(m) } }
                 )
-
-                OutlinedTextField(
-                    value = form.roomIdText,
-                    onValueChange = { v ->
-                        onUpdate { it.copy(roomIdText = v, fieldErrors = it.fieldErrors - "room_id") }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Room ID (tùy chọn)") },
-                    isError = form.fieldErrors.containsKey("room_id"),
-                    supportingText = form.fieldErrors["room_id"]?.let { m -> { Text(m) } },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
-                    FilterChip(
-                        selected = form.deviceType == DeviceType.ENVIRONMENT,
-                        onClick = { onUpdate { it.copy(deviceType = DeviceType.ENVIRONMENT) } },
-                        label = { Text("ENVIRONMENT") },
-                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                    )
-                    FilterChip(
-                        selected = form.deviceType == DeviceType.SECURITY,
-                        onClick = { onUpdate { it.copy(deviceType = DeviceType.SECURITY) } },
-                        label = { Text("SECURITY") },
-                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                    )
-                }
             }
         },
         confirmButton = {
@@ -978,17 +971,17 @@ private fun EditDeviceMetadataDialog(
 }
 
 @Composable
-private fun PatchDeviceRoomDialog(
+private fun MoveDeviceRoomDialog(
     dialog: PatchRoomDialogState,
     currentRoomLabel: String,
     onUpdateRoomText: (String) -> Unit,
-    onReassign: () -> Unit,
-    onClearRoom: () -> Unit,
+    onToggleUnassigned: (Boolean) -> Unit,
+    onSave: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = { if (!dialog.isSubmitting) onDismiss() },
-        title = { Text("Đổi hoặc Gỡ Phòng (PATCH)") },
+        title = { Text("Chuyển phòng") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)) {
                 Text(
@@ -998,30 +991,44 @@ private fun PatchDeviceRoomDialog(
                 if (dialog.generalError != null) {
                     ErrorStateCard(error = dialog.generalError, canRetry = false)
                 }
+
                 OutlinedTextField(
                     value = dialog.roomIdText,
                     onValueChange = onUpdateRoomText,
+                    enabled = !dialog.unassignedChecked && !dialog.isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Room ID mới") },
+                    label = { Text("Mã phòng mới") },
                     isError = dialog.fieldError != null,
                     supportingText = dialog.fieldError?.let { m -> { Text(m) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
-                OutlinedButton(
-                    onClick = onClearRoom,
-                    enabled = !dialog.isSubmitting,
+
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                        .clickable(enabled = !dialog.isSubmitting) {
+                            onToggleUnassigned(!dialog.unassignedChecked)
+                        },
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Gỡ khỏi phòng (clear_room = true)")
+                    Checkbox(
+                        checked = dialog.unassignedChecked,
+                        onCheckedChange = { onToggleUnassigned(it) },
+                        enabled = !dialog.isSubmitting
+                    )
+                    Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                    Text(
+                        text = "Chưa xếp vào phòng nào",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
             }
         },
         confirmButton = {
             Button(
-                onClick = onReassign,
+                onClick = onSave,
                 enabled = !dialog.isSubmitting,
                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
             ) {
@@ -1029,7 +1036,7 @@ private fun PatchDeviceRoomDialog(
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                Text("Chuyển phòng")
+                Text(stringResource(R.string.ui_action_save))
             }
         },
         dismissButton = {
@@ -1047,7 +1054,6 @@ private fun PatchDeviceRoomDialog(
 @Composable
 private fun DeleteDeviceConfirmDialog(
     deviceName: String,
-    deviceId: String,
     dialogState: DeleteConfirmDialogState,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
@@ -1055,11 +1061,11 @@ private fun DeleteDeviceConfirmDialog(
     val scheme = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = { if (!dialogState.isDeleting) onDismiss() },
-        title = { Text("Xác nhận xóa thiết bị") },
+        title = { Text("Xóa thiết bị?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)) {
                 Text(
-                    text = "Bạn có chắc chắn muốn xóa thiết bị \"$deviceName\" (ID: $deviceId)? Thao tác này không thể hoàn tác.",
+                    text = "Bạn có chắc chắn muốn xóa thiết bị \"$deviceName\" khỏi ngôi nhà? Thao tác này không thể hoàn tác.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 if (dialogState.error != null) {
@@ -1104,6 +1110,5 @@ private fun formatUptime(uptimeMs: Long): String {
     val totalSec = (uptimeMs / 1000L).coerceAtLeast(0L)
     val hours = totalSec / 3600L
     val mins = (totalSec % 3600L) / 60L
-    val secs = totalSec % 60L
-    return "${hours}h ${mins}m ${secs}s"
+    return if (hours > 0) "${hours} giờ ${mins} phút" else "${mins} phút"
 }

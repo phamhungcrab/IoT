@@ -55,6 +55,7 @@ fun DeviceSummaryCard(
     val scheme = MaterialTheme.colorScheme
     val semantic = SmartHomeThemeTokens.semanticColors
     val hasActiveAlarm = device.securityTelemetry?.alarmOn == true
+    val roomTitle = device.roomName?.takeIf { it.isNotBlank() } ?: "Chưa xếp phòng"
 
     Card(
         onClick = onClick,
@@ -95,8 +96,8 @@ fun DeviceSummaryCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "ID: ${device.id} • TB: ${device.tbDeviceName}",
-                        style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                        text = roomTitle,
+                        style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -115,7 +116,7 @@ fun DeviceSummaryCard(
             ) {
                 DeviceTypeBadge(deviceType = device.deviceType)
                 SemanticPillBadge(
-                    label = device.roomName?.takeIf { it.isNotBlank() } ?: "Chưa gán phòng",
+                    label = roomTitle,
                     icon = Icons.Default.MeetingRoom,
                     containerColor = scheme.surfaceContainerHigh,
                     contentColor = scheme.onSurfaceVariant
@@ -136,7 +137,7 @@ fun DeviceSummaryCard(
             val lastSeenLabel = device.lastTelemetryTs ?: device.lastSeenAt
             if (!lastSeenLabel.isNullOrBlank()) {
                 Text(
-                    text = "Cập nhật gần nhất: $lastSeenLabel",
+                    text = "Cập nhật: ${formatDateTimeFriendly(lastSeenLabel)}",
                     style = MaterialTheme.typography.labelSmall.tabularFigures(),
                     color = scheme.onSurfaceVariant
                 )
@@ -147,77 +148,94 @@ fun DeviceSummaryCard(
 
 @Composable
 private fun EnvironmentQuickMetrics(telemetry: EnvironmentTelemetry?) {
-    if (telemetry == null) {
+    val hasAnySensor = telemetry != null && (
+        telemetry.temperatureC != null ||
+            telemetry.humidityPct != null ||
+            telemetry.lightLux != null ||
+            telemetry.lightRaw != null
+        )
+
+    if (!hasAnySensor) {
         Text(
-            text = "Chưa nhận bản tin telemetry môi trường từ thiết bị.",
+            text = "Chưa có số liệu cảm biến",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        return
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-    ) {
-        MiniMetricTile(
-            icon = Icons.Default.Thermostat,
-            label = "Nhiệt độ",
-            value = telemetry.temperatureC?.let {
-                String.format(Locale.US, "%.1f °C", it)
-            } ?: "N/A (Lỗi CB)",
-            isFault = telemetry.temperatureC == null,
-            modifier = Modifier.weight(1f)
-        )
-        MiniMetricTile(
-            icon = Icons.Default.WaterDrop,
-            label = "Độ ẩm",
-            value = telemetry.humidityPct?.let {
-                String.format(Locale.US, "%.1f %%", it)
-            } ?: "N/A (Lỗi CB)",
-            isFault = telemetry.humidityPct == null,
-            modifier = Modifier.weight(1f)
-        )
-        val lightStr = when {
-            telemetry.lightLux != null -> String.format(Locale.US, "%.0f lux", telemetry.lightLux)
-            telemetry.lightRaw != null -> "ADC ${telemetry.lightRaw}"
-            else -> "N/A (Lỗi CB)"
+    } else if (telemetry != null) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+        ) {
+            MiniMetricTile(
+                icon = Icons.Default.Thermostat,
+                label = "Nhiệt độ",
+                value = telemetry.temperatureC?.let {
+                    String.format(Locale.US, "%.1f°C", it)
+                } ?: "--",
+                isAlert = false,
+                modifier = Modifier.weight(1f)
+            )
+            MiniMetricTile(
+                icon = Icons.Default.WaterDrop,
+                label = "Độ ẩm",
+                value = telemetry.humidityPct?.let {
+                    String.format(Locale.US, "%.0f%%", it)
+                } ?: "--",
+                isAlert = false,
+                modifier = Modifier.weight(1f)
+            )
+            val lightStr = when {
+                telemetry.lightLux != null -> String.format(Locale.US, "%.0f lux", telemetry.lightLux)
+                telemetry.lightRaw != null -> "${telemetry.lightRaw} mức sáng"
+                else -> "--"
+            }
+            MiniMetricTile(
+                icon = Icons.Default.LightMode,
+                label = "Ánh sáng",
+                value = lightStr,
+                isAlert = false,
+                modifier = Modifier.weight(1f)
+            )
         }
-        MiniMetricTile(
-            icon = Icons.Default.LightMode,
-            label = "Ánh sáng",
-            value = lightStr,
-            isFault = telemetry.lightLux == null && telemetry.lightRaw == null,
-            modifier = Modifier.weight(1f)
-        )
     }
-    val lampLabel = when (telemetry.lampOn) {
-        true -> "Đèn: BẬT"
-        false -> "Đèn: TẮT"
-        null -> "Đèn: --"
+
+    if (telemetry != null && (telemetry.lampOn != null || telemetry.fanOn != null || !telemetry.mode.isNullOrBlank())) {
+        val parts = buildList {
+            telemetry.lampOn?.let { add("Đèn: ${if (it) "Đang bật" else "Đang tắt"}") }
+            telemetry.fanOn?.let { add("Quạt: ${if (it) "Đang bật" else "Đang tắt"}") }
+            if (!telemetry.mode.isNullOrBlank()) {
+                add("Chế độ: ${formatOperationMode(telemetry.mode)}")
+            }
+        }
+        if (parts.isNotEmpty()) {
+            Text(
+                text = parts.joinToString(" • "),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
-    val fanLabel = when (telemetry.fanOn) {
-        true -> "Quạt 12V: BẬT"
-        false -> "Quạt 12V: TẮT"
-        null -> "Quạt 12V: --"
-    }
-    val modeLabel = telemetry.mode?.let { "Chế độ: $it" } ?: "Chế độ: --"
-    Text(
-        text = "$lampLabel • $fanLabel • $modeLabel (Chỉ đọc)",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
 }
 
 @Composable
 private fun SecurityQuickMetrics(telemetry: SecurityTelemetry?) {
-    if (telemetry == null) {
+    val hasAnySecurityData = telemetry != null && (
+        !telemetry.securityMode.isNullOrBlank() ||
+            telemetry.alarmOn != null ||
+            telemetry.motionDetected != null ||
+            telemetry.servoAngle != null
+        )
+
+    if (!hasAnySecurityData) {
         Text(
-            text = "Chưa nhận bản tin telemetry an ninh từ thiết bị.",
+            text = "Chưa có số liệu cảm biến",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         return
     }
+
+    val sec = telemetry!!
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
@@ -225,55 +243,56 @@ private fun SecurityQuickMetrics(telemetry: SecurityTelemetry?) {
         MiniMetricTile(
             icon = Icons.Default.Shield,
             label = "Chế độ",
-            value = telemetry.securityMode ?: "N/A",
-            isFault = false,
+            value = formatSecurityMode(sec.securityMode),
+            isAlert = false,
             modifier = Modifier.weight(1f)
         )
         MiniMetricTile(
             icon = Icons.Default.NotificationsActive,
-            label = "Còi báo động",
-            value = when (telemetry.alarmOn) {
-                true -> "ĐANG BÁO ĐỘNG"
-                false -> "Bình thường"
-                null -> "N/A"
+            label = "Báo động",
+            value = when (sec.alarmOn) {
+                true -> "Đang báo động"
+                false -> "Tắt"
+                null -> "--"
             },
-            isFault = telemetry.alarmOn == true,
+            isAlert = sec.alarmOn == true,
             modifier = Modifier.weight(1f)
         )
         MiniMetricTile(
             icon = Icons.Default.Sensors,
-            label = "Mô hình cửa SG90",
-            value = telemetry.servoAngle?.let { "$it°" } ?: "N/A",
-            isFault = false,
+            label = "Mô hình cửa",
+            value = sec.servoAngle?.let { "Mở $it°" } ?: "--",
+            isAlert = false,
             modifier = Modifier.weight(1f)
         )
     }
-    val motionText = when (telemetry.motionDetected) {
-        true -> "PIR: Phát hiện chuyển động"
-        false -> "PIR: Không có chuyển động"
-        null -> "PIR: --"
+
+    if (sec.motionDetected != null) {
+        val motionText = if (sec.motionDetected) {
+            "Chuyển động: Có chuyển động"
+        } else {
+            "Chuyển động: Bình thường"
+        }
+        Text(
+            text = motionText,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
-    val eventText = telemetry.eventType?.let { "Sự kiện: $it" } ?: "Sự kiện: --"
-    Text(
-        text = "$motionText • $eventText",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
 }
 
 @Composable
 private fun GenericQuickMetrics(device: SmartDevice) {
     if (device.rawTelemetry.isEmpty()) {
         Text(
-            text = "Chưa có dữ liệu telemetry.",
+            text = "Chưa có số liệu cảm biến",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     } else {
-        val summary = device.rawTelemetry.entries.take(3).joinToString(" • ") { "${it.key}: ${it.value}" }
         Text(
-            text = summary,
-            style = MaterialTheme.typography.bodySmall.tabularFigures(),
+            text = "Đã nhận số liệu hoạt động mới",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -284,13 +303,13 @@ private fun MiniMetricTile(
     icon: ImageVector,
     label: String,
     value: String,
-    isFault: Boolean,
+    isAlert: Boolean,
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = SmartHomeThemeTokens.semanticColors
-    val containerColor = if (isFault) semantic.warningContainer.copy(alpha = 0.65f) else scheme.surfaceContainerLow
-    val valueColor = if (isFault) semantic.onWarningContainer else scheme.onSurface
+    val containerColor = if (isAlert) semantic.alertContainer else scheme.surfaceContainerLow
+    val valueColor = if (isAlert) semantic.onAlertContainer else scheme.onSurface
 
     Surface(
         modifier = modifier,

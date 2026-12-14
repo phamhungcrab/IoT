@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,12 +53,11 @@ import vn.edu.hust.smarthome.ui.theme.SpacingTokens
 import vn.edu.hust.smarthome.ui.theme.tabularFigures
 
 enum class TelemetryMetricSeries(
-    val title: String,
-    val unitSuffix: String
+    val title: String
 ) {
-    TEMPERATURE("Nhiệt độ", "°C"),
-    HUMIDITY("Độ ẩm", "%"),
-    LIGHT("Ánh sáng", "")
+    TEMPERATURE("Nhiệt độ"),
+    HUMIDITY("Độ ẩm"),
+    LIGHT("Ánh sáng")
 }
 
 private data class PlottedPoint(
@@ -120,23 +118,17 @@ fun TelemetrySessionChart(
             modifier = Modifier.padding(SpacingTokens.md),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Biểu đồ xu hướng phiên hiện tại (Live Session)",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "Đã ghi nhận ${samples.size} mẫu trong phiên làm việc",
-                        style = MaterialTheme.typography.bodySmall.tabularFigures(),
-                        color = scheme.onSurfaceVariant
-                    )
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Biểu đồ theo dõi",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = scheme.onSurface
+                )
+                Text(
+                    text = "Dữ liệu ghi nhận trực tiếp trong phiên mở ứng dụng",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant
+                )
             }
 
             FlowRow(
@@ -157,7 +149,7 @@ fun TelemetrySessionChart(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(140.dp),
+                        .height(132.dp),
                     shape = CornerTokens.Input,
                     color = scheme.surfaceContainerLow
                 ) {
@@ -166,7 +158,7 @@ fun TelemetrySessionChart(
                         modifier = Modifier.padding(SpacingTokens.md)
                     ) {
                         Text(
-                            text = "Chưa có mẫu hợp lệ cho ${selectedSeries.title} (cảm biến đang báo null/fault hoặc chưa tải mẫu).",
+                            text = "Chưa có số liệu ${selectedSeries.title.lowercase()} được ghi nhận.",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -191,7 +183,7 @@ fun TelemetrySessionChart(
                     ) {
                         Column {
                             Text(
-                                text = "Mẫu chọn (${latestPoint.label})",
+                                text = "Thời điểm ${latestPoint.label}",
                                 style = MaterialTheme.typography.labelSmall.tabularFigures(),
                                 color = scheme.onSurfaceVariant
                             )
@@ -204,12 +196,12 @@ fun TelemetrySessionChart(
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "Min: ${formatMetricValue(minVal, activeUnit)}",
+                                text = "Thấp nhất: ${formatMetricValue(minVal, activeUnit)}",
                                 style = MaterialTheme.typography.labelSmall.tabularFigures(),
                                 color = scheme.onSurfaceVariant
                             )
                             Text(
-                                text = "Max: ${formatMetricValue(maxVal, activeUnit)}",
+                                text = "Cao nhất: ${formatMetricValue(maxVal, activeUnit)}",
                                 style = MaterialTheme.typography.labelSmall.tabularFigures(),
                                 color = scheme.onSurfaceVariant
                             )
@@ -224,7 +216,7 @@ fun TelemetrySessionChart(
                     lineColor = seriesColor,
                     gridColor = scheme.outlineVariant,
                     cursorColor = scheme.onSurface,
-                    accessibilitySummary = "Biểu đồ ${selectedSeries.title}, ${plottedPoints.size} điểm, giá trị mới nhất ${formatMetricValue(latestPoint.value, activeUnit)}"
+                    accessibilitySummary = "Biểu đồ ${selectedSeries.title}, ${plottedPoints.size} điểm, giá trị ${formatMetricValue(latestPoint.value, activeUnit)}"
                 )
 
                 Row(
@@ -238,7 +230,7 @@ fun TelemetrySessionChart(
                     )
                     if (plottedPoints.size > 1) {
                         Text(
-                            text = "Chạm hoặc kéo trên biểu đồ để tra cứu từng thời điểm",
+                            text = "Chạm hoặc kéo để xem theo giờ",
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -400,7 +392,7 @@ private fun PureCanvasLinePlot(
 }
 
 private fun formatMetricValue(value: Double, unit: String): String {
-    val formatted = if (unit == "ADC" || unit == "lux") {
+    val formatted = if (unit == "mức sáng" || unit == "lux") {
         String.format(Locale.US, "%.0f", value)
     } else {
         String.format(Locale.US, "%.1f", value)

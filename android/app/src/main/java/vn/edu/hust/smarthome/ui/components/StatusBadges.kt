@@ -1,28 +1,21 @@
 package vn.edu.hust.smarthome.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HelpOutline
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -86,36 +79,36 @@ fun ConnectionStatusBadge(
     val semantic = SmartHomeThemeTokens.semanticColors
     when {
         status == ConnectionStatus.ONLINE && isStale -> SemanticPillBadge(
-            label = "Online • Dữ liệu cũ",
+            label = "Đang hoạt động • Chậm cập nhật",
             icon = Icons.Default.Warning,
             containerColor = semantic.warningContainer,
             contentColor = semantic.onWarningContainer,
             modifier = modifier,
-            accessibilityText = "Trạng thái kết nối: Online nhưng telemetry đã cũ"
+            accessibilityText = "Trạng thái: Đang hoạt động, dữ liệu cập nhật chậm"
         )
         status == ConnectionStatus.ONLINE -> SemanticPillBadge(
-            label = "Online",
+            label = "Đang hoạt động",
             icon = Icons.Default.CheckCircle,
             containerColor = semantic.onlineContainer,
             contentColor = semantic.onOnlineContainer,
             modifier = modifier,
-            accessibilityText = "Trạng thái kết nối: Online"
+            accessibilityText = "Trạng thái: Đang hoạt động"
         )
         status == ConnectionStatus.OFFLINE -> SemanticPillBadge(
-            label = "Offline",
+            label = "Ngoại tuyến",
             icon = Icons.Default.CloudOff,
             containerColor = semantic.offlineContainer,
             contentColor = semantic.onOfflineContainer,
             modifier = modifier,
-            accessibilityText = "Trạng thái kết nối: Offline"
+            accessibilityText = "Trạng thái: Ngoại tuyến"
         )
         else -> SemanticPillBadge(
-            label = "Chưa rõ",
+            label = "Đang kiểm tra",
             icon = Icons.Default.HelpOutline,
             containerColor = semantic.offlineContainer,
             contentColor = semantic.onOfflineContainer,
             modifier = modifier,
-            accessibilityText = "Trạng thái kết nối: Chưa xác định"
+            accessibilityText = "Trạng thái: Đang kiểm tra"
         )
     }
 }
@@ -128,33 +121,29 @@ fun SensorHealthBadge(
     val semantic = SmartHomeThemeTokens.semanticColors
     when (health) {
         SensorHealth.OK -> SemanticPillBadge(
-            label = "Cảm biến: OK",
+            label = "Ổn định",
             icon = Icons.Default.CheckCircle,
             containerColor = semantic.onlineContainer,
             contentColor = semantic.onOnlineContainer,
             modifier = modifier
         )
         SensorHealth.DEGRADED -> SemanticPillBadge(
-            label = "Cảm biến: Suy giảm",
+            label = "Tín hiệu yếu",
             icon = Icons.Default.Warning,
             containerColor = semantic.warningContainer,
             contentColor = semantic.onWarningContainer,
             modifier = modifier
         )
         SensorHealth.FAULT -> SemanticPillBadge(
-            label = "Cảm biến: Lỗi (FAULT)",
+            label = "Cần kiểm tra",
             icon = Icons.Default.ErrorOutline,
             containerColor = semantic.alertContainer,
             contentColor = semantic.onAlertContainer,
             modifier = modifier
         )
-        SensorHealth.UNKNOWN -> SemanticPillBadge(
-            label = "Cảm biến: Chưa báo cáo",
-            icon = Icons.Default.HelpOutline,
-            containerColor = semantic.offlineContainer,
-            contentColor = semantic.onOfflineContainer,
-            modifier = modifier
-        )
+        SensorHealth.UNKNOWN -> {
+            // Unobtrusive: hide technical unknown sensor badge when device has not reported health
+        }
     }
 }
 
@@ -166,21 +155,21 @@ fun DeviceTypeBadge(
     val scheme = MaterialTheme.colorScheme
     when (deviceType) {
         DeviceType.ENVIRONMENT -> SemanticPillBadge(
-            label = "Môi trường (Node A)",
+            label = "Môi trường",
             icon = Icons.Default.Thermostat,
             containerColor = scheme.primaryContainer,
             contentColor = scheme.onPrimaryContainer,
             modifier = modifier
         )
         DeviceType.SECURITY -> SemanticPillBadge(
-            label = "An ninh (Node B)",
+            label = "An ninh",
             icon = Icons.Default.Shield,
             containerColor = scheme.tertiaryContainer,
             contentColor = scheme.onTertiaryContainer,
             modifier = modifier
         )
         DeviceType.UNKNOWN -> SemanticPillBadge(
-            label = "Thiết bị IoT",
+            label = "Thiết bị thông minh",
             icon = Icons.Default.Sensors,
             containerColor = scheme.secondaryContainer,
             contentColor = scheme.onSecondaryContainer,
@@ -195,26 +184,12 @@ fun SystemRoleBadge(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    when (role) {
-        SystemRole.ROLE_ADMIN -> SemanticPillBadge(
-            label = "ROLE_ADMIN",
+    if (role == SystemRole.ROLE_ADMIN) {
+        SemanticPillBadge(
+            label = "Quản trị viên",
             icon = Icons.Default.AdminPanelSettings,
             containerColor = scheme.tertiaryContainer,
             contentColor = scheme.onTertiaryContainer,
-            modifier = modifier
-        )
-        SystemRole.ROLE_USER -> SemanticPillBadge(
-            label = "ROLE_USER",
-            icon = Icons.Default.Person,
-            containerColor = scheme.secondaryContainer,
-            contentColor = scheme.onSecondaryContainer,
-            modifier = modifier
-        )
-        SystemRole.UNKNOWN -> SemanticPillBadge(
-            label = "UNKNOWN_ROLE",
-            icon = Icons.Default.HelpOutline,
-            containerColor = scheme.surfaceContainerHigh,
-            contentColor = scheme.onSurfaceVariant,
             modifier = modifier
         )
     }
@@ -228,75 +203,25 @@ fun HomeRoleBadge(
     val scheme = MaterialTheme.colorScheme
     when (role) {
         HomeRole.OWNER -> SemanticPillBadge(
-            label = "OWNER (Toàn quyền)",
-            icon = Icons.Default.AdminPanelSettings,
+            label = "Chủ nhà",
+            icon = Icons.Default.Home,
             containerColor = scheme.primaryContainer,
             contentColor = scheme.onPrimaryContainer,
             modifier = modifier
         )
         HomeRole.ADMIN -> SemanticPillBadge(
-            label = "ADMIN (Quản lý TB)",
+            label = "Quản lý",
             icon = Icons.Default.Shield,
             containerColor = scheme.tertiaryContainer,
             contentColor = scheme.onTertiaryContainer,
             modifier = modifier
         )
-        HomeRole.MEMBER -> SemanticPillBadge(
-            label = "MEMBER (Chỉ xem)",
+        HomeRole.MEMBER, HomeRole.UNKNOWN -> SemanticPillBadge(
+            label = "Thành viên",
             icon = Icons.Default.Person,
             containerColor = scheme.secondaryContainer,
             contentColor = scheme.onSecondaryContainer,
             modifier = modifier
         )
-        HomeRole.UNKNOWN -> SemanticPillBadge(
-            label = "UNKNOWN",
-            icon = Icons.Default.HelpOutline,
-            containerColor = scheme.surfaceContainerHigh,
-            contentColor = scheme.onSurfaceVariant,
-            modifier = modifier
-        )
-    }
-}
-
-@Composable
-fun HonestyNoticeCard(
-    badgeTitle: String,
-    description: String,
-    modifier: Modifier = Modifier
-) {
-    val scheme = MaterialTheme.colorScheme
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = CornerTokens.Card,
-        colors = CardDefaults.cardColors(
-            containerColor = scheme.surfaceContainerLow,
-            contentColor = scheme.onSurfaceVariant
-        ),
-        border = BorderStroke(1.dp, scheme.outlineVariant)
-    ) {
-        Row(
-            modifier = Modifier.padding(SpacingTokens.md),
-            verticalAlignment = Alignment.Top
-        ) {
-            Icon(
-                imageVector = Icons.Default.Info,
-                contentDescription = null,
-                tint = scheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(SpacingTokens.sm))
-            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)) {
-                Text(
-                    text = badgeTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = scheme.onSurface
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-        }
     }
 }

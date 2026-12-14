@@ -20,15 +20,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,13 +34,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,7 +61,6 @@ import vn.edu.hust.smarthome.ui.components.ErrorStateCard
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
 import vn.edu.hust.smarthome.ui.theme.SmartHomeThemeTokens
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
-import vn.edu.hust.smarthome.ui.theme.tabularFigures
 
 @Composable
 fun AuthScreen(
@@ -98,110 +95,100 @@ fun AuthScreen(
             ) {
                 Spacer(modifier = Modifier.height(SpacingTokens.xs))
 
-                // App Header
+                // Friendly Consumer Header + Discreet Top-Right Server Gear Icon
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
-                ) {
-                    Surface(
-                        shape = CornerTokens.Card,
-                        color = scheme.primaryContainer,
-                        contentColor = scheme.onPrimaryContainer
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Home,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .padding(SpacingTokens.sm)
-                                .size(28.dp)
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = stringResource(R.string.ui_brand_title),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = scheme.onBackground
-                        )
-                        Text(
-                            text = stringResource(R.string.ui_brand_subtitle),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                // Server Health & Environment Bar (accessible pre-login!)
-                Card(
-                    shape = CornerTokens.Card,
-                    colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
-                    border = BorderStroke(1.dp, scheme.outlineVariant)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = SpacingTokens.md, vertical = SpacingTokens.xs),
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        Surface(
+                            shape = CornerTokens.Card,
+                            color = scheme.primaryContainer,
+                            contentColor = scheme.onPrimaryContainer
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val health = uiState.healthStatus
-                                Icon(
-                                    imageVector = when {
-                                        uiState.isCheckingHealth -> Icons.Default.Refresh
-                                        health?.isReachable == true -> Icons.Default.CheckCircle
-                                        health != null -> Icons.Default.ErrorOutline
-                                        else -> Icons.Default.Dns
-                                    },
-                                    contentDescription = null,
-                                    tint = when {
-                                        health?.isReachable == true -> semantic.online
-                                        health != null -> scheme.error
-                                        else -> scheme.primary
-                                    },
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = when {
-                                        uiState.isCheckingHealth -> "Đang kiểm tra máy chủ…"
-                                        health?.isReachable == true ->
-                                            "Server ${health.statusText} (${health.latencyMs} ms)"
-                                        health != null -> "Máy chủ không phản hồi"
-                                        else -> endpointSettings.environment.label
-                                    },
-                                    style = MaterialTheme.typography.labelLarge.tabularFigures(),
-                                    color = scheme.onSurface
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Home,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .padding(SpacingTokens.sm)
+                                    .size(28.dp)
+                            )
+                        }
+                        Column {
                             Text(
-                                text = endpointSettings.activeOriginUrl,
-                                style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                                text = stringResource(R.string.ui_brand_title),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = scheme.onBackground
+                            )
+                            Text(
+                                text = stringResource(R.string.ui_brand_subtitle),
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = scheme.onSurfaceVariant
                             )
                         }
-                        Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                        OutlinedButton(
-                            onClick = { viewModel.toggleEnvironmentSheet(true) },
-                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    }
+
+                    IconButton(
+                        onClick = { viewModel.toggleEnvironmentSheet(true) },
+                        modifier = Modifier.defaultMinSize(
+                            minWidth = SpacingTokens.TouchMin,
+                            minHeight = SpacingTokens.TouchMin
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = stringResource(R.string.ui_auth_server_settings_cd),
+                            tint = scheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // Simple Warning Banner ONLY When Server Is Unreachable
+                val health = uiState.healthStatus
+                if (!uiState.isCheckingHealth && health != null && !health.isReachable) {
+                    Surface(
+                        shape = CornerTokens.Card,
+                        color = semantic.warningContainer,
+                        contentColor = semantic.onWarningContainer
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = SpacingTokens.md, vertical = SpacingTokens.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Dns,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.ui_auth_server_config_btn))
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WifiOff,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.ui_auth_server_unreachable),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            TextButton(
+                                onClick = { viewModel.toggleEnvironmentSheet(true) },
+                                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                            ) {
+                                Text("Kiểm tra")
+                            }
                         }
                     }
                 }
 
-                // Session Expiry Banner
+                // Session Notice Banner
                 if (!expiryReason.isNullOrBlank()) {
                     Surface(
                         shape = CornerTokens.Card,
@@ -234,7 +221,7 @@ fun AuthScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Đóng thông báo phiên hết hạn"
+                                    contentDescription = "Đóng thông báo"
                                 )
                             }
                         }
@@ -359,19 +346,6 @@ fun AuthScreen(
                             }
                         } else {
                             OutlinedTextField(
-                                value = uiState.registerUsername,
-                                onValueChange = viewModel::updateRegisterUsername,
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text(stringResource(R.string.ui_auth_username)) },
-                                isError = uiState.fieldErrors.containsKey("username"),
-                                supportingText = uiState.fieldErrors["username"]?.let { msg ->
-                                    { Text(msg) }
-                                },
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
-                            )
-
-                            OutlinedTextField(
                                 value = uiState.registerFullName,
                                 onValueChange = viewModel::updateRegisterFullName,
                                 modifier = Modifier.fillMaxWidth(),
@@ -379,6 +353,19 @@ fun AuthScreen(
                                 label = { Text(stringResource(R.string.ui_auth_full_name)) },
                                 isError = uiState.fieldErrors.containsKey("full_name"),
                                 supportingText = uiState.fieldErrors["full_name"]?.let { msg ->
+                                    { Text(msg) }
+                                },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                            )
+
+                            OutlinedTextField(
+                                value = uiState.registerUsername,
+                                onValueChange = viewModel::updateRegisterUsername,
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text(stringResource(R.string.ui_auth_username)) },
+                                isError = uiState.fieldErrors.containsKey("username"),
+                                supportingText = uiState.fieldErrors["username"]?.let { msg ->
                                     { Text(msg) }
                                 },
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)

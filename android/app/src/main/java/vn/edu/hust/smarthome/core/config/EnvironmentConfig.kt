@@ -9,9 +9,9 @@ enum class AppEnvironment(
     val defaultOriginUrl: String,
     val allowsCleartext: Boolean
 ) {
-    DEVELOPMENT("Development (Tailscale)", BuildConfig.DEFAULT_DEV_ORIGIN_URL, true),
-    TESTING("Testing (Tailscale)", BuildConfig.DEFAULT_DEV_ORIGIN_URL, true),
-    PRODUCTION("Production (HTTPS DNS)", BuildConfig.DEFAULT_PROD_ORIGIN_URL, false)
+    DEVELOPMENT("Máy chủ mặc định", BuildConfig.DEFAULT_DEV_ORIGIN_URL, true),
+    TESTING("Máy chủ thử nghiệm", BuildConfig.DEFAULT_DEV_ORIGIN_URL, true),
+    PRODUCTION("Máy chủ chính thức", BuildConfig.DEFAULT_PROD_ORIGIN_URL, false)
 }
 
 fun HttpUrl.canonicalOrigin(): String {
@@ -56,25 +56,25 @@ object EndpointOriginValidator {
 
         val parsed = trimmed.toHttpUrlOrNull()
             ?: return Result.failure(
-                IllegalArgumentException("URL máy chủ không hợp lệ. Ví dụ: https://iot.example.com hoặc http://100.72.238.14:8090")
+                IllegalArgumentException("Địa chỉ máy chủ chưa đúng định dạng (ví dụ: https://smarthome.vn).")
             )
 
         if (parsed.encodedPath != "/" || parsed.query != null || parsed.fragment != null) {
             return Result.failure(
-                IllegalArgumentException("Chỉ nhập Origin URL (scheme://host[:port]), không kèm đường dẫn /smarthome/api/v1.")
+                IllegalArgumentException("Vui lòng chỉ nhập địa chỉ máy chủ chính, không kèm đường dẫn phụ.")
             )
         }
 
         if (!environment.allowsCleartext && !parsed.isHttps) {
             return Result.failure(
-                IllegalArgumentException("Môi trường PRODUCTION bắt buộc sử dụng HTTPS (https://).")
+                IllegalArgumentException("Máy chủ chính thức yêu cầu địa chỉ bắt đầu bằng https://")
             )
         }
 
         if (!parsed.isHttps && parsed.host.lowercase() !in ALLOWED_CLEARTEXT_HOSTS) {
             return Result.failure(
                 IllegalArgumentException(
-                    "HTTP cleartext chỉ được phép cho Tailscale dev (${ALLOWED_CLEARTEXT_HOSTS.joinToString(", ")}). Vui lòng dùng HTTPS cho tên miền khác."
+                    "Địa chỉ http:// chỉ hỗ trợ máy chủ nội bộ. Vui lòng sử dụng https:// cho tên miền bên ngoài."
                 )
             )
         }

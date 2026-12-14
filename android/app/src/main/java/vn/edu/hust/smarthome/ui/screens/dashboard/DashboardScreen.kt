@@ -8,13 +8,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -89,7 +87,7 @@ fun DashboardScreen(
                         )
                         val syncSub = buildString {
                             user?.let { append("Xin chào, ${it.fullName}") }
-                            uiState.lastSyncedLabel?.let { append(" • Đồng bộ $it") }
+                            uiState.lastSyncedLabel?.let { append(" • Cập nhật $it") }
                         }
                         if (syncSub.isNotBlank()) {
                             Text(
@@ -124,28 +122,27 @@ fun DashboardScreen(
             contentPadding = PaddingValues(SpacingTokens.md),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.md)
         ) {
-            // Connectivity banner when offline/timeout while showing cached devices
             if ((uiState.error is AppError.Offline || uiState.error is AppError.Timeout) &&
                 uiState.devices.isNotEmpty()
             ) {
                 item(key = "offline_banner") {
                     ConnectivityBanner(
-                        message = uiState.error!!.userMessage,
+                        message = "Kết nối mạng không ổn định. Đang hiển thị số liệu gần nhất.",
                         onRetry = { viewModel.loadDashboardDevices(silent = false) }
                     )
                 }
             }
 
-            // Empty Home Membership State for newly registered ROLE_USER (homes = [])
+            // Friendly Welcome Empty Home State
             if (user != null && user.homes.isEmpty() && !user.isSystemAdmin) {
                 item(key = "no_home_assigned") {
                     EmptyStateCard(
                         icon = Icons.Default.Home,
                         title = stringResource(R.string.ui_dashboard_no_home_title),
-                        description = stringResource(R.string.ui_dashboard_no_home_desc),
-                        supportingMetadata = "User ID: ${user.id}  •  Username: @${user.username}",
+                        description = "Tài khoản @${user.username} chưa được thêm vào ngôi nhà nào. Hãy nhờ Chủ nhà thêm bạn vào nhà để bắt đầu sử dụng.",
+                        supportingMetadata = "Mã tài khoản: #${user.id}",
                         actionLabel = if (uiState.isRefreshingProfile) {
-                            "Đang làm mới hồ sơ…"
+                            "Đang tải lại…"
                         } else {
                             stringResource(R.string.ui_dashboard_refresh_profile)
                         },
@@ -164,7 +161,7 @@ fun DashboardScreen(
                 return@LazyColumn
             }
 
-            // Home Switcher + 5s Auto-Refresh Controls
+            // Home Switcher + Auto-Refresh Controls
             if (user != null) {
                 item(key = "home_switcher_bar") {
                     Card(
@@ -182,7 +179,7 @@ fun DashboardScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Nhà hiện tại",
+                                    text = "Ngôi nhà",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = scheme.onSurface
                                 )
@@ -196,7 +193,7 @@ fun DashboardScreen(
                                             modifier = Modifier.size(16.dp)
                                         )
                                     },
-                                    label = { Text(stringResource(R.string.ui_dashboard_auto_refresh_5s)) },
+                                    label = { Text(stringResource(R.string.ui_dashboard_auto_refresh)) },
                                     modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                 )
                             }
@@ -211,7 +208,7 @@ fun DashboardScreen(
                                     FilterChip(
                                         selected = uiState.selectedHomeId == null,
                                         onClick = { viewModel.selectHome(null) },
-                                        label = { Text("Tất cả Nhà (Admin)") },
+                                        label = { Text("Tất cả ngôi nhà") },
                                         modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                     )
                                 }
@@ -219,7 +216,7 @@ fun DashboardScreen(
                                     FilterChip(
                                         selected = uiState.selectedHomeId == membership.homeId,
                                         onClick = { viewModel.selectHome(membership.homeId) },
-                                        label = { Text("${membership.homeName} (#${membership.homeId})") },
+                                        label = { Text(membership.homeName) },
                                         modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                     )
                                 }
@@ -232,7 +229,7 @@ fun DashboardScreen(
                                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
                                 ) {
                                     Text(
-                                        text = "Vai trò trong nhà:",
+                                        text = "Vai trò:",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = scheme.onSurfaceVariant
                                     )
@@ -263,7 +260,7 @@ fun DashboardScreen(
                                 contentDescription = null
                             )
                             Text(
-                                text = "CẢNH BÁO AN NINH: Đang có ${uiState.kpi.activeAlarmCount} nút an ninh kích hoạt còi báo động (alarm_on = true)!",
+                                text = "Cảnh báo an ninh: Phát hiện báo động tại ${uiState.kpi.activeAlarmCount} thiết bị!",
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }
@@ -279,7 +276,7 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
                     ) {
                         KpiStatCard(
-                            title = "Trực tuyến (Online)",
+                            title = "Đang hoạt động",
                             value = "${uiState.kpi.onlineCount} / ${uiState.kpi.totalDevices}",
                             icon = Icons.Default.CheckCircle,
                             accentColor = semantic.online,
@@ -287,7 +284,7 @@ fun DashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         KpiStatCard(
-                            title = "Ngoại tuyến (Offline)",
+                            title = "Ngoại tuyến",
                             value = "${uiState.kpi.offlineCount}",
                             icon = Icons.Default.CloudOff,
                             accentColor = semantic.offline,
@@ -300,7 +297,7 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
                     ) {
                         KpiStatCard(
-                            title = "Môi trường (Node A)",
+                            title = "Môi trường",
                             value = "${uiState.kpi.environmentCount}",
                             icon = Icons.Default.Thermostat,
                             accentColor = scheme.primary,
@@ -308,7 +305,7 @@ fun DashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         KpiStatCard(
-                            title = "An ninh (Node B)",
+                            title = "An ninh",
                             value = "${uiState.kpi.securityCount}",
                             icon = Icons.Default.Shield,
                             accentColor = scheme.tertiary,
@@ -339,9 +336,9 @@ fun DashboardScreen(
                     item(key = "empty_devices") {
                         EmptyStateCard(
                             icon = Icons.Default.Sensors,
-                            title = "Chưa có thiết bị nào trong Nhà này",
-                            description = "Chuyển sang tab Thiết bị để thêm thiết bị mới (nếu có quyền OWNER/ADMIN) hoặc kiểm tra bộ lọc Nhà.",
-                            actionLabel = "Mở danh sách Thiết bị",
+                            title = "Chưa có thiết bị nào trong nhà",
+                            description = "Chuyển sang mục Thiết bị để thêm thiết bị thông minh mới cho ngôi nhà của bạn.",
+                            actionLabel = "Xem danh sách thiết bị",
                             onAction = onOpenAllDevices
                         )
                     }
@@ -351,7 +348,7 @@ fun DashboardScreen(
                         item(key = "derived_rooms_section") {
                             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
                                 Text(
-                                    text = "Khu vực / Phòng (${uiState.rooms.size})",
+                                    text = "Phòng trong nhà (${uiState.rooms.size})",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = scheme.onSurface
                                 )
@@ -383,7 +380,7 @@ fun DashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Thiết bị đang giám sát (${uiState.devices.size})",
+                                text = "Thiết bị trong nhà (${uiState.devices.size})",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = scheme.onSurface
                             )
@@ -491,7 +488,7 @@ private fun QuickRoomCard(
                 )
             }
             Text(
-                text = "${room.onlineDevices}/${room.totalDevices} thiết bị Online",
+                text = "${room.onlineDevices}/${room.totalDevices} đang hoạt động",
                 style = MaterialTheme.typography.bodySmall.tabularFigures(),
                 color = scheme.onSurfaceVariant
             )

@@ -245,8 +245,8 @@ fun EmptyStateCard(
                 ) {
                     Text(
                         text = supportingMetadata,
-                        style = MaterialTheme.typography.labelLarge.tabularFigures(),
-                        color = scheme.onSurface,
+                        style = MaterialTheme.typography.labelMedium.tabularFigures(),
+                        color = scheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(
                             horizontal = SpacingTokens.md,
@@ -288,20 +288,22 @@ fun ErrorStateCard(
     val semantic = SmartHomeThemeTokens.semanticColors
 
     val (icon, title, isWarningTone) = when (error) {
-        is AppError.Offline -> Triple(Icons.Default.WifiOff, "Mất kết nối tới máy chủ", true)
-        is AppError.Timeout -> Triple(Icons.Default.Schedule, "Hết thời gian chờ phản hồi", true)
-        is AppError.Forbidden -> Triple(Icons.Default.Lock, "Không đủ quyền truy cập (HTTP 403)", false)
-        is AppError.Unauthorized -> Triple(Icons.Default.Lock, "Phiên đăng nhập không hợp lệ (HTTP 401)", false)
-        is AppError.InvalidCredentials -> Triple(Icons.Default.Lock, "Thông tin xác thực không đúng", false)
-        is AppError.NotFound -> Triple(Icons.Default.Warning, "Không tìm thấy tài nguyên (HTTP 404)", true)
-        is AppError.Conflict -> Triple(Icons.Default.Warning, "Xung đột dữ liệu (HTTP 409)", true)
-        is AppError.ValidationError -> Triple(Icons.Default.Warning, "Dữ liệu không hợp lệ (HTTP 400)", true)
-        is AppError.ServerError -> Triple(
-            Icons.Default.ErrorOutline,
-            "Lỗi máy chủ (HTTP ${error.statusCode})",
-            false
-        )
-        is AppError.Unknown -> Triple(Icons.Default.ErrorOutline, "Đã xảy ra lỗi", false)
+        is AppError.Offline -> Triple(Icons.Default.WifiOff, "Không có kết nối tới máy chủ", true)
+        is AppError.Timeout -> Triple(Icons.Default.Schedule, "Máy chủ phản hồi chậm", true)
+        is AppError.Forbidden -> Triple(Icons.Default.Lock, "Chưa được cấp quyền thao tác", false)
+        is AppError.Unauthorized -> Triple(Icons.Default.Lock, "Phiên đăng nhập đã hết hạn", false)
+        is AppError.InvalidCredentials -> Triple(Icons.Default.Lock, "Đăng nhập chưa thành công", false)
+        is AppError.NotFound -> Triple(Icons.Default.Warning, "Không tìm thấy thông tin", true)
+        is AppError.Conflict -> Triple(Icons.Default.Warning, "Thông tin đã được sử dụng", true)
+        is AppError.ValidationError -> Triple(Icons.Default.Warning, "Vui lòng kiểm tra lại thông tin", true)
+        is AppError.ServerError -> Triple(Icons.Default.ErrorOutline, "Hệ thống đang bận", false)
+        is AppError.Unknown -> Triple(Icons.Default.ErrorOutline, "Đã xảy ra sự cố", false)
+    }
+
+    val friendlyBody = when (error) {
+        is AppError.Offline -> "Không thể kết nối tới máy chủ. Vui lòng kiểm tra lại kết nối mạng."
+        is AppError.Timeout -> "Kết nối mất nhiều thời gian hơn bình thường. Vui lòng thử lại."
+        else -> error.userMessage
     }
 
     val containerColor = if (isWarningTone) semantic.warningContainer else scheme.errorContainer
@@ -336,7 +338,7 @@ fun ErrorStateCard(
                 )
             }
             Text(
-                text = error.userMessage,
+                text = friendlyBody,
                 style = MaterialTheme.typography.bodyMedium
             )
             if (error is AppError.ValidationError && error.fieldErrors.isNotEmpty()) {
@@ -346,17 +348,11 @@ fun ErrorStateCard(
                 ) {
                     error.fieldErrors.forEach { (field, msg) ->
                         Text(
-                            text = "• $field: $msg",
+                            text = "• ${friendlyFieldLabel(field)}: $msg",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
-            }
-            if (error is AppError.ServerError && !error.traceId.isNullOrBlank()) {
-                Text(
-                    text = "Trace ID: ${error.traceId}",
-                    style = MaterialTheme.typography.labelSmall.tabularFigures()
-                )
             }
             if (canRetry && onRetry != null) {
                 Spacer(modifier = Modifier.height(SpacingTokens.xxs))

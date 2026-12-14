@@ -15,6 +15,7 @@ import vn.edu.hust.smarthome.core.result.NetworkResult
 import vn.edu.hust.smarthome.domain.model.ServerHealthStatus
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.EnvironmentRepository
+import vn.edu.hust.smarthome.ui.components.consumerLabel
 
 enum class AuthTabMode {
     LOGIN,
@@ -155,7 +156,7 @@ class AuthViewModel(
                     onSuccess = {
                         _uiState.update {
                             it.copy(
-                                envFeedbackMessage = "Đã cập nhật môi trường ${environment.name} thành công.",
+                                envFeedbackMessage = "Đã chuyển sang ${environment.consumerLabel().lowercase()}.",
                                 isEnvFeedbackError = false
                             )
                         }
@@ -164,7 +165,7 @@ class AuthViewModel(
                     onFailure = { err ->
                         _uiState.update {
                             it.copy(
-                                envFeedbackMessage = err.message ?: "Không thể cập nhật URL máy chủ.",
+                                envFeedbackMessage = err.message ?: "Không thể lưu địa chỉ máy chủ.",
                                 isEnvFeedbackError = true
                             )
                         }
@@ -182,7 +183,7 @@ class AuthViewModel(
                 environmentRepository.resetToDefault()
                 _uiState.update {
                     it.copy(
-                        envFeedbackMessage = "Đã khôi phục cấu hình máy chủ mặc định.",
+                        envFeedbackMessage = "Đã khôi phục cài đặt máy chủ mặc định.",
                         isEnvFeedbackError = false
                     )
                 }

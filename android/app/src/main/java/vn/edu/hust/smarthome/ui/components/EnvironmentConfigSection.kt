@@ -1,6 +1,8 @@
 package vn.edu.hust.smarthome.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,12 +20,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -59,7 +61,100 @@ import vn.edu.hust.smarthome.ui.theme.SmartHomeThemeTokens
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
 import vn.edu.hust.smarthome.ui.theme.tabularFigures
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CollapsibleServerSettingsCard(
+    endpointSettings: EndpointSettings,
+    healthStatus: ServerHealthStatus?,
+    isCheckingHealth: Boolean,
+    feedbackMessage: String?,
+    isFeedbackError: Boolean,
+    onApplyEnvironment: (AppEnvironment, String?) -> Unit,
+    onResetDefault: () -> Unit,
+    onCheckHealth: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    var isExpanded by rememberSaveable { mutableStateOf(false) }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = CornerTokens.Card,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, scheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    .clickable { isExpanded = !isExpanded }
+                    .padding(SpacingTokens.md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Cài đặt máy chủ",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurface
+                        )
+                        Text(
+                            text = "Tùy chọn kết nối nâng cao",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (isExpanded) {
+                        Icons.Default.ExpandLess
+                    } else {
+                        Icons.Default.ExpandMore
+                    },
+                    contentDescription = if (isExpanded) "Thu gọn" else "Mở rộng",
+                    tint = scheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = SpacingTokens.md,
+                            end = SpacingTokens.md,
+                            bottom = SpacingTokens.md
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+                ) {
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+                    ServerSettingsFormContent(
+                        endpointSettings = endpointSettings,
+                        healthStatus = healthStatus,
+                        isCheckingHealth = isCheckingHealth,
+                        feedbackMessage = feedbackMessage,
+                        isFeedbackError = isFeedbackError,
+                        onApplyEnvironment = onApplyEnvironment,
+                        onResetDefault = onResetDefault,
+                        onCheckHealth = onCheckHealth
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun EnvironmentConfigCard(
     endpointSettings: EndpointSettings,
@@ -71,6 +166,66 @@ fun EnvironmentConfigCard(
     onResetDefault: () -> Unit,
     onCheckHealth: () -> Unit,
     modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = CornerTokens.Card,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, scheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(SpacingTokens.md),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = null,
+                    tint = scheme.primary
+                )
+                Column {
+                    Text(
+                        text = "Cài đặt máy chủ",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = "Đang dùng: ${endpointSettings.environment.consumerLabel()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            ServerSettingsFormContent(
+                endpointSettings = endpointSettings,
+                healthStatus = healthStatus,
+                isCheckingHealth = isCheckingHealth,
+                feedbackMessage = feedbackMessage,
+                isFeedbackError = isFeedbackError,
+                onApplyEnvironment = onApplyEnvironment,
+                onResetDefault = onResetDefault,
+                onCheckHealth = onCheckHealth
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ServerSettingsFormContent(
+    endpointSettings: EndpointSettings,
+    healthStatus: ServerHealthStatus?,
+    isCheckingHealth: Boolean,
+    feedbackMessage: String?,
+    isFeedbackError: Boolean,
+    onApplyEnvironment: (AppEnvironment, String?) -> Unit,
+    onResetDefault: () -> Unit,
+    onCheckHealth: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = SmartHomeThemeTokens.semanticColors
@@ -97,256 +252,179 @@ fun EnvironmentConfigCard(
     val isInvalidProductionHttp = draftEnvironment == AppEnvironment.PRODUCTION &&
         !previewSettings.activeOriginUrl.startsWith("https://", ignoreCase = true)
 
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = CornerTokens.Card,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
-        border = BorderStroke(1.dp, scheme.outlineVariant)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
     ) {
-        Column(
-            modifier = Modifier.padding(SpacingTokens.md),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+        AppEnvironment.entries.forEach { env ->
+            FilterChip(
+                selected = draftEnvironment == env,
+                onClick = {
+                    draftEnvironment = env
+                    if (draftOriginOverride.isBlank()) {
+                        draftOriginOverride = ""
+                    }
+                },
+                label = { Text(env.consumerLabel()) },
+                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+            )
+        }
+    }
+
+    OutlinedTextField(
+        value = draftOriginOverride,
+        onValueChange = { draftOriginOverride = it },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        label = { Text("Địa chỉ máy chủ") },
+        placeholder = { Text(draftEnvironment.defaultOriginUrl) },
+        isError = isInvalidProductionHttp,
+        supportingText = {
+            if (isInvalidProductionHttp) {
+                Text("Máy chủ chính thức yêu cầu địa chỉ bắt đầu bằng https://")
+            } else {
+                Text("Để trống nếu muốn sử dụng địa chỉ mặc định")
+            }
+        },
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Uri,
+            imeAction = ImeAction.Done
+        )
+    )
+
+    if (!feedbackMessage.isNullOrBlank()) {
+        Surface(
+            shape = CornerTokens.Input,
+            color = if (isFeedbackError) scheme.errorContainer else semantic.onlineContainer,
+            contentColor = if (isFeedbackError) scheme.onErrorContainer else semantic.onOnlineContainer
+        ) {
+            Text(
+                text = sanitizeServerFeedback(feedbackMessage),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(SpacingTokens.sm)
+            )
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+    ) {
+        Button(
+            onClick = {
+                onApplyEnvironment(
+                    draftEnvironment,
+                    draftOriginOverride.trim().takeIf { it.isNotEmpty() }
+                )
+            },
+            enabled = !isInvalidProductionHttp,
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+        ) {
+            Text("Lưu cài đặt")
+        }
+        OutlinedButton(
+            onClick = {
+                draftEnvironment = AppEnvironment.DEVELOPMENT
+                draftOriginOverride = ""
+                onResetDefault()
+            },
+            modifier = Modifier.defaultMinSize(
+                minWidth = SpacingTokens.TouchMin,
+                minHeight = SpacingTokens.TouchMin
+            )
+        ) {
+            Icon(
+                imageVector = Icons.Default.RestartAlt,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Mặc định")
+        }
+    }
+
+    FilledTonalButton(
+        onClick = onCheckHealth,
+        enabled = !isCheckingHealth,
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+    ) {
+        if (isCheckingHealth) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp
+            )
+            Spacer(modifier = Modifier.width(SpacingTokens.xs))
+            Text("Đang kiểm tra kết nối…")
+        } else {
+            Icon(
+                imageVector = Icons.Default.NetworkCheck,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(SpacingTokens.xs))
+            Text("Kiểm tra kết nối")
+        }
+    }
+
+    if (healthStatus != null) {
+        val container = if (healthStatus.isReachable) {
+            semantic.onlineContainer
+        } else {
+            scheme.errorContainer
+        }
+        val onContainer = if (healthStatus.isReachable) {
+            semantic.onOnlineContainer
+        } else {
+            scheme.onErrorContainer
+        }
+        Surface(
+            shape = CornerTokens.Input,
+            color = container,
+            contentColor = onContainer,
+            modifier = Modifier.fillMaxWidth()
         ) {
             Row(
+                modifier = Modifier.padding(SpacingTokens.sm),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Dns,
+                    imageVector = if (healthStatus.isReachable) {
+                        Icons.Default.CheckCircle
+                    } else {
+                        Icons.Default.ErrorOutline
+                    },
                     contentDescription = null,
-                    tint = scheme.primary
+                    modifier = Modifier.size(18.dp)
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Môi trường máy chủ & Sẵn sàng DNS HTTPS",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "Đang hoạt động: ${endpointSettings.environment.label}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-                SemanticPillBadge(
-                    label = if (endpointSettings.isHttps) "HTTPS TLS" else "HTTP Dev/Test",
-                    icon = if (endpointSettings.isHttps) Icons.Default.Lock else Icons.Default.Warning,
-                    containerColor = if (endpointSettings.isHttps) {
-                        semantic.onlineContainer
+                Text(
+                    text = if (healthStatus.isReachable) {
+                        "Kết nối ổn định (${healthStatus.latencyMs} ms)"
                     } else {
-                        semantic.warningContainer
+                        "Chưa kết nối được máy chủ"
                     },
-                    contentColor = if (endpointSettings.isHttps) {
-                        semantic.onOnlineContainer
-                    } else {
-                        semantic.onWarningContainer
-                    }
+                    style = MaterialTheme.typography.labelLarge.tabularFigures()
                 )
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
-            ) {
-                AppEnvironment.entries.forEach { env ->
-                    FilterChip(
-                        selected = draftEnvironment == env,
-                        onClick = {
-                            draftEnvironment = env
-                            if (draftOriginOverride.isBlank()) {
-                                draftOriginOverride = ""
-                            }
-                        },
-                        label = { Text(env.name) },
-                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = draftOriginOverride,
-                onValueChange = { draftOriginOverride = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Custom Origin URL (tùy chọn — để trống dùng mặc định)") },
-                placeholder = { Text(draftEnvironment.defaultOriginUrl) },
-                isError = isInvalidProductionHttp,
-                supportingText = {
-                    if (isInvalidProductionHttp) {
-                        Text("PRODUCTION bắt buộc sử dụng giao thức bảo mật https://")
-                    } else {
-                        Text("Mặc định của ${draftEnvironment.name}: ${draftEnvironment.defaultOriginUrl}")
-                    }
-                },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Done
-                )
-            )
-
-            Surface(
-                shape = CornerTokens.Input,
-                color = scheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(SpacingTokens.sm),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "API Base URL: ${endpointSettings.apiBaseUrl}",
-                        style = MaterialTheme.typography.labelMedium.tabularFigures(),
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "Health Probe: ${endpointSettings.healthUrl}",
-                        style = MaterialTheme.typography.bodySmall.tabularFigures(),
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (!feedbackMessage.isNullOrBlank()) {
-                Surface(
-                    shape = CornerTokens.Input,
-                    color = if (isFeedbackError) scheme.errorContainer else semantic.onlineContainer,
-                    contentColor = if (isFeedbackError) scheme.onErrorContainer else semantic.onOnlineContainer
-                ) {
-                    Text(
-                        text = feedbackMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(SpacingTokens.sm)
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-            ) {
-                Button(
-                    onClick = {
-                        onApplyEnvironment(
-                            draftEnvironment,
-                            draftOriginOverride.trim().takeIf { it.isNotEmpty() }
-                        )
-                    },
-                    enabled = !isInvalidProductionHttp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                ) {
-                    Text("Áp dụng cấu hình")
-                }
-                OutlinedButton(
-                    onClick = {
-                        draftEnvironment = AppEnvironment.DEVELOPMENT
-                        draftOriginOverride = ""
-                        onResetDefault()
-                    },
-                    modifier = Modifier.defaultMinSize(
-                        minWidth = SpacingTokens.TouchMin,
-                        minHeight = SpacingTokens.TouchMin
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.RestartAlt,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Mặc định")
-                }
-            }
-
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilledTonalButton(
-                    onClick = onCheckHealth,
-                    enabled = !isCheckingHealth,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                ) {
-                    if (isCheckingHealth) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                        Text("Đang kiểm tra /actuator/health…")
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.NetworkCheck,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                        Text("Kiểm tra kết nối (/actuator/health)")
-                    }
-                }
-            }
-
-            if (healthStatus != null) {
-                val container = if (healthStatus.isReachable) {
-                    semantic.onlineContainer
-                } else {
-                    scheme.errorContainer
-                }
-                val onContainer = if (healthStatus.isReachable) {
-                    semantic.onOnlineContainer
-                } else {
-                    scheme.onErrorContainer
-                }
-                Surface(
-                    shape = CornerTokens.Input,
-                    color = container,
-                    contentColor = onContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(SpacingTokens.sm),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-                        ) {
-                            Icon(
-                                imageVector = if (healthStatus.isReachable) {
-                                    Icons.Default.CheckCircle
-                                } else {
-                                    Icons.Default.ErrorOutline
-                                },
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Trạng thái: ${healthStatus.statusText} • Độ trễ: ${healthStatus.latencyMs} ms",
-                                style = MaterialTheme.typography.labelLarge.tabularFigures()
-                            )
-                        }
-                        Text(
-                            text = "URL: ${healthStatus.checkedUrl}",
-                            style = MaterialTheme.typography.bodySmall.tabularFigures()
-                        )
-                        if (!healthStatus.errorDetail.isNullOrBlank()) {
-                            Text(
-                                text = "Chi tiết lỗi: ${healthStatus.errorDetail}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-                }
             }
         }
+    }
+}
+
+private fun sanitizeServerFeedback(raw: String): String {
+    return when {
+        raw.contains("PRODUCTION", ignoreCase = true) && raw.contains("https", ignoreCase = true) ->
+            "Máy chủ chính thức yêu cầu địa chỉ bắt đầu bằng https://"
+        raw.contains("cleartext", ignoreCase = true) ->
+            "Địa chỉ này yêu cầu kết nối an toàn bắt đầu bằng https://"
+        raw.contains("Origin URL", ignoreCase = true) ->
+            "Vui lòng chỉ nhập địa chỉ gốc của máy chủ (ví dụ: https://nhathongminh.vn)."
+        else -> raw
     }
 }
 

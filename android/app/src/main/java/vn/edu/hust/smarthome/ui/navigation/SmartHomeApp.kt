@@ -69,7 +69,6 @@ import vn.edu.hust.smarthome.ui.theme.tabularFigures
 fun SmartHomeApp(appContainer: AppContainer) {
     SmartHomeTheme {
         val sessionState by appContainer.authRepository.sessionState.collectAsStateWithLifecycle()
-        val endpointSettings by appContainer.environmentRepository.endpointSettings.collectAsStateWithLifecycle()
 
         LaunchedEffect(Unit) {
             if (appContainer.authRepository.sessionState.value is SessionState.Initializing) {
@@ -79,7 +78,7 @@ fun SmartHomeApp(appContainer: AppContainer) {
 
         when (val state = sessionState) {
             is SessionState.Initializing -> {
-                SessionInitializingSplash(activeOriginUrl = endpointSettings.activeOriginUrl)
+                SessionInitializingSplash()
             }
             is SessionState.Unauthenticated -> {
                 val authViewModel: AuthViewModel = viewModel(
@@ -107,7 +106,7 @@ fun SmartHomeApp(appContainer: AppContainer) {
 }
 
 @Composable
-private fun SessionInitializingSplash(activeOriginUrl: String) {
+private fun SessionInitializingSplash() {
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -143,12 +142,6 @@ private fun SessionInitializingSplash(activeOriginUrl: String) {
             Text(
                 text = stringResource(R.string.ui_initializing_session),
                 style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(SpacingTokens.xxs))
-            Text(
-                text = activeOriginUrl,
-                style = MaterialTheme.typography.labelSmall.tabularFigures(),
                 color = scheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(SpacingTokens.lg))

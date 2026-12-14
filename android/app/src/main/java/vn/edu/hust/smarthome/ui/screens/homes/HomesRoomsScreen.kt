@@ -42,7 +42,6 @@ import vn.edu.hust.smarthome.R
 import vn.edu.hust.smarthome.ui.components.EmptyStateCard
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
 import vn.edu.hust.smarthome.ui.components.HomeRoleBadge
-import vn.edu.hust.smarthome.ui.components.HonestyNoticeCard
 import vn.edu.hust.smarthome.ui.components.SkeletonCardList
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
@@ -73,7 +72,7 @@ fun HomesRoomsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Làm mới Nhà & Phòng"
+                            contentDescription = "Tải lại Nhà & Phòng"
                         )
                     }
                 }
@@ -87,13 +86,6 @@ fun HomesRoomsScreen(
             contentPadding = PaddingValues(SpacingTokens.md),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.md)
         ) {
-            item(key = "honest_v1_notice") {
-                HonestyNoticeCard(
-                    badgeTitle = stringResource(R.string.ui_honesty_homes_v1_badge),
-                    description = stringResource(R.string.ui_honesty_homes_v1_desc)
-                )
-            }
-
             if (uiState.error != null) {
                 item(key = "error_card") {
                     ErrorStateCard(
@@ -105,7 +97,7 @@ fun HomesRoomsScreen(
 
             item(key = "homes_header") {
                 Text(
-                    text = "Danh sách Nhà của bạn (${uiState.homes.size})",
+                    text = "Ngôi nhà của tôi",
                     style = MaterialTheme.typography.titleMedium,
                     color = scheme.onSurface
                 )
@@ -116,10 +108,9 @@ fun HomesRoomsScreen(
                     item(key = "admin_global_access") {
                         EmptyStateCard(
                             icon = Icons.Default.AdminPanelSettings,
-                            title = "Quyền Quản trị hệ thống toàn cục (ROLE_ADMIN)",
-                            description = "Tài khoản ROLE_ADMIN có toàn quyền giám sát và quản trị thiết bị trên toàn bộ các Nhà trong hệ thống mà không cần gán thành viên riêng lẻ vào danh sách homes.",
-                            supportingMetadata = "Admin ID: ${user.id}  •  Username: @${user.username}",
-                            actionLabel = "Xem toàn bộ Thiết bị",
+                            title = "Quản lý toàn bộ ngôi nhà",
+                            description = "Tài khoản quản trị viên của bạn có thể theo dõi và quản lý tất cả ngôi nhà và thiết bị trên hệ thống.",
+                            actionLabel = "Xem danh sách thiết bị",
                             onAction = onOpenAllDevices
                         )
                     }
@@ -128,8 +119,10 @@ fun HomesRoomsScreen(
                         EmptyStateCard(
                             icon = Icons.Default.Home,
                             title = stringResource(R.string.ui_dashboard_no_home_title),
-                            description = stringResource(R.string.ui_dashboard_no_home_desc),
-                            supportingMetadata = user?.let { "User ID: ${it.id}  •  Username: @${it.username}" },
+                            description = user?.let {
+                                "Tài khoản @${it.username} chưa được thêm vào ngôi nhà nào. Hãy nhờ Chủ nhà thêm bạn vào nhà để bắt đầu sử dụng."
+                            } ?: "Bạn chưa tham gia ngôi nhà nào.",
+                            supportingMetadata = user?.let { "Mã tài khoản: #${it.id}" },
                             actionLabel = stringResource(R.string.ui_dashboard_refresh_profile),
                             onAction = viewModel::refreshHomesAndRooms
                         )
@@ -165,28 +158,23 @@ fun HomesRoomsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = home.homeName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = scheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Home ID: #${home.homeId}",
-                                        style = MaterialTheme.typography.bodySmall.tabularFigures(),
-                                        color = scheme.onSurfaceVariant
-                                    )
-                                }
+                                Text(
+                                    text = home.homeName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = scheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(SpacingTokens.xs))
                                 HomeRoleBadge(role = home.homeRole)
                             }
 
                             val permSummary = when {
                                 home.canDeleteDevices ->
-                                    "Quyền hạn: Xem telemetry, Thêm/Sửa/Gán phòng và Xóa thiết bị."
+                                    "Bạn có thể quản lý tất cả thiết bị và phòng trong ngôi nhà này."
                                 home.canWriteDevices ->
-                                    "Quyền hạn: Xem telemetry, Thêm/Sửa/Gán phòng thiết bị (không được Xóa)."
+                                    "Bạn có thể thêm, chỉnh sửa và sắp xếp thiết bị trong nhà."
                                 else ->
-                                    "Quyền hạn: Chỉ xem danh sách thiết bị và dữ liệu cảm biến (Read-Only)."
+                                    "Bạn có thể theo dõi trạng thái các thiết bị trong nhà."
                             }
                             Text(
                                 text = permSummary,
@@ -206,14 +194,14 @@ fun HomesRoomsScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Đang là Nhà hiện tại")
+                                    Text("Đang chọn")
                                 }
                             } else {
                                 Button(
                                     onClick = { viewModel.selectActiveHome(home.homeId) },
                                     modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                 ) {
-                                    Text("Chọn làm Nhà hiện tại")
+                                    Text("Chọn ngôi nhà này")
                                 }
                             }
                         }
@@ -224,7 +212,7 @@ fun HomesRoomsScreen(
             if (uiState.homes.isNotEmpty() || user?.isSystemAdmin == true) {
                 item(key = "rooms_header") {
                     Text(
-                        text = "Phòng suy diễn từ Thiết bị (${uiState.derivedRooms.size})",
+                        text = "Phòng trong nhà (${uiState.derivedRooms.size})",
                         style = MaterialTheme.typography.titleMedium,
                         color = scheme.onSurface
                     )
@@ -240,8 +228,8 @@ fun HomesRoomsScreen(
                         item(key = "rooms_empty") {
                             EmptyStateCard(
                                 icon = Icons.Default.MeetingRoom,
-                                title = "Chưa có dữ liệu Phòng từ thiết bị",
-                                description = "Khi các thiết bị trong Nhà được gán room_id / room_name, danh sách Phòng sẽ tự động tổng hợp tại đây."
+                                title = "Chưa có phòng nào",
+                                description = "Khi các thiết bị trong nhà được sắp xếp vào từng phòng, danh sách phòng sẽ hiển thị tại đây."
                             )
                         }
                     }
@@ -291,18 +279,15 @@ fun HomesRoomsScreen(
                                                 color = scheme.onSurface
                                             )
                                             Text(
-                                                text = if (room.roomId != null) {
-                                                    "Room ID: #${room.roomId} • Chạm để lọc thiết bị"
-                                                } else {
-                                                    "Thiết bị chưa gán vào phòng cụ thể • Chạm để xem"
-                                                },
-                                                style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                                                text = "Chạm để xem thiết bị trong phòng",
+                                                style = MaterialTheme.typography.bodySmall,
                                                 color = scheme.onSurfaceVariant
                                             )
                                         }
                                     }
+                                    Spacer(modifier = Modifier.width(SpacingTokens.xs))
                                     Text(
-                                        text = "${room.onlineDevices}/${room.totalDevices} Online",
+                                        text = "${room.onlineDevices}/${room.totalDevices} hoạt động",
                                         style = MaterialTheme.typography.labelLarge.tabularFigures(),
                                         color = scheme.primary
                                     )

@@ -319,25 +319,25 @@ class DevicesViewModel(
         val roomIdVal = if (roomText.isEmpty()) null else roomText.toLongOrNull()
 
         if (idTrim.length !in 2..64 || !DEVICE_ID_REGEX.matches(idTrim)) {
-            errors["id"] = "Mã thiết bị (2–64 ký tự) chỉ gồm chữ, số, gạch dưới (_) hoặc gạch ngang (-)."
+            errors["id"] = "Mã thiết bị (2–64 ký tự) chỉ gồm chữ, số, dấu gạch dưới hoặc gạch ngang."
         }
         if (homeIdVal == null || homeIdVal <= 0L) {
-            errors["home_id"] = "Home ID không hợp lệ."
+            errors["home_id"] = "Vui lòng nhập mã ngôi nhà hợp lệ."
         }
         if (roomText.isNotEmpty() && (roomIdVal == null || roomIdVal <= 0L)) {
-            errors["room_id"] = "Room ID phải là số nguyên dương (hoặc để trống)."
+            errors["room_id"] = "Mã phòng phải là số dương (hoặc để trống)."
         }
         if (nameTrim.isEmpty() || nameTrim.length > 120) {
-            errors["name"] = "Tên hiển thị phải từ 1–120 ký tự."
+            errors["name"] = "Vui lòng nhập tên thiết bị (1–120 ký tự)."
         }
         if (tbIdTrim.isEmpty() || tbIdTrim.length > 64) {
-            errors["tb_device_id"] = "ThingsBoard Device ID phải từ 1–64 ký tự."
+            errors["tb_device_id"] = "Vui lòng nhập mã liên kết thiết bị (1–64 ký tự)."
         }
         if (tbNameTrim.isEmpty() || tbNameTrim.length > 100) {
-            errors["tb_device_name"] = "ThingsBoard Device Name phải từ 1–100 ký tự."
+            errors["tb_device_name"] = "Vui lòng nhập tên liên kết (1–100 ký tự)."
         }
         if (form.deviceType != DeviceType.ENVIRONMENT && form.deviceType != DeviceType.SECURITY) {
-            errors["device_type"] = "Vui lòng chọn loại ENVIRONMENT hoặc SECURITY."
+            errors["device_type"] = "Vui lòng chọn loại thiết bị."
         }
 
         if (errors.isNotEmpty()) {

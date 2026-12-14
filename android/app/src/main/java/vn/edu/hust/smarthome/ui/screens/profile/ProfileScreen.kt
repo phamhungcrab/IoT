@@ -2,9 +2,8 @@ package vn.edu.hust.smarthome.ui.screens.profile
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,10 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -42,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -59,20 +59,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.edu.hust.smarthome.R
-import vn.edu.hust.smarthome.ui.components.EnvironmentConfigCard
+import vn.edu.hust.smarthome.ui.components.CollapsibleServerSettingsCard
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
 import vn.edu.hust.smarthome.ui.components.HomeRoleBadge
-import vn.edu.hust.smarthome.ui.components.SemanticPillBadge
 import vn.edu.hust.smarthome.ui.components.SystemRoleBadge
+import vn.edu.hust.smarthome.ui.components.formatDateOnly
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
-import vn.edu.hust.smarthome.ui.theme.SmartHomeThemeTokens
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
 import vn.edu.hust.smarthome.ui.theme.tabularFigures
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     viewModel: ProfileViewModel
@@ -80,7 +80,6 @@ fun ProfileScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val endpointSettings by viewModel.endpointSettings.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
-    val semantic = SmartHomeThemeTokens.semanticColors
     val snackbarHostState = remember { SnackbarHostState() }
     val user = uiState.user
 
@@ -107,7 +106,7 @@ fun ProfileScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Làm mới hồ sơ"
+                            contentDescription = "Tải lại thông tin tài khoản"
                         )
                     }
                 }
@@ -131,7 +130,7 @@ fun ProfileScreen(
                 }
             }
 
-            // User Identity & RBAC Roles Card
+            // Consumer Account Card
             if (user != null) {
                 item(key = "user_identity_card") {
                     Card(
@@ -150,61 +149,63 @@ fun ProfileScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Person,
-                                    contentDescription = null,
-                                    tint = scheme.primary,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = scheme.primaryContainer,
+                                    contentColor = scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Person,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
                                     Text(
                                         text = user.fullName,
                                         style = MaterialTheme.typography.titleLarge,
                                         color = scheme.onSurface
                                     )
                                     Text(
-                                        text = "@${user.username} • User ID: #${user.id}",
-                                        style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                                        text = "@${user.username}",
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = scheme.onSurfaceVariant
                                     )
                                 }
-                            }
-
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
-                            ) {
-                                SystemRoleBadge(role = user.systemRole)
-                                SemanticPillBadge(
-                                    label = if (user.isActive) "Đang hoạt động" else "Đã khóa",
-                                    icon = Icons.Default.CheckCircle,
-                                    containerColor = if (user.isActive) {
-                                        semantic.onlineContainer
-                                    } else {
-                                        scheme.errorContainer
-                                    },
-                                    contentColor = if (user.isActive) {
-                                        semantic.onOnlineContainer
-                                    } else {
-                                        scheme.onErrorContainer
-                                    }
-                                )
+                                if (user.isSystemAdmin) {
+                                    SystemRoleBadge(role = user.systemRole)
+                                }
                             }
 
                             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
 
                             ProfileInfoRow("Email", user.email)
-                            user.createdAt?.let { ProfileInfoRow("Ngày tạo tài khoản", it) }
+                            if (!user.createdAt.isNullOrBlank()) {
+                                ProfileInfoRow("Ngày tham gia", formatDateOnly(user.createdAt))
+                            }
+                            ProfileInfoRow("Mã tài khoản", "#${user.id}")
+
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
 
                             Text(
-                                text = "Phân quyền theo Nhà (${user.homes.size})",
-                                style = MaterialTheme.typography.labelLarge,
+                                text = "Ngôi nhà của tôi",
+                                style = MaterialTheme.typography.titleSmall,
                                 color = scheme.onSurface
                             )
                             if (user.homes.isEmpty()) {
                                 Text(
-                                    text = "Chưa thuộc Nhà nào (homes = []).",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = if (user.isSystemAdmin) {
+                                        "Đang quản lý toàn bộ ngôi nhà trên hệ thống."
+                                    } else {
+                                        "Bạn chưa tham gia ngôi nhà nào."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = scheme.onSurfaceVariant
                                 )
                             } else {
@@ -216,10 +217,12 @@ fun ProfileScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "${membership.homeName} (#${membership.homeId})",
+                                                text = membership.homeName,
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = scheme.onSurface
+                                                color = scheme.onSurface,
+                                                modifier = Modifier.weight(1f)
                                             )
+                                            Spacer(modifier = Modifier.width(SpacingTokens.xs))
                                             HomeRoleBadge(role = membership.homeRole)
                                         }
                                     }
@@ -230,7 +233,7 @@ fun ProfileScreen(
                 }
             }
 
-            // Session Security, Change Password & Logout Card (Redacted — Zero Raw Tokens!)
+            // Account Security & Sign-Out Card (Clean Full-Width Single-Line Actions)
             item(key = "security_session_card") {
                 Card(
                     shape = CornerTokens.Card,
@@ -252,17 +255,11 @@ fun ProfileScreen(
                                 tint = scheme.primary
                             )
                             Text(
-                                text = "Bảo mật tài khoản & Phiên đăng nhập",
+                                text = "Bảo mật tài khoản",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = scheme.onSurface
                             )
                         }
-
-                        Text(
-                            text = "Khóa phiên JWT & Refresh Token được mã hóa bằng Android Keystore (AES-GCM) và tự động ẩn khỏi giao diện & nhật ký.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant
-                        )
 
                         FilledTonalButton(
                             onClick = viewModel::openChangePasswordDialog,
@@ -276,49 +273,44 @@ fun ProfileScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                            Text("Đổi mật khẩu (PUT /auth/change-password)")
+                            Text("Đổi mật khẩu")
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                        OutlinedButton(
+                            onClick = viewModel::logoutCurrentSession,
+                            enabled = !uiState.isLoggingOut,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = SpacingTokens.TouchMin)
                         ) {
-                            OutlinedButton(
-                                onClick = viewModel::logoutCurrentSession,
-                                enabled = !uiState.isLoggingOut,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Đăng xuất")
-                            }
-                            Button(
-                                onClick = { viewModel.toggleLogoutAllConfirm(true) },
-                                enabled = !uiState.isLoggingOut,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = scheme.error,
-                                    contentColor = scheme.onError
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                            ) {
-                                Text("Đăng xuất mọi TB")
-                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                            Text("Đăng xuất")
+                        }
+
+                        TextButton(
+                            onClick = { viewModel.toggleLogoutAllConfirm(true) },
+                            enabled = !uiState.isLoggingOut,
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = scheme.error
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                        ) {
+                            Text("Đăng xuất khỏi tất cả thiết bị")
                         }
                     }
                 }
             }
 
-            // Environment & Future DNS Configuration Card
-            item(key = "environment_dns_card") {
-                EnvironmentConfigCard(
+            // Discreet Collapsed Advanced Server Settings at Bottom
+            item(key = "advanced_server_settings_card") {
+                CollapsibleServerSettingsCard(
                     endpointSettings = endpointSettings,
                     healthStatus = uiState.healthStatus,
                     isCheckingHealth = uiState.isCheckingHealth,
@@ -344,10 +336,10 @@ fun ProfileScreen(
     if (uiState.showLogoutAllConfirm) {
         AlertDialog(
             onDismissRequest = { viewModel.toggleLogoutAllConfirm(false) },
-            title = { Text("Đăng xuất tất cả thiết bị?") },
+            title = { Text("Đăng xuất khỏi tất cả thiết bị?") },
             text = {
                 Text(
-                    "Thao tác này sẽ thu hồi toàn bộ refresh token trên máy chủ (logout_all = true) và đăng xuất mọi thiết bị đang dùng tài khoản này."
+                    "Tài khoản của bạn sẽ được đăng xuất trên tất cả điện thoại và thiết bị khác đang đăng nhập."
                 )
             },
             confirmButton = {
@@ -359,7 +351,7 @@ fun ProfileScreen(
                     ),
                     modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                 ) {
-                    Text("Thu hồi & Đăng xuất")
+                    Text("Đăng xuất tất cả")
                 }
             },
             dismissButton = {
@@ -379,18 +371,22 @@ private fun ProfileInfoRow(label: String, value: String) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant
         )
+        Spacer(modifier = Modifier.width(SpacingTokens.sm))
         Text(
             text = value,
-            style = MaterialTheme.typography.bodySmall.tabularFigures(),
+            style = MaterialTheme.typography.bodyMedium.tabularFigures(),
             fontWeight = FontWeight.Medium,
-            color = scheme.onSurface
+            color = scheme.onSurface,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
         )
     }
 }
@@ -406,11 +402,11 @@ private fun ChangePasswordDialog(
 
     AlertDialog(
         onDismissRequest = { if (!dialog.isSubmitting) onDismiss() },
-        title = { Text("Đổi mật khẩu tài khoản") },
+        title = { Text("Đổi mật khẩu") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
                 Text(
-                    text = "Lưu ý: Sau khi đổi mật khẩu thành công, máy chủ sẽ thu hồi toàn bộ refresh token hiện có và yêu cầu đăng nhập lại bằng mật khẩu mới.",
+                    text = "Sau khi đổi mật khẩu thành công, bạn sẽ đăng nhập lại bằng mật khẩu mới.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -455,7 +451,7 @@ private fun ChangePasswordDialog(
                                 } else {
                                     Icons.Default.Visibility
                                 },
-                                contentDescription = "Hiện/ẩn mật khẩu"
+                                contentDescription = "Hiện hoặc ẩn mật khẩu"
                             )
                         }
                     },
@@ -474,7 +470,7 @@ private fun ChangePasswordDialog(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Mật khẩu mới (8–100 ký tự)") },
+                    label = { Text("Mật khẩu mới (tối thiểu 8 ký tự)") },
                     isError = dialog.fieldErrors.containsKey("new_password"),
                     supportingText = dialog.fieldErrors["new_password"]?.let { m -> { Text(m) } },
                     visualTransformation = transform,
@@ -493,7 +489,7 @@ private fun ChangePasswordDialog(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Xác nhận mật khẩu mới") },
+                    label = { Text("Nhập lại mật khẩu mới") },
                     isError = dialog.fieldErrors.containsKey("confirm_new_password"),
                     supportingText = dialog.fieldErrors["confirm_new_password"]?.let { m ->
                         { Text(m) }
@@ -513,7 +509,7 @@ private fun ChangePasswordDialog(
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                Text("Cập nhật mật khẩu")
+                Text("Lưu mật khẩu")
             }
         },
         dismissButton = {

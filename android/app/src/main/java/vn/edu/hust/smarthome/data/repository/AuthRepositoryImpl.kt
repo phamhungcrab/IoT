@@ -229,7 +229,7 @@ class AuthRepositoryImpl(
             tokenStore.clear()
             onClearSessionArtifacts()
             _sessionState.value = SessionState.Unauthenticated(
-                expiryReason = "Đổi mật khẩu thành công. Phiên cũ đã thu hồi — vui lòng đăng nhập lại bằng mật khẩu mới."
+                expiryReason = "Đổi mật khẩu thành công. Vui lòng đăng nhập lại bằng mật khẩu mới."
             )
         }
         result
@@ -320,6 +320,6 @@ class AuthRepositoryImpl(
     }
 
     companion object {
-        const val ORIGIN_SWITCHED_MESSAGE = "Đã chuyển máy chủ Backend. Vui lòng đăng nhập lại."
+        const val ORIGIN_SWITCHED_MESSAGE = "Đã thay đổi địa chỉ máy chủ. Vui lòng đăng nhập lại."
     }
 }

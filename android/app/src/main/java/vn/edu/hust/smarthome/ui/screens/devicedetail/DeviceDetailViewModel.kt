@@ -38,6 +38,7 @@ data class EditDeviceDialogState(
 data class PatchRoomDialogState(
     val isOpen: Boolean = false,
     val roomIdText: String = "",
+    val unassignedChecked: Boolean = false,
     val fieldError: String? = null,
     val generalError: AppError? = null,
     val isSubmitting: Boolean = false
@@ -199,16 +200,16 @@ class DeviceDetailViewModel(
         val roomIdVal = if (roomStr.isEmpty()) null else roomStr.toLongOrNull()
 
         if (nameTrim.isEmpty() || nameTrim.length > 120) {
-            errors["name"] = "Tên thiết bị phải từ 1–120 ký tự."
+            errors["name"] = "Vui lòng nhập tên thiết bị (1–120 ký tự)."
         }
         if (tbIdTrim.isEmpty() || tbIdTrim.length > 64) {
-            errors["tb_device_id"] = "ThingsBoard Device ID phải từ 1–64 ký tự."
+            errors["tb_device_id"] = "Vui lòng nhập mã liên kết thiết bị (1–64 ký tự)."
         }
         if (tbNameTrim.isEmpty() || tbNameTrim.length > 100) {
-            errors["tb_device_name"] = "ThingsBoard Device Name phải từ 1–100 ký tự."
+            errors["tb_device_name"] = "Vui lòng nhập tên liên kết (1–100 ký tự)."
         }
         if (roomStr.isNotEmpty() && (roomIdVal == null || roomIdVal <= 0L)) {
-            errors["room_id"] = "Room ID phải là số nguyên dương (hoặc để trống)."
+            errors["room_id"] = "Mã phòng phải là số dương (hoặc để trống)."
         }
 
         if (errors.isNotEmpty()) {
@@ -242,7 +243,7 @@ class DeviceDetailViewModel(
                             it.copy(
                                 device = res.data,
                                 editDialog = EditDeviceDialogState(isOpen = false),
-                                snackbarMessage = "Đã cập nhật thiết bị thành công (PUT)."
+                                snackbarMessage = "Đã lưu thay đổi thông tin thiết bị."
                             )
                         }
                         onDeviceMutated()
@@ -266,14 +267,15 @@ class DeviceDetailViewModel(
         }
     }
 
-    // PATCH /devices/{deviceId} (Room Reassign or Clear Room)
+    // Room Assignment Dialog
     fun openPatchRoomDialog() {
         val d = _uiState.value.device ?: return
         _uiState.update {
             it.copy(
                 patchRoomDialog = PatchRoomDialogState(
                     isOpen = true,
-                    roomIdText = d.roomId?.toString().orEmpty()
+                    roomIdText = d.roomId?.toString().orEmpty(),
+                    unassignedChecked = d.roomId == null
                 )
             )
         }
@@ -288,10 +290,31 @@ class DeviceDetailViewModel(
             it.copy(
                 patchRoomDialog = it.patchRoomDialog.copy(
                     roomIdText = text,
+                    unassignedChecked = false,
                     fieldError = null,
                     generalError = null
                 )
             )
+        }
+    }
+
+    fun togglePatchRoomUnassigned(unassigned: Boolean) {
+        _uiState.update {
+            it.copy(
+                patchRoomDialog = it.patchRoomDialog.copy(
+                    unassignedChecked = unassigned,
+                    fieldError = null,
+                    generalError = null
+                )
+            )
+        }
+    }
+
+    fun submitRoomChange() {
+        if (_uiState.value.patchRoomDialog.unassignedChecked) {
+            submitClearRoom()
+        } else {
+            submitReassignRoom()
         }
     }
 
@@ -304,7 +327,7 @@ class DeviceDetailViewModel(
             _uiState.update {
                 it.copy(
                     patchRoomDialog = dlg.copy(
-                        fieldError = "Nhập Room ID là số nguyên dương hoặc dùng nút Gỡ khỏi phòng."
+                        fieldError = "Vui lòng nhập mã phòng là số dương hoặc chọn \"Chưa xếp vào phòng nào\"."
                     )
                 )
             }
@@ -313,7 +336,7 @@ class DeviceDetailViewModel(
 
         executePatchRoom(
             PatchDeviceInput(roomId = roomIdVal, clearRoom = false),
-            successMsg = "Đã chuyển thiết bị sang Phòng #$roomIdVal (PATCH)."
+            successMsg = "Đã chuyển phòng cho thiết bị."
         )
     }
 
@@ -322,7 +345,7 @@ class DeviceDetailViewModel(
         if (dlg.isSubmitting) return
         executePatchRoom(
             PatchDeviceInput(roomId = null, clearRoom = true),
-            successMsg = "Đã gỡ thiết bị khỏi phòng (PATCH clear_room=true)."
+            successMsg = "Đã chuyển thiết bị về trạng thái chưa xếp phòng."
         )
     }
 

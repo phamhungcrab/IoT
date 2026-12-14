@@ -17,6 +17,7 @@ import vn.edu.hust.smarthome.domain.model.SessionState
 import vn.edu.hust.smarthome.domain.model.UserProfile
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.EnvironmentRepository
+import vn.edu.hust.smarthome.ui.components.consumerLabel
 
 data class ChangePasswordDialogState(
     val isOpen: Boolean = false,
@@ -72,7 +73,7 @@ class ProfileViewModel(
                                 isRefreshingProfile = false,
                                 user = res.data,
                                 profileError = null,
-                                snackbarMessage = "Đã đồng bộ hồ sơ từ máy chủ (/auth/me)."
+                                snackbarMessage = "Đã cập nhật thông tin tài khoản."
                             )
                         }
                     }
@@ -191,7 +192,7 @@ class ProfileViewModel(
                     onSuccess = {
                         _uiState.update {
                             it.copy(
-                                envFeedbackMessage = "Đã lưu cấu hình môi trường ${environment.name}.",
+                                envFeedbackMessage = "Đã chuyển sang ${environment.consumerLabel().lowercase()}.",
                                 isEnvFeedbackError = false
                             )
                         }
@@ -200,7 +201,7 @@ class ProfileViewModel(
                     onFailure = { err ->
                         _uiState.update {
                             it.copy(
-                                envFeedbackMessage = err.message ?: "Cấu hình URL không hợp lệ.",
+                                envFeedbackMessage = err.message ?: "Địa chỉ máy chủ chưa hợp lệ.",
                                 isEnvFeedbackError = true
                             )
                         }
@@ -218,7 +219,7 @@ class ProfileViewModel(
                 environmentRepository.resetToDefault()
                 _uiState.update {
                     it.copy(
-                        envFeedbackMessage = "Đã khôi phục cấu hình môi trường mặc định.",
+                        envFeedbackMessage = "Đã khôi phục cài đặt máy chủ mặc định.",
                         isEnvFeedbackError = false
                     )
                 }

@@ -142,14 +142,14 @@ object ApiErrorMapper {
             in 500..599 -> NetworkResult.Error(
                 error = AppError.ServerError(
                     statusCode = effectiveCode,
-                    userMessage = backendMessage ?: "Máy chủ gặp sự cố ($effectiveCode). Vui lòng thử lại sau.",
+                    userMessage = backendMessage ?: "Máy chủ đang bận hoặc gặp sự cố. Vui lòng thử lại sau.",
                     traceId = traceId
                 ),
                 canRetry = true
             )
             else -> NetworkResult.Error(
                 error = AppError.Unknown(
-                    userMessage = backendMessage ?: "Lỗi HTTP $effectiveCode từ máy chủ."
+                    userMessage = backendMessage ?: "Không thể hoàn tất yêu cầu lúc này. Vui lòng thử lại sau."
                 ),
                 canRetry = effectiveCode >= 500
             )
@@ -170,7 +170,7 @@ object ApiErrorMapper {
             )
             is SSLException -> NetworkResult.Error(
                 error = AppError.Offline(
-                    userMessage = "Lỗi xác thực bảo mật TLS/HTTPS tới máy chủ (${t.message ?: "SSL error"})."
+                    userMessage = "Không thể thiết lập kết nối bảo mật tới máy chủ. Vui lòng kiểm tra lại mạng hoặc địa chỉ máy chủ."
                 ),
                 canRetry = true
             )
@@ -189,7 +189,7 @@ object ApiErrorMapper {
                 isLoginRequest = isLoginRequest
             )
             is SerializationException -> NetworkResult.Error(
-                error = AppError.Unknown("Dữ liệu phản hồi từ máy chủ không đúng định dạng JSON."),
+                error = AppError.Unknown("Dữ liệu phản hồi từ máy chủ chưa hợp lệ. Vui lòng thử lại sau."),
                 canRetry = false
             )
             is IOException -> NetworkResult.Error(
