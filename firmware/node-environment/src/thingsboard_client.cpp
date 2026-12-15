@@ -1,6 +1,8 @@
 #include "thingsboard_client.h"
 
 #include <ArduinoJson.h>
+#include <memory>
+#include <new>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -59,7 +61,17 @@ void ThingsBoardClient::begin() {
     if (provision_mgr_.status().device_name_mismatch_cleared) {
         Serial.println(F("[tb_auth] NVS device_name mismatch detected; cleared stale token"));
     }
-    Serial.println(F("[tb_auth] tip: send TB_RESET_AUTH via Serial to clear NVS token"));
+    Serial.print(F("[pki] provisioned="));
+    if (pki_signer_.isProvisioned()) {
+        const auto& mat = pki_signer_.material();
+        Serial.print(F("true sn="));
+        Serial.print(mat.serial_number);
+        Serial.print(F(" model="));
+        Serial.println(mat.model_code);
+    } else {
+        Serial.println(F("false (copy device_pki_provision.h to include/)"));
+    }
+    Serial.println(F("[tb_auth] commands: TB_RESET_AUTH | PKI_INFO | PKI_SIGN <nonce>"));
 }
 
 bool ThingsBoardClient::isConnected() {
@@ -86,6 +98,41 @@ void ThingsBoardClient::pollSerialAuthCommands() {
                 serial_cmd_buf_[serial_cmd_len_] = '\0';
                 if (strcmp(serial_cmd_buf_, "TB_RESET_AUTH") == 0) {
                     resetProvisionedCredentials();
+                } else if (strcmp(serial_cmd_buf_, "PKI_INFO") == 0) {
+                    if (!pki_signer_.isProvisioned()) {
+                        Serial.println(F("[pki] not provisioned (missing device_pki_provision.h)"));
+                    } else {
+                        const auto& mat = pki_signer_.material();
+                        Serial.print(F("[pki] sn="));
+                        Serial.print(mat.serial_number);
+                        Serial.print(F(" model="));
+                        Serial.print(mat.model_code);
+                        Serial.print(F(" cert_sn="));
+                        Serial.print(mat.cert_serial_hex != nullptr ? mat.cert_serial_hex : "");
+                        Serial.print(F(" dev_der="));
+                        Serial.print(static_cast<unsigned long>(mat.device_cert_der_len));
+                        Serial.print(F(" inter_der="));
+                        Serial.println(static_cast<unsigned long>(mat.intermediate_cert_der_len));
+                    }
+                } else if (strncmp(serial_cmd_buf_, "PKI_SIGN ", 9) == 0) {
+                    const char* nonce = serial_cmd_buf_ + 9;
+                    std::unique_ptr<char[]> json_buf(
+                        new (std::nothrow) char[pki_attestation::X509AttestationSigner::kRecommendedJsonBufSize]);
+                    bool self_ok = false;
+                    if (!json_buf) {
+                        Serial.println(F("[pki] out of memory building attestation JSON"));
+                    } else if (pki_signer_.buildAttestationJson(
+                                   nonce,
+                                   json_buf.get(),
+                                   pki_attestation::X509AttestationSigner::kRecommendedJsonBufSize,
+                                   &self_ok)) {
+                        Serial.print(F("[pki] self_verify="));
+                        Serial.println(self_ok ? F("PASS") : F("FAIL"));
+                        Serial.println(json_buf.get());
+                    } else {
+                        Serial.print(F("[pki] sign failed, mbedtls_err="));
+                        Serial.println(pki_signer_.lastMbedtlsError());
+                    }
                 }
                 serial_cmd_len_ = 0U;
             }

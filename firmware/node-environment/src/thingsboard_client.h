@@ -8,6 +8,7 @@
 #include "nvs_credential_store.h"
 #include "tb_provisioning.h"
 #include "thingsboard_config.h"
+#include "x509_attestation_signer.h"
 
 #if TB_EFFECTIVE_USE_TLS
 #include <WiFiClientSecure.h>
@@ -60,9 +61,10 @@ private:
     AutomationController* automation_ptr_ = nullptr;
     tb_auth::NvsCredentialStore nvs_store_;
     tb_auth::ProvisioningManager provision_mgr_;
+    pki_attestation::X509AttestationSigner pki_signer_;
 
     char client_id_[36]{};
-    char serial_cmd_buf_[32]{};
+    char serial_cmd_buf_[160]{};
     size_t serial_cmd_len_ = 0U;
     uint32_t last_tick_ms_ = 0UL;
 

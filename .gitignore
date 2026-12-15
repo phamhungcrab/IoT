@@ -48,6 +48,8 @@ credentials.json
 *private_key*
 *privkey*
 certs/private/
+device_pki_provision.h
+**/device_pki_provision.h
 
 # OS and editor temporary files
 .DS_Store
