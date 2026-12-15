@@ -19,6 +19,15 @@ import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.EnvironmentRepository
 import vn.edu.hust.smarthome.ui.components.consumerLabel
 
+data class EditProfileDialogState(
+    val isOpen: Boolean = false,
+    val fullName: String = "",
+    val email: String = "",
+    val fieldErrors: Map<String, String> = emptyMap(),
+    val generalError: AppError? = null,
+    val isSubmitting: Boolean = false
+)
+
 data class ChangePasswordDialogState(
     val isOpen: Boolean = false,
     val currentPassword: String = "",
@@ -33,6 +42,7 @@ data class ProfileUiState(
     val user: UserProfile? = null,
     val isRefreshingProfile: Boolean = false,
     val profileError: AppError? = null,
+    val editProfileDialog: EditProfileDialogState = EditProfileDialogState(),
     val changePasswordDialog: ChangePasswordDialogState = ChangePasswordDialogState(),
     val showLogoutAllConfirm: Boolean = false,
     val isLoggingOut: Boolean = false,
@@ -94,6 +104,100 @@ class ProfileViewModel(
 
     fun consumeSnackbar() {
         _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    // Edit Profile (PATCH /users/me)
+    fun openEditProfileDialog() {
+        val u = _uiState.value.user ?: return
+        _uiState.update {
+            it.copy(
+                editProfileDialog = EditProfileDialogState(
+                    isOpen = true,
+                    fullName = u.fullName,
+                    email = u.email
+                )
+            )
+        }
+    }
+
+    fun closeEditProfileDialog() {
+        _uiState.update {
+            it.copy(editProfileDialog = EditProfileDialogState(isOpen = false))
+        }
+    }
+
+    fun updateEditProfileForm(
+        transform: (EditProfileDialogState) -> EditProfileDialogState
+    ) {
+        _uiState.update {
+            it.copy(editProfileDialog = transform(it.editProfileDialog))
+        }
+    }
+
+    fun submitEditProfile() {
+        val dlg = _uiState.value.editProfileDialog
+        if (dlg.isSubmitting) return
+
+        val trimmedName = dlg.fullName.trim()
+        val trimmedEmail = dlg.email.trim()
+        val errors = mutableMapOf<String, String>()
+        if (trimmedName.isEmpty() || trimmedName.length > 120) {
+            errors["full_name"] = "Họ và tên phải từ 1 đến 120 ký tự."
+        }
+        if (trimmedEmail.isEmpty() || !trimmedEmail.contains("@") || !trimmedEmail.contains(".")) {
+            errors["email"] = "Vui lòng nhập địa chỉ email hợp lệ."
+        }
+
+        if (errors.isNotEmpty()) {
+            _uiState.update {
+                it.copy(
+                    editProfileDialog = dlg.copy(
+                        fieldErrors = errors,
+                        generalError = null
+                    )
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    editProfileDialog = dlg.copy(
+                        isSubmitting = true,
+                        fieldErrors = emptyMap(),
+                        generalError = null
+                    )
+                )
+            }
+            try {
+                when (val res = authRepository.updateMyProfile(fullName = trimmedName, email = trimmedEmail)) {
+                    is NetworkResult.Success -> {
+                        _uiState.update {
+                            it.copy(
+                                user = res.data,
+                                editProfileDialog = EditProfileDialogState(isOpen = false),
+                                snackbarMessage = "Đã cập nhật hồ sơ cá nhân."
+                            )
+                        }
+                    }
+                    is NetworkResult.Error -> {
+                        val fieldMap = (res.error as? AppError.ValidationError)?.fieldErrors.orEmpty()
+                        _uiState.update {
+                            it.copy(
+                                editProfileDialog = it.editProfileDialog.copy(
+                                    isSubmitting = false,
+                                    fieldErrors = fieldMap,
+                                    generalError = res.error
+                                )
+                            )
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            }
+        }
     }
 
     // Change Password

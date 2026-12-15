@@ -22,12 +22,17 @@ import vn.edu.hust.smarthome.domain.model.ConnectionStatus
 import vn.edu.hust.smarthome.domain.model.DerivedRoomSummary
 import vn.edu.hust.smarthome.domain.model.DeviceQueryFilter
 import vn.edu.hust.smarthome.domain.model.DeviceType
+import vn.edu.hust.smarthome.domain.model.HomeJoinRequest
+import vn.edu.hust.smarthome.domain.model.HomeMembership
 import vn.edu.hust.smarthome.domain.model.HomeRole
+import vn.edu.hust.smarthome.domain.model.JoinRequestStatus
+import vn.edu.hust.smarthome.domain.model.RoomInfo
 import vn.edu.hust.smarthome.domain.model.SessionState
 import vn.edu.hust.smarthome.domain.model.SmartDevice
 import vn.edu.hust.smarthome.domain.model.UserProfile
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.DeviceRepository
+import vn.edu.hust.smarthome.domain.repository.HomeRepository
 
 data class DashboardLiveSummary(
     val totalDevices: Int = 0,
@@ -40,9 +45,11 @@ data class DashboardLiveSummary(
 
 data class DashboardUiState(
     val user: UserProfile? = null,
+    val availableHomes: List<HomeMembership> = emptyList(),
     val selectedHomeId: Long? = null,
     val activeHomeName: String = "Ngôi nhà của tôi",
     val isHomeownerRole: Boolean = false,
+    val pendingMyJoinRequests: List<HomeJoinRequest> = emptyList(),
     val isLoading: Boolean = true,
     val isRefreshingProfile: Boolean = false,
     val autoRefreshEnabled: Boolean = true,
@@ -57,6 +64,7 @@ data class DashboardUiState(
 
 class DashboardViewModel(
     private val authRepository: AuthRepository,
+    private val homeRepository: HomeRepository,
     private val deviceRepository: DeviceRepository,
     initialMutationVersion: Int = 0
 ) : ViewModel() {
@@ -112,12 +120,13 @@ class DashboardViewModel(
                         else -> "Ngôi nhà của tôi"
                     }
                     val isHomeowner = user.isSystemAdmin ||
-                        (activeHome != null && (activeHome.homeRole == HomeRole.OWNER || activeHome.homeRole == HomeRole.ADMIN)) ||
+                        (activeHome != null && activeHome.homeRole.isHomeAdmin) ||
                         (effectiveHomeId != null && user.canControlDevice(effectiveHomeId))
 
                     _uiState.update {
                         it.copy(
                             user = user,
+                            availableHomes = if (user.isSystemAdmin) it.availableHomes else user.homes,
                             selectedHomeId = effectiveHomeId,
                             activeHomeName = homeName,
                             isHomeownerRole = isHomeowner
@@ -196,15 +205,29 @@ class DashboardViewModel(
         if (user.homes.isEmpty() && !user.isSystemAdmin) {
             rawDevices = emptyList()
             rawTotalElements = 0
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    devices = emptyList(),
-                    summary = DashboardLiveSummary(),
-                    rooms = emptyList(),
-                    error = null,
-                    lastSyncedLabel = currentTimeLabel()
-                )
+            loadJob?.cancel()
+            loadJob = viewModelScope.launch {
+                val pendingReqs = when (
+                    val reqRes = homeRepository.getMyJoinRequests(
+                        status = JoinRequestStatus.PENDING,
+                        page = 0,
+                        size = 10
+                    )
+                ) {
+                    is NetworkResult.Success -> reqRes.data.items.distinctBy { it.id }
+                    is NetworkResult.Error -> _uiState.value.pendingMyJoinRequests
+                }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        devices = emptyList(),
+                        pendingMyJoinRequests = pendingReqs,
+                        summary = DashboardLiveSummary(),
+                        rooms = emptyList(),
+                        error = null,
+                        lastSyncedLabel = currentTimeLabel()
+                    )
+                }
             }
             return
         }
@@ -215,36 +238,72 @@ class DashboardViewModel(
                 _uiState.update { it.copy(isLoading = true, error = null) }
             }
             try {
+                var effectiveAvailableHomes = if (user.isSystemAdmin) {
+                    _uiState.value.availableHomes
+                } else {
+                    user.homes
+                }
+                if (user.isSystemAdmin && (!silent || effectiveAvailableHomes.isEmpty())) {
+                    when (val homesRes = homeRepository.listHomes(page = 0, size = 50)) {
+                        is NetworkResult.Success -> {
+                            effectiveAvailableHomes = homesRes.data.items
+                                .distinctBy { it.id }
+                                .map { detail ->
+                                    HomeMembership(
+                                        homeId = detail.id,
+                                        homeName = detail.name,
+                                        homeRole = HomeRole.ADMIN
+                                    )
+                                }
+                        }
+                        is NetworkResult.Error -> Unit
+                    }
+                }
+
+                val selectedHome = _uiState.value.selectedHomeId
+                val roomsTargetHomeId = selectedHome
+                    ?: effectiveAvailableHomes.singleOrNull()?.homeId
+                val apiRooms: List<RoomInfo> = if (roomsTargetHomeId != null) {
+                    when (val roomsRes = homeRepository.getRooms(homeId = roomsTargetHomeId, page = 0, size = 50)) {
+                        is NetworkResult.Success -> roomsRes.data.items.distinctBy { it.id }
+                        is NetworkResult.Error -> emptyList()
+                    }
+                } else {
+                    emptyList()
+                }
+
                 val filter = DeviceQueryFilter(
-                    homeId = _uiState.value.selectedHomeId,
+                    homeId = selectedHome,
                     page = 0,
                     size = 100
                 )
                 when (val res = deviceRepository.getDevices(filter)) {
                     is NetworkResult.Success -> {
-                        rawDevices = res.data.items
+                        rawDevices = res.data.items.distinctBy { it.id }
                         rawTotalElements = res.data.totalElements.toInt()
                         val projected = deviceRepository.effectiveDevices(rawDevices)
                         val canCtrlAny = user.isSystemAdmin ||
                             projected.any { user.canControlHomeownerSecurity(it.homeId) } ||
-                            (_uiState.value.selectedHomeId?.let { user.canControlHomeownerSecurity(it) } == true)
+                            (selectedHome?.let { user.canControlHomeownerSecurity(it) } == true)
                         val resolvedHomeName = when {
-                            _uiState.value.selectedHomeId != null -> {
-                                user.homes.find { it.homeId == _uiState.value.selectedHomeId }?.homeName
+                            selectedHome != null -> {
+                                effectiveAvailableHomes.find { it.homeId == selectedHome }?.homeName
                                     ?: "Nhà thông minh"
                             }
-                            user.homes.size == 1 -> user.homes.first().homeName
+                            effectiveAvailableHomes.size == 1 -> effectiveAvailableHomes.first().homeName
                             projected.map { it.homeId }.distinct().size == 1 -> "Nhà Nhóm 9 - HUST"
                             else -> "Tất cả ngôi nhà"
                         }
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
+                                availableHomes = effectiveAvailableHomes,
+                                pendingMyJoinRequests = emptyList(),
                                 devices = projected,
                                 isHomeownerRole = canCtrlAny,
                                 activeHomeName = resolvedHomeName,
                                 summary = computeLiveSummary(projected, rawTotalElements),
-                                rooms = deriveRooms(projected),
+                                rooms = mergeRoomsWithDevices(apiRooms, projected),
                                 error = null,
                                 lastSyncedLabel = currentTimeLabel()
                             )
@@ -254,6 +313,7 @@ class DashboardViewModel(
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
+                                availableHomes = effectiveAvailableHomes,
                                 error = res.error,
                                 canRetry = res.canRetry
                             )
@@ -286,22 +346,42 @@ class DashboardViewModel(
         )
     }
 
-    private fun deriveRooms(items: List<SmartDevice>): List<DerivedRoomSummary> {
-        if (items.isEmpty()) return emptyList()
-        return items
-            .groupBy { it.roomId }
-            .map { (roomId, roomDevices) ->
-                val name = roomDevices.firstNotNullOfOrNull { d ->
-                    d.roomName?.takeIf { it.isNotBlank() }
-                } ?: if (roomId != null) "Phòng #$roomId" else "Chưa xếp phòng"
-                DerivedRoomSummary(
-                    roomId = roomId,
-                    displayName = name,
-                    totalDevices = roomDevices.size,
-                    onlineDevices = roomDevices.count { it.connectionStatus == ConnectionStatus.ONLINE }
-                )
-            }
-            .sortedWith(compareBy<DerivedRoomSummary> { it.roomId == null }.thenBy { it.displayName })
+    private fun mergeRoomsWithDevices(
+        apiRooms: List<RoomInfo>,
+        items: List<SmartDevice>
+    ): List<DerivedRoomSummary> {
+        if (apiRooms.isEmpty() && items.isEmpty()) return emptyList()
+        val devicesByRoom = items.groupBy { it.roomId }
+        val result = mutableListOf<DerivedRoomSummary>()
+        val coveredRoomIds = mutableSetOf<Long>()
+
+        apiRooms.forEach { room ->
+            coveredRoomIds += room.id
+            val roomDevs = devicesByRoom[room.id].orEmpty()
+            result += DerivedRoomSummary(
+                roomId = room.id,
+                displayName = room.name,
+                totalDevices = maxOf(room.deviceCount.toInt(), roomDevs.size),
+                onlineDevices = roomDevs.count { it.connectionStatus == ConnectionStatus.ONLINE }
+            )
+        }
+
+        devicesByRoom.forEach { (roomId, roomDevices) ->
+            if (roomId != null && roomId in coveredRoomIds) return@forEach
+            val name = roomDevices.firstNotNullOfOrNull { d ->
+                d.roomName?.takeIf { it.isNotBlank() }
+            } ?: if (roomId != null) "Phòng #$roomId" else "Chưa xếp phòng"
+            result += DerivedRoomSummary(
+                roomId = roomId,
+                displayName = name,
+                totalDevices = roomDevices.size,
+                onlineDevices = roomDevices.count { it.connectionStatus == ConnectionStatus.ONLINE }
+            )
+        }
+
+        return result.sortedWith(
+            compareBy<DerivedRoomSummary> { it.roomId == null }.thenBy { it.displayName }
+        )
     }
 
     private fun currentTimeLabel(): String =

@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
@@ -182,11 +183,9 @@ fun ProfileScreen(
                                     )
                                 }
                                 if (user.isSystemAdmin ||
-                                    user.homes.any {
-                                        it.homeRole == HomeRole.OWNER || it.homeRole == HomeRole.ADMIN
-                                    }
+                                    user.homes.any { it.homeRole.isHomeAdmin }
                                 ) {
-                                    HomeRoleBadge(role = HomeRole.OWNER)
+                                    HomeRoleBadge(role = HomeRole.ADMIN)
                                 } else if (user.homes.isNotEmpty()) {
                                     HomeRoleBadge(role = HomeRole.MEMBER)
                                 }
@@ -236,6 +235,21 @@ fun ProfileScreen(
                                         }
                                     }
                                 }
+                            }
+
+                            FilledTonalButton(
+                                onClick = viewModel::openEditProfileDialog,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                                Text("Chỉnh sửa hồ sơ")
                             }
 
                             if (onOpenHomesAndRooms != null) {
@@ -350,6 +364,15 @@ fun ProfileScreen(
         }
     }
 
+    if (uiState.editProfileDialog.isOpen) {
+        EditProfileDialog(
+            dialog = uiState.editProfileDialog,
+            onUpdate = viewModel::updateEditProfileForm,
+            onDismiss = viewModel::closeEditProfileDialog,
+            onSubmit = viewModel::submitEditProfile
+        )
+    }
+
     if (uiState.changePasswordDialog.isOpen) {
         ChangePasswordDialog(
             dialog = uiState.changePasswordDialog,
@@ -390,6 +413,85 @@ fun ProfileScreen(
             }
         )
     }
+}
+
+@Composable
+private fun EditProfileDialog(
+    dialog: EditProfileDialogState,
+    onUpdate: ((EditProfileDialogState) -> EditProfileDialogState) -> Unit,
+    onDismiss: () -> Unit,
+    onSubmit: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { if (!dialog.isSubmitting) onDismiss() },
+        title = { Text("Chỉnh sửa hồ sơ") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
+                if (dialog.generalError != null) {
+                    ErrorStateCard(error = dialog.generalError, canRetry = false)
+                }
+
+                OutlinedTextField(
+                    value = dialog.fullName,
+                    onValueChange = { v ->
+                        onUpdate {
+                            it.copy(
+                                fullName = v,
+                                fieldErrors = it.fieldErrors - "full_name"
+                            )
+                        }
+                    },
+                    enabled = !dialog.isSubmitting,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Họ và tên") },
+                    isError = dialog.fieldErrors.containsKey("full_name"),
+                    supportingText = dialog.fieldErrors["full_name"]?.let { m -> { Text(m) } }
+                )
+
+                OutlinedTextField(
+                    value = dialog.email,
+                    onValueChange = { v ->
+                        onUpdate {
+                            it.copy(
+                                email = v,
+                                fieldErrors = it.fieldErrors - "email"
+                            )
+                        }
+                    },
+                    enabled = !dialog.isSubmitting,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Email") },
+                    isError = dialog.fieldErrors.containsKey("email"),
+                    supportingText = dialog.fieldErrors["email"]?.let { m -> { Text(m) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onSubmit,
+                enabled = !dialog.isSubmitting,
+                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+            ) {
+                if (dialog.isSubmitting) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(stringResource(R.string.ui_action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !dialog.isSubmitting,
+                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+            ) {
+                Text(stringResource(R.string.ui_action_cancel))
+            }
+        }
+    )
 }
 
 @Composable

@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.DevicesOther
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shield
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.HomeRole
+import vn.edu.hust.smarthome.domain.model.JoinRequestStatus
 import vn.edu.hust.smarthome.domain.model.SensorHealth
 import vn.edu.hust.smarthome.domain.model.SystemRole
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
@@ -168,6 +171,13 @@ fun DeviceTypeBadge(
             contentColor = scheme.onTertiaryContainer,
             modifier = modifier
         )
+        DeviceType.OTHER -> SemanticPillBadge(
+            label = "Thiết bị khác",
+            icon = Icons.Default.DevicesOther,
+            containerColor = scheme.secondaryContainer,
+            contentColor = scheme.onSecondaryContainer,
+            modifier = modifier
+        )
         DeviceType.UNKNOWN -> SemanticPillBadge(
             label = "Thiết bị thông minh",
             icon = Icons.Default.Sensors,
@@ -201,19 +211,59 @@ fun HomeRoleBadge(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    when (role) {
-        HomeRole.OWNER, HomeRole.ADMIN -> SemanticPillBadge(
+    if (role.isHomeAdmin) {
+        SemanticPillBadge(
             label = "Chủ nhà",
             icon = Icons.Default.Home,
             containerColor = scheme.primaryContainer,
             contentColor = scheme.onPrimaryContainer,
             modifier = modifier
         )
-        HomeRole.MEMBER, HomeRole.UNKNOWN -> SemanticPillBadge(
+    } else {
+        SemanticPillBadge(
             label = "Thành viên",
             icon = Icons.Default.Person,
             containerColor = scheme.secondaryContainer,
             contentColor = scheme.onSecondaryContainer,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
+fun JoinRequestStatusBadge(
+    status: JoinRequestStatus,
+    modifier: Modifier = Modifier
+) {
+    val semantic = SmartHomeThemeTokens.semanticColors
+    val scheme = MaterialTheme.colorScheme
+    when (status) {
+        JoinRequestStatus.PENDING -> SemanticPillBadge(
+            label = "Đang chờ duyệt",
+            icon = Icons.Default.HourglassTop,
+            containerColor = semantic.warningContainer,
+            contentColor = semantic.onWarningContainer,
+            modifier = modifier
+        )
+        JoinRequestStatus.APPROVED -> SemanticPillBadge(
+            label = "Đã chấp nhận",
+            icon = Icons.Default.CheckCircle,
+            containerColor = semantic.onlineContainer,
+            contentColor = semantic.onOnlineContainer,
+            modifier = modifier
+        )
+        JoinRequestStatus.REJECTED -> SemanticPillBadge(
+            label = "Từ chối",
+            icon = Icons.Default.ErrorOutline,
+            containerColor = semantic.alertContainer,
+            contentColor = semantic.onAlertContainer,
+            modifier = modifier
+        )
+        JoinRequestStatus.CANCELLED, JoinRequestStatus.UNKNOWN -> SemanticPillBadge(
+            label = "Đã hủy",
+            icon = Icons.Default.Cancel,
+            containerColor = scheme.surfaceContainerHigh,
+            contentColor = scheme.onSurfaceVariant,
             modifier = modifier
         )
     }

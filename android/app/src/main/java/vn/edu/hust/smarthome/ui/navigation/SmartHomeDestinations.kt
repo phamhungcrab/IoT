@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,6 +46,12 @@ val SmartHomeTopLevelDestinations = listOf(
         navigateRoute = SmartHomeRoutes.DASHBOARD,
         labelRes = R.string.ui_nav_dashboard,
         icon = Icons.Default.Dashboard
+    ),
+    TopLevelDestination(
+        routePattern = SmartHomeRoutes.HOMES_ROOMS,
+        navigateRoute = SmartHomeRoutes.HOMES_ROOMS,
+        labelRes = R.string.ui_nav_homes,
+        icon = Icons.Default.Home
     ),
     TopLevelDestination(
         routePattern = SmartHomeRoutes.DEVICES_PATTERN,

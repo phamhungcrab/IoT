@@ -135,7 +135,7 @@ fun DeviceSummaryCard(
                 DeviceType.SECURITY -> SecurityQuickMetrics(
                     telemetry = device.securityTelemetry
                 )
-                DeviceType.UNKNOWN -> GenericQuickMetrics(device)
+                DeviceType.OTHER, DeviceType.UNKNOWN -> GenericQuickMetrics(device)
             }
 
             val lastSeenLabel = device.lastTelemetryTs ?: device.lastSeenAt

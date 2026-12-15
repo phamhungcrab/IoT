@@ -160,8 +160,7 @@ private fun AuthenticatedResponsiveShell(
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val isExpandedLayout = screenWidth >= SpacingTokens.AdaptiveBreakpoint
 
-    val isSubRoute = currentDestination?.route == SmartHomeRoutes.DEVICE_DETAIL_PATTERN ||
-        currentDestination?.route == SmartHomeRoutes.HOMES_ROOMS
+    val isSubRoute = currentDestination?.route == SmartHomeRoutes.DEVICE_DETAIL_PATTERN
 
     fun navigateTopLevel(destination: TopLevelDestination) {
         navController.navigate(destination.navigateRoute) {
@@ -191,8 +190,7 @@ private fun AuthenticatedResponsiveShell(
                 SmartHomeTopLevelDestinations.forEach { dest ->
                     val selected = currentDestination?.hierarchy?.any {
                         it.route == dest.routePattern
-                    } == true || (dest.routePattern == SmartHomeRoutes.PROFILE &&
-                        currentDestination?.route == SmartHomeRoutes.HOMES_ROOMS)
+                    } == true
                     NavigationRailItem(
                         selected = selected,
                         onClick = { navigateTopLevel(dest) },
@@ -262,6 +260,16 @@ private fun SmartHomeNavHost(
 ) {
     var devicesMutationVersion by rememberSaveable(userKey) { mutableIntStateOf(0) }
 
+    fun openTopRoute(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = SmartHomeRoutes.DASHBOARD
@@ -272,6 +280,7 @@ private fun SmartHomeNavHost(
                 factory = singleViewModelFactory {
                     DashboardViewModel(
                         authRepository = appContainer.authRepository,
+                        homeRepository = appContainer.homeRepository,
                         deviceRepository = appContainer.deviceRepository,
                         initialMutationVersion = devicesMutationVersion
                     )
@@ -300,6 +309,9 @@ private fun SmartHomeNavHost(
                         }
                         launchSingleTop = true
                     }
+                },
+                onOpenJoinHome = {
+                    openTopRoute(SmartHomeRoutes.HOMES_ROOMS)
                 }
             )
         }
@@ -322,9 +334,11 @@ private fun SmartHomeNavHost(
                 factory = singleViewModelFactory {
                     DevicesViewModel(
                         authRepository = appContainer.authRepository,
+                        homeRepository = appContainer.homeRepository,
                         deviceRepository = appContainer.deviceRepository,
                         initialRoomId = targetRoomId,
-                        initialMutationVersion = devicesMutationVersion
+                        initialMutationVersion = devicesMutationVersion,
+                        onDeviceMutated = { devicesMutationVersion++ }
                     )
                 }
             )
@@ -357,7 +371,7 @@ private fun SmartHomeNavHost(
             ProfileScreen(
                 viewModel = vm,
                 onOpenHomesAndRooms = {
-                    navController.navigate(SmartHomeRoutes.HOMES_ROOMS)
+                    openTopRoute(SmartHomeRoutes.HOMES_ROOMS)
                 }
             )
         }
@@ -368,8 +382,9 @@ private fun SmartHomeNavHost(
                 factory = singleViewModelFactory {
                     HomesRoomsViewModel(
                         authRepository = appContainer.authRepository,
-                        deviceRepository = appContainer.deviceRepository,
-                        initialMutationVersion = devicesMutationVersion
+                        homeRepository = appContainer.homeRepository,
+                        initialMutationVersion = devicesMutationVersion,
+                        onHomeOrRoomMutated = { devicesMutationVersion++ }
                     )
                 }
             )
@@ -393,8 +408,7 @@ private fun SmartHomeNavHost(
                         }
                         launchSingleTop = true
                     }
-                },
-                onNavigateBack = { navController.popBackStack() }
+                }
             )
         }
 
@@ -417,6 +431,7 @@ private fun SmartHomeNavHost(
                     DeviceDetailViewModel(
                         deviceId = decodedId,
                         authRepository = appContainer.authRepository,
+                        homeRepository = appContainer.homeRepository,
                         deviceRepository = appContainer.deviceRepository,
                         onDeviceMutated = { devicesMutationVersion++ }
                     )

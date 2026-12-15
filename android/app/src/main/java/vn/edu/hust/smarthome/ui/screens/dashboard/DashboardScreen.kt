@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +39,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -59,10 +63,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.edu.hust.smarthome.R
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.domain.model.DerivedRoomSummary
+import vn.edu.hust.smarthome.domain.model.JoinRequestStatus
 import vn.edu.hust.smarthome.ui.components.ConnectivityBanner
 import vn.edu.hust.smarthome.ui.components.DeviceSummaryCard
 import vn.edu.hust.smarthome.ui.components.EmptyStateCard
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
+import vn.edu.hust.smarthome.ui.components.JoinRequestStatusBadge
 import vn.edu.hust.smarthome.ui.components.SemanticPillBadge
 import vn.edu.hust.smarthome.ui.components.SkeletonCardList
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
@@ -76,7 +82,8 @@ fun DashboardScreen(
     viewModel: DashboardViewModel,
     onOpenDeviceDetail: (String) -> Unit,
     onOpenDevicesForRoom: (Long?) -> Unit,
-    onOpenAllDevices: () -> Unit
+    onOpenAllDevices: () -> Unit,
+    onOpenJoinHome: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
@@ -157,18 +164,98 @@ fun DashboardScreen(
             // Welcome Empty Home State for unassigned new accounts
             if (user != null && user.homes.isEmpty() && !user.isSystemAdmin) {
                 item(key = "no_home_assigned") {
-                    EmptyStateCard(
-                        icon = Icons.Default.Home,
-                        title = stringResource(R.string.ui_dashboard_no_home_title),
-                        description = "Tài khoản @${user.username} chưa được thêm vào ngôi nhà nào. Hãy nhờ Chủ nhà thêm bạn vào nhà để bắt đầu sử dụng.",
-                        supportingMetadata = "Mã tài khoản: #${user.id}",
-                        actionLabel = if (uiState.isRefreshingProfile) {
-                            "Đang tải lại…"
-                        } else {
-                            stringResource(R.string.ui_dashboard_refresh_profile)
-                        },
-                        onAction = viewModel::refreshProfileAndDevices
-                    )
+                    Card(
+                        shape = CornerTokens.Card,
+                        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
+                        border = BorderStroke(1.dp, scheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(SpacingTokens.lg),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Home,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.ui_dashboard_no_home_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = scheme.onSurface
+                                )
+                            }
+                            Text(
+                                text = "Tài khoản @${user.username} chưa tham gia ngôi nhà nào. Bạn có thể nhập Mã mời từ Chủ nhà để gửi yêu cầu tham gia ngay.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant
+                            )
+
+                            if (uiState.pendingMyJoinRequests.isNotEmpty()) {
+                                val pendingNames = uiState.pendingMyJoinRequests
+                                    .joinToString(", ") { it.homeName }
+                                Surface(
+                                    shape = CornerTokens.Input,
+                                    color = semantic.warningContainer,
+                                    contentColor = semantic.onWarningContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(SpacingTokens.sm),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        JoinRequestStatusBadge(status = JoinRequestStatus.PENDING)
+                                        Text(
+                                            text = "Đang chờ Chủ nhà duyệt yêu cầu tham gia: $pendingNames",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = onOpenJoinHome,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.GroupAdd,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                                Text("Xin vào ngôi nhà")
+                            }
+
+                            OutlinedButton(
+                                onClick = viewModel::refreshProfileAndDevices,
+                                enabled = !uiState.isRefreshingProfile,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                                Text(
+                                    if (uiState.isRefreshingProfile) {
+                                        "Đang tải lại…"
+                                    } else {
+                                        stringResource(R.string.ui_dashboard_refresh_profile)
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
                 if (uiState.error != null) {
                     item(key = "no_home_error") {
@@ -235,7 +322,8 @@ fun DashboardScreen(
                                 )
                             }
 
-                            if (user.homes.size > 1 || (user.isSystemAdmin && user.homes.isNotEmpty())) {
+                            val homesList = uiState.availableHomes.distinctBy { it.homeId }
+                            if (homesList.size > 1 || (user.isSystemAdmin && homesList.isNotEmpty())) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -250,7 +338,7 @@ fun DashboardScreen(
                                             modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                         )
                                     }
-                                    user.homes.forEach { membership ->
+                                    homesList.forEach { membership ->
                                         FilterChip(
                                             selected = uiState.selectedHomeId == membership.homeId,
                                             onClick = { viewModel.selectHome(membership.homeId) },
@@ -355,7 +443,36 @@ fun DashboardScreen(
                 }
             }
 
-            // Loading / Error / Empty / Rooms & Quick Device Controls
+            if (uiState.rooms.isNotEmpty()) {
+                item(key = "derived_rooms_section") {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
+                        Text(
+                            text = "Phòng trong nhà (${uiState.rooms.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurface
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                        ) {
+                            uiState.rooms.forEach { room ->
+                                QuickRoomCard(
+                                    room = room,
+                                    onClick = {
+                                        if (room.roomId != null) {
+                                            onOpenDevicesForRoom(room.roomId)
+                                        } else {
+                                            onOpenAllDevices()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Loading / Error / Empty / Device Status Cards
             when {
                 uiState.isLoading && uiState.devices.isEmpty() -> {
                     item(key = "loading_skeleton") {
@@ -383,35 +500,6 @@ fun DashboardScreen(
                     }
                 }
                 else -> {
-                    if (uiState.rooms.isNotEmpty()) {
-                        item(key = "derived_rooms_section") {
-                            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
-                                Text(
-                                    text = "Phòng trong nhà (${uiState.rooms.size})",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = scheme.onSurface
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-                                ) {
-                                    uiState.rooms.forEach { room ->
-                                        QuickRoomCard(
-                                            room = room,
-                                            onClick = {
-                                                if (room.roomId != null) {
-                                                    onOpenDevicesForRoom(room.roomId)
-                                                } else {
-                                                    onOpenAllDevices()
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     item(key = "devices_header") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -432,9 +520,10 @@ fun DashboardScreen(
                         }
                     }
 
+                    val uniqueDevices = uiState.devices.distinctBy { it.id }
                     items(
-                        items = uiState.devices,
-                        key = { it.id }
+                        items = uniqueDevices,
+                        key = { "dash_device_${it.id}" }
                     ) { device ->
                         DeviceSummaryCard(
                             device = device,
