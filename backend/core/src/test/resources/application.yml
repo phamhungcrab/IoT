@@ -28,6 +28,12 @@ spring:
     baseline-on-migrate: true
     validate-on-migrate: true
 
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 3s
+
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
 
@@ -42,10 +48,15 @@ smarthome:
       security-alerts: smarthome.security.alerts
   thingsboard:
     base-url: https://thingsboard.cloud
+    api-key: test-api-key
     username: test@example.com
     password: test-password
     webhook-secret: test-webhook-secret-32chars-minimum
+    mqtt-host: mqtt.smarthome.test
+    mqtt-port: 1883
     rpc-timeout-ms: 1800
+  pki:
+    challenge-ttl-seconds: 180
   jwt:
     secret: qA7lAzXJ83HEN6x2Qs1WDAQ9fvL/+rWvaz0Ez2SiHg91hmV3Jl9Rl6XRoCOjWy4mowbBYRRP6GAANS/AwS2wgg==
     access-expiration-ms: 900000
@@ -53,3 +64,7 @@ smarthome:
   cors:
     allowed-origins:
       - http://localhost:3000
+  iot-platform:
+    thingboard:
+      url: https://thingsboard.cloud
+      api-key: test-api-key

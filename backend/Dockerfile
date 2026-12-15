@@ -6,6 +6,7 @@ COPY gradle ./gradle
 COPY build-logic ./build-logic
 COPY common ./common
 COPY core ./core
+COPY pki-cli ./pki-cli
 
 RUN chmod +x gradlew && ./gradlew :core:bootJar --no-daemon
 

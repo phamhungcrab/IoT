@@ -6,3 +6,16 @@ build
 .idea
 
 .env
+.pki-secrets/
+**/device_pki_provision.h
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.der
+*.csr
+*private_key*
+*privkey*
+certs/private/

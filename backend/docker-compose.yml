@@ -7,7 +7,7 @@ services:
     hostname: smarthome-postgres
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "${POSTGRES_EXTERNAL_PORT:-5433}:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -23,6 +23,29 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis:
+    image: redis:7-alpine
+    container_name: smarthome-redis
+    hostname: smarthome-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - smarthome-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
     logging:
       driver: "json-file"
       options:
@@ -100,6 +123,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
       kafka:
         condition: service_healthy
     environment:
@@ -108,18 +133,26 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
       SERVER_PORT: ${SERVER_PORT}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       TB_CLOUD_BASE_URL: ${TB_CLOUD_BASE_URL}
+      TB_CLOUD_API_KEY: ${TB_CLOUD_API_KEY}
       TB_CLOUD_USERNAME: ${TB_CLOUD_USERNAME}
       TB_CLOUD_PASSWORD: ${TB_CLOUD_PASSWORD}
       TB_WEBHOOK_SECRET: ${TB_WEBHOOK_SECRET}
+      TB_MQTT_HOST: ${TB_MQTT_HOST:-mqtt.thingsboard.cloud}
+      TB_MQTT_PORT: ${TB_MQTT_PORT:-1883}
+      PKI_ROOT_CA_CERT_PATH: ${PKI_ROOT_CA_CERT_PATH:-}
       JWT_SECRET: ${JWT_SECRET}
       JWT_ACCESS_EXPIRY_MS: ${JWT_ACCESS_EXPIRY_MS}
       JWT_REFRESH_EXPIRY_MS: ${JWT_REFRESH_EXPIRY_MS}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
     networks:
       - smarthome-net
+    volumes:
+      - ./.pki-secrets/root/root-ca.cert.pem:/app/certs/root-ca.cert.pem:ro
     logging:
       driver: "json-file"
       options:
@@ -147,6 +180,9 @@ networks:
 volumes:
   postgres-data:
     name: smarthome-postgres-data
+    driver: local
+  redis-data:
+    name: smarthome-redis-data
     driver: local
   kafka-data:
     name: smarthome-kafka-data

@@ -17,6 +17,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.security.SecureRandom;
 import java.time.Instant;
 
 @Entity
@@ -27,6 +28,10 @@ import java.time.Instant;
 @AllArgsConstructor
 @Builder
 public class HomeEntity {
+
+    private static final String INVITE_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final int INVITE_CODE_LENGTH = 8;
+    private static final SecureRandom INVITE_RANDOM = new SecureRandom();
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -41,6 +46,9 @@ public class HomeEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_id", nullable = false)
     private UserEntity owner;
+
+    @Column(name = "invite_code", nullable = false, unique = true, length = 16)
+    private String inviteCode;
 
     @Column(name = "tb_customer_id", length = 64)
     private String tbCustomerId;
@@ -60,6 +68,17 @@ public class HomeEntity {
         if (this.updatedAt == null) {
             this.updatedAt = now;
         }
+        if (this.inviteCode == null || this.inviteCode.isBlank()) {
+            this.inviteCode = generateInviteCode();
+        }
+    }
+
+    public static String generateInviteCode() {
+        StringBuilder sb = new StringBuilder(INVITE_CODE_LENGTH);
+        for (int i = 0; i < INVITE_CODE_LENGTH; i++) {
+            sb.append(INVITE_CODE_CHARS.charAt(INVITE_RANDOM.nextInt(INVITE_CODE_CHARS.length())));
+        }
+        return sb.toString();
     }
 
     @PreUpdate

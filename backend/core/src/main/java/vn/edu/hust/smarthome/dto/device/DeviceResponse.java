@@ -40,6 +40,15 @@ public class DeviceResponse {
     @JsonProperty("tb_device_name")
     private String tbDeviceName;
 
+    @JsonProperty("serial_number")
+    private String serialNumber;
+
+    @JsonProperty("model_code")
+    private String modelCode;
+
+    @JsonProperty("cert_serial_number")
+    private String certSerialNumber;
+
     @JsonProperty("device_type")
     private DeviceType deviceType;
 
@@ -57,6 +66,9 @@ public class DeviceResponse {
 
     @JsonProperty("last_seen_at")
     private Instant lastSeenAt;
+
+    @JsonProperty("provisioned_at")
+    private Instant provisionedAt;
 
     @JsonProperty("created_at")
     private Instant createdAt;

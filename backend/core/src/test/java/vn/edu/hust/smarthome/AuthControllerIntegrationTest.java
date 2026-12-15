@@ -120,7 +120,7 @@ class AuthControllerIntegrationTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.user.username").value("owner"))
                 .andExpect(jsonPath("$.data.user.homes[0].home_id").value(1))
-                .andExpect(jsonPath("$.data.user.homes[0].home_role").value("OWNER"))
+                .andExpect(jsonPath("$.data.user.homes[0].home_role").value("ADMIN"))
                 .andReturn();
 
         String accessToken = JsonPath.read(loginRes.getResponse().getContentAsString(), "$.data.access_token");

@@ -10,8 +10,12 @@ pluginManagement {
 }
 
 dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     repositories {
         mavenCentral()
+        maven {
+            url = uri("https://repo.thingsboard.io/artifactory/libs-release-public")
+        }
     }
 }
 
@@ -21,5 +25,6 @@ plugins {
 
 include(
     ":common",
-    ":core"
+    ":core",
+    ":pki-cli"
 )
