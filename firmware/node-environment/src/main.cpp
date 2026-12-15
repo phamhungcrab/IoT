@@ -340,6 +340,7 @@ void setup() {
     g_light_begin_ok = g_light_driver.begin();
     g_wifi_manager.begin(g_wifi_adapter);
     g_tb_client.begin();
+    g_tb_client.loadPersistedThresholds(g_automation);
     logBootBanner();
     g_last_heartbeat_ms = millis();
 }

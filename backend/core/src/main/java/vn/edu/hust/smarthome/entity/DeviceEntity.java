@@ -55,6 +55,27 @@ public class DeviceEntity {
     @Column(name = "tb_device_name", nullable = false, unique = true, length = 100)
     private String tbDeviceName;
 
+    @Column(name = "serial_number", nullable = false, unique = true, length = 64)
+    private String serialNumber;
+
+    @Column(name = "model_code", nullable = false, length = 64)
+    private String modelCode;
+
+    @Column(name = "cert_serial_number", nullable = false, unique = true, length = 128)
+    private String certSerialNumber;
+
+    @Column(name = "issuer_cert_serial", nullable = false, length = 128)
+    private String issuerCertSerial;
+
+    @Column(name = "cert_fingerprint_sha256", nullable = false, length = 64)
+    private String certFingerprintSha256;
+
+    @Column(name = "cert_not_after", nullable = false)
+    private Instant certNotAfter;
+
+    @Column(name = "provisioned_at", nullable = false, updatable = false)
+    private Instant provisionedAt;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "device_type", nullable = false, length = 30)
     private DeviceType deviceType;
@@ -86,6 +107,9 @@ public class DeviceEntity {
         }
         if (this.updatedAt == null) {
             this.updatedAt = now;
+        }
+        if (this.provisionedAt == null) {
+            this.provisionedAt = now;
         }
         if (this.connectionStatus == null) {
             this.connectionStatus = ConnectionStatus.OFFLINE;

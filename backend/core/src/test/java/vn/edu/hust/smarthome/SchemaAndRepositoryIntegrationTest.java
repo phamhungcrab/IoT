@@ -1,10 +1,12 @@
 package vn.edu.hust.smarthome;
 
+import jakarta.persistence.EntityManager;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hust.smarthome.config.SmarthomeProperties;
@@ -13,13 +15,16 @@ import vn.edu.hust.smarthome.entity.ControlLogEntity;
 import vn.edu.hust.smarthome.entity.DeviceEntity;
 import vn.edu.hust.smarthome.entity.DeviceLatestStateEntity;
 import vn.edu.hust.smarthome.entity.HomeEntity;
+import vn.edu.hust.smarthome.entity.RevokedCertificateEntity;
 import vn.edu.hust.smarthome.entity.SecurityAlertEntity;
 import vn.edu.hust.smarthome.entity.UserEntity;
 import vn.edu.hust.smarthome.entity.enums.AlertSeverity;
 import vn.edu.hust.smarthome.entity.enums.AlertType;
+import vn.edu.hust.smarthome.entity.enums.ConnectionStatus;
 import vn.edu.hust.smarthome.entity.enums.ControlStatus;
 import vn.edu.hust.smarthome.entity.enums.DeviceType;
 import vn.edu.hust.smarthome.entity.enums.HomeRole;
+import vn.edu.hust.smarthome.entity.enums.RevokedCertLevel;
 import vn.edu.hust.smarthome.entity.enums.SecurityMode;
 import vn.edu.hust.smarthome.entity.enums.SystemRole;
 import vn.edu.hust.smarthome.repository.AutomationConfigRepository;
@@ -28,6 +33,7 @@ import vn.edu.hust.smarthome.repository.DeviceLatestStateRepository;
 import vn.edu.hust.smarthome.repository.DeviceRepository;
 import vn.edu.hust.smarthome.repository.HomeMemberRepository;
 import vn.edu.hust.smarthome.repository.HomeRepository;
+import vn.edu.hust.smarthome.repository.RevokedCertificateRepository;
 import vn.edu.hust.smarthome.repository.SecurityAlertRepository;
 import vn.edu.hust.smarthome.repository.TelemetryJdbcBatchRepository;
 import vn.edu.hust.smarthome.repository.TelemetryRecordRepository;
@@ -35,6 +41,7 @@ import vn.edu.hust.smarthome.repository.UserRepository;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -43,6 +50,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
+@Import(TestPkiFixtures.TestIntegrationConfig.class)
 class SchemaAndRepositoryIntegrationTest {
 
     @Autowired
@@ -76,10 +84,16 @@ class SchemaAndRepositoryIntegrationTest {
     private SecurityAlertRepository securityAlertRepository;
 
     @Autowired
+    private RevokedCertificateRepository revokedCertificateRepository;
+
+    @Autowired
     private KafkaAdmin kafkaAdmin;
 
     @Autowired
     private SmarthomeProperties properties;
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Test
     void flywaySeedDataAndHibernateSchemaValidation_Succeed() {
@@ -96,16 +110,15 @@ class SchemaAndRepositoryIntegrationTest {
         Long homeId = ownerHomes.get(0).getId();
 
         assertTrue(homeMemberRepository.existsByHomeIdAndUserIdAndHomeRoleIn(
-                homeId, owner.getId(), List.of(HomeRole.OWNER, HomeRole.ADMIN)
+                homeId, owner.getId(), List.of(HomeRole.ADMIN)
         ));
         assertFalse(homeMemberRepository.existsByHomeIdAndUserIdAndHomeRoleIn(
-                homeId, member.getId(), List.of(HomeRole.OWNER, HomeRole.ADMIN)
+                homeId, member.getId(), List.of(HomeRole.ADMIN)
         ));
 
-        DeviceEntity nodeA = deviceRepository.findByTbDeviceName("node-a").orElseThrow();
-        DeviceEntity nodeB = deviceRepository.findByTbDeviceName("node-b").orElseThrow();
-        assertEquals(DeviceType.ENVIRONMENT, nodeA.getDeviceType());
-        assertEquals(DeviceType.SECURITY, nodeB.getDeviceType());
+        // Zero pre-seeded devices on fresh boot (devices must undergo X.509 provisioning)
+        assertTrue(deviceRepository.findByTbDeviceName("node-a").isEmpty());
+        assertTrue(deviceRepository.findByTbDeviceName("node-b").isEmpty());
 
         AutomationConfigEntity config = automationConfigRepository.findByHomeId(homeId).orElseThrow();
         assertEquals(SecurityMode.HOME, config.getSecurityMode());
@@ -114,10 +127,50 @@ class SchemaAndRepositoryIntegrationTest {
     @Test
     @Transactional
     void jsonbEntitiesAndJdbcBatchTelemetry_PersistAndAggregateCorrectly() {
-        DeviceEntity nodeA = deviceRepository.findById("node-a").orElseThrow();
-        DeviceEntity nodeB = deviceRepository.findById("node-b").orElseThrow();
         UserEntity owner = userRepository.findByUsername("owner").orElseThrow();
         HomeEntity home = homeRepository.findById(1L).orElseThrow();
+
+        DeviceEntity nodeA = deviceRepository.saveAndFlush(DeviceEntity.builder()
+                .id("schema-node-a")
+                .home(home)
+                .name("Schema Node A")
+                .tbDeviceId("00000000-0000-0000-0000-00000000010a")
+                .tbDeviceName("schema-node-a")
+                .serialNumber("schema-node-a")
+                .modelCode("ENV_NODE_V1")
+                .certSerialNumber("AA01")
+                .issuerCertSerial("CA01")
+                .certFingerprintSha256("0".repeat(64))
+                .certNotAfter(Instant.now().plus(365, ChronoUnit.DAYS))
+                .deviceType(DeviceType.ENVIRONMENT)
+                .connectionStatus(ConnectionStatus.OFFLINE)
+                .clientAttributes(new HashMap<>())
+                .build());
+        deviceLatestStateRepository.saveAndFlush(DeviceLatestStateEntity.builder()
+                .device(nodeA)
+                .telemetryJson(new HashMap<>())
+                .build());
+
+        DeviceEntity nodeB = deviceRepository.saveAndFlush(DeviceEntity.builder()
+                .id("schema-node-b")
+                .home(home)
+                .name("Schema Node B")
+                .tbDeviceId("00000000-0000-0000-0000-00000000010b")
+                .tbDeviceName("schema-node-b")
+                .serialNumber("schema-node-b")
+                .modelCode("SEC_NODE_V1")
+                .certSerialNumber("AA02")
+                .issuerCertSerial("CA01")
+                .certFingerprintSha256("1".repeat(64))
+                .certNotAfter(Instant.now().plus(365, ChronoUnit.DAYS))
+                .deviceType(DeviceType.SECURITY)
+                .connectionStatus(ConnectionStatus.OFFLINE)
+                .clientAttributes(new HashMap<>())
+                .build());
+        deviceLatestStateRepository.saveAndFlush(DeviceLatestStateEntity.builder()
+                .device(nodeB)
+                .telemetryJson(new HashMap<>())
+                .build());
 
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         telemetryJdbcBatchRepository.upsertLatestState(
@@ -125,6 +178,7 @@ class SchemaAndRepositoryIntegrationTest {
                 "{\"temperature_c\":29.5,\"humidity_pct\":64.0,\"lamp_on\":true}",
                 now
         );
+        entityManager.clear();
 
         DeviceLatestStateEntity latest = deviceLatestStateRepository.findById(nodeA.getId()).orElseThrow();
         assertEquals(29.5, ((Number) latest.getTelemetryJson().get("temperature_c")).doubleValue(), 0.001);
@@ -168,6 +222,13 @@ class SchemaAndRepositoryIntegrationTest {
                 .build());
         assertNotNull(alert.getId());
         assertFalse(alert.getAcknowledged());
+
+        RevokedCertificateEntity revoked = revokedCertificateRepository.saveAndFlush(RevokedCertificateEntity.builder()
+                .certSerialNumber("DEADBEAF01")
+                .certLevel(RevokedCertLevel.INTERMEDIATE_CA)
+                .reason("Schema test revocation")
+                .build());
+        assertTrue(revokedCertificateRepository.existsById(revoked.getCertSerialNumber()));
     }
 
     @Test

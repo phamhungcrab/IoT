@@ -8,8 +8,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,25 +25,28 @@ import vn.edu.hust.smarthome.common.api.response.ApiResponse;
 import vn.edu.hust.smarthome.common.i18n.I18nMessages;
 import vn.edu.hust.smarthome.config.OpenApiConfig;
 import vn.edu.hust.smarthome.dto.common.PageResponse;
-import vn.edu.hust.smarthome.dto.device.CreateDeviceRequest;
 import vn.edu.hust.smarthome.dto.device.DeviceResponse;
 import vn.edu.hust.smarthome.dto.device.PatchDeviceRequest;
+import vn.edu.hust.smarthome.dto.device.RotateDeviceTokenResponse;
 import vn.edu.hust.smarthome.dto.device.UpdateDeviceRequest;
 import vn.edu.hust.smarthome.entity.enums.ConnectionStatus;
 import vn.edu.hust.smarthome.entity.enums.DeviceType;
 import vn.edu.hust.smarthome.security.UserPrincipal;
+import vn.edu.hust.smarthome.service.DeviceProvisioningService;
 import vn.edu.hust.smarthome.service.DeviceService;
 
 @RestController
 @RequestMapping("/smarthome/api/v1/devices")
 @RequiredArgsConstructor
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH_SCHEME)
-@Tag(name = "Devices", description = "API CRUD và truy vấn thiết bị IoT (Node A, Node B) kèm trạng thái telemetry mới nhất")
+@Tag(name = "Devices", description = "API truy vấn, cập nhật, xoay vòng token và unbind thiết bị IoT đã xác thực X.509")
 public class DeviceController {
 
     private final DeviceService deviceService;
+    private final DeviceProvisioningService deviceProvisioningService;
 
     @GetMapping
+    @PreAuthorize("hasRole('ADMIN') or (#homeId == null ? hasRole('USER') : @homePerm.canAccessHome(principal, #homeId))")
     @Operation(summary = "Danh sách thiết bị có phân trang và lọc theo nhà, phòng, loại, trạng thái")
     public ResponseEntity<ApiResponse<PageResponse<DeviceResponse>>> listDevices(
             @AuthenticationPrincipal UserPrincipal currentUser,
@@ -61,6 +64,7 @@ public class DeviceController {
     }
 
     @GetMapping("/{deviceId}")
+    @PreAuthorize("hasRole('ADMIN') or @homePerm.canAccessDevice(principal, #deviceId)")
     @Operation(summary = "Lấy chi tiết thiết bị theo ID")
     public ResponseEntity<ApiResponse<DeviceResponse>> getDevice(
             @AuthenticationPrincipal UserPrincipal currentUser,
@@ -70,19 +74,9 @@ public class DeviceController {
         return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("common.get_info_success"), response));
     }
 
-    @PostMapping
-    @Operation(summary = "Đăng ký thiết bị mới (ROLE_ADMIN / OWNER / ADMIN)")
-    public ResponseEntity<ApiResponse<DeviceResponse>> createDevice(
-            @AuthenticationPrincipal UserPrincipal currentUser,
-            @Valid @RequestBody CreateDeviceRequest request
-    ) {
-        DeviceResponse response = deviceService.createDevice(currentUser, request);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success(I18nMessages.msg("device.create.success"), response, HttpStatus.CREATED));
-    }
-
     @PutMapping("/{deviceId}")
-    @Operation(summary = "Cập nhật toàn phần thông tin thiết bị (ROLE_ADMIN / OWNER / ADMIN)")
+    @PreAuthorize("hasRole('ADMIN') or @homePerm.canManageDevice(principal, #deviceId)")
+    @Operation(summary = "Cập nhật tên và phòng đặt thiết bị (ROLE_ADMIN / Home ADMIN)")
     public ResponseEntity<ApiResponse<DeviceResponse>> updateDevice(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @PathVariable String deviceId,
@@ -93,7 +87,8 @@ public class DeviceController {
     }
 
     @PatchMapping("/{deviceId}")
-    @Operation(summary = "Cập nhật từng phần thông tin thiết bị (ROLE_ADMIN / OWNER / ADMIN)")
+    @PreAuthorize("hasRole('ADMIN') or @homePerm.canManageDevice(principal, #deviceId)")
+    @Operation(summary = "Cập nhật từng phần tên hoặc phòng đặt thiết bị (ROLE_ADMIN / Home ADMIN)")
     public ResponseEntity<ApiResponse<DeviceResponse>> patchDevice(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @PathVariable String deviceId,
@@ -103,8 +98,20 @@ public class DeviceController {
         return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("device.update.success"), response));
     }
 
+    @PostMapping("/{deviceId}/rotate-token")
+    @PreAuthorize("hasRole('ADMIN') or @homePerm.canManageDevice(principal, #deviceId)")
+    @Operation(summary = "Xoay vòng ThingsBoard ACCESS_TOKEN cho thiết bị (ROLE_ADMIN / Home ADMIN)")
+    public ResponseEntity<ApiResponse<RotateDeviceTokenResponse>> rotateDeviceToken(
+            @AuthenticationPrincipal UserPrincipal currentUser,
+            @PathVariable String deviceId
+    ) {
+        RotateDeviceTokenResponse response = deviceProvisioningService.rotateDeviceToken(currentUser, deviceId);
+        return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("device.token.rotate_success"), response));
+    }
+
     @DeleteMapping("/{deviceId}")
-    @Operation(summary = "Xóa thiết bị (chỉ ROLE_ADMIN / OWNER)")
+    @PreAuthorize("hasRole('ADMIN') or @homePerm.canManageDevice(principal, #deviceId)")
+    @Operation(summary = "Unbind thiết bị khỏi nhà và thu hồi ACCESS_TOKEN trên ThingsBoard (ROLE_ADMIN / Home ADMIN)")
     public ResponseEntity<ApiResponse<Void>> deleteDevice(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @PathVariable String deviceId

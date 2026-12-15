@@ -25,6 +25,14 @@ public class JavaConventionsPlugin implements Plugin<Project> {
                 .mavenCentral();
 
         project.getTasks()
+                .withType(org.gradle.api.tasks.compile.JavaCompile.class)
+                .configureEach(compile -> {
+                    if (!compile.getOptions().getCompilerArgs().contains("-parameters")) {
+                        compile.getOptions().getCompilerArgs().add("-parameters");
+                    }
+                });
+
+        project.getTasks()
                 .withType(Test.class)
                 .configureEach(test ->
                         test.useJUnitPlatform()

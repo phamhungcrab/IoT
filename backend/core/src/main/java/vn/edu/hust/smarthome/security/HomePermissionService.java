@@ -2,26 +2,28 @@ package vn.edu.hust.smarthome.security;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+import vn.edu.hust.smarthome.common.api.exception.ResourceNotFoundException;
+import vn.edu.hust.smarthome.entity.DeviceEntity;
 import vn.edu.hust.smarthome.entity.HomeMemberEntity;
 import vn.edu.hust.smarthome.entity.enums.HomeRole;
-import vn.edu.hust.smarthome.entity.enums.SystemRole;
-import vn.edu.hust.smarthome.exception.ForbiddenException;
+import vn.edu.hust.smarthome.repository.DeviceRepository;
 import vn.edu.hust.smarthome.repository.HomeMemberRepository;
+import vn.edu.hust.smarthome.repository.HomeRepository;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 @Component("homePerm")
 @RequiredArgsConstructor
 public class HomePermissionService {
 
-    private static final Set<HomeRole> MANAGE_ROLES = Set.of(HomeRole.OWNER, HomeRole.ADMIN);
+    private static final Set<HomeRole> MANAGE_ROLES = Set.of(HomeRole.ADMIN);
 
+    private final HomeRepository homeRepository;
     private final HomeMemberRepository homeMemberRepository;
-
-    public boolean isSystemAdmin(UserPrincipal user) {
-        return user != null && user.getSystemRole() == SystemRole.ROLE_ADMIN;
-    }
+    private final DeviceRepository deviceRepository;
 
     public List<Long> getAccessibleHomeIds(UserPrincipal user) {
         if (user == null) {
@@ -33,54 +35,54 @@ public class HomePermissionService {
                 .toList();
     }
 
+    public Optional<HomeRole> getHomeRole(Long userId, Long homeId) {
+        if (userId == null || homeId == null) {
+            return Optional.empty();
+        }
+        return homeMemberRepository.findByHomeIdAndUserId(homeId, userId)
+                .map(HomeMemberEntity::getHomeRole);
+    }
+
+    @Transactional(readOnly = true)
     public boolean canAccessHome(UserPrincipal user, Long homeId) {
         if (user == null || homeId == null) {
             return false;
         }
-        if (isSystemAdmin(user)) {
-            return true;
+        if (!homeRepository.existsById(homeId)) {
+            throw new ResourceNotFoundException("Home", "id", homeId);
         }
-        return homeMemberRepository.findByHomeIdAndUserId(homeId, user.getId()).isPresent();
+        return homeMemberRepository.existsByHomeIdAndUserId(homeId, user.getId());
     }
 
+    @Transactional(readOnly = true)
     public boolean canManageHome(UserPrincipal user, Long homeId) {
         if (user == null || homeId == null) {
             return false;
         }
-        if (isSystemAdmin(user)) {
-            return true;
+        if (!homeRepository.existsById(homeId)) {
+            throw new ResourceNotFoundException("Home", "id", homeId);
         }
         return homeMemberRepository.existsByHomeIdAndUserIdAndHomeRoleIn(homeId, user.getId(), MANAGE_ROLES);
     }
 
-    public boolean isHomeOwner(UserPrincipal user, Long homeId) {
-        if (user == null || homeId == null) {
+    @Transactional(readOnly = true)
+    public boolean canAccessDevice(UserPrincipal user, String deviceId) {
+        if (user == null || deviceId == null) {
             return false;
         }
-        if (isSystemAdmin(user)) {
-            return true;
-        }
-        return homeMemberRepository.findByHomeIdAndUserId(homeId, user.getId())
-                .map(HomeMemberEntity::getHomeRole)
-                .filter(role -> role == HomeRole.OWNER)
-                .isPresent();
+        DeviceEntity device = deviceRepository.findById(deviceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Device", "id", deviceId));
+        return homeMemberRepository.existsByHomeIdAndUserId(device.getHome().getId(), user.getId());
     }
 
-    public void assertCanAccessHome(UserPrincipal user, Long homeId) {
-        if (!canAccessHome(user, homeId)) {
-            throw new ForbiddenException("error.access_denied");
+    @Transactional(readOnly = true)
+    public boolean canManageDevice(UserPrincipal user, String deviceId) {
+        if (user == null || deviceId == null) {
+            return false;
         }
-    }
-
-    public void assertCanManageHome(UserPrincipal user, Long homeId) {
-        if (!canManageHome(user, homeId)) {
-            throw new ForbiddenException("error.access_denied");
-        }
-    }
-
-    public void assertIsHomeOwner(UserPrincipal user, Long homeId) {
-        if (!isHomeOwner(user, homeId)) {
-            throw new ForbiddenException("error.access_denied");
-        }
+        DeviceEntity device = deviceRepository.findById(deviceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Device", "id", deviceId));
+        return homeMemberRepository.existsByHomeIdAndUserIdAndHomeRoleIn(
+                device.getHome().getId(), user.getId(), MANAGE_ROLES);
     }
 }

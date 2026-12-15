@@ -17,10 +17,15 @@ dependencies {
     implementation(libs.spring.boot.starter.actuator)
     implementation(libs.spring.boot.starter.kafka)
     implementation(libs.spring.boot.starter.flyway)
+    implementation(libs.spring.boot.starter.data.redis)
 
     implementation(libs.flyway.core)
     implementation(libs.flyway.postgresql)
     runtimeOnly(libs.postgresql)
+
+    implementation(libs.org.thingsboard.client)
+    implementation(libs.bcprov.jdk18on)
+    implementation(libs.bcpkix.jdk18on)
 
     implementation(libs.io.opentelemetry.api)
 
