@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
@@ -35,13 +36,13 @@ import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -50,6 +51,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -78,6 +80,7 @@ import vn.edu.hust.smarthome.R
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.EnvironmentTelemetry
+import vn.edu.hust.smarthome.domain.model.RoomInfo
 import vn.edu.hust.smarthome.domain.model.SecurityTelemetry
 import vn.edu.hust.smarthome.domain.model.SmartDevice
 import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
@@ -87,6 +90,7 @@ import vn.edu.hust.smarthome.ui.components.ErrorStateCard
 import vn.edu.hust.smarthome.ui.components.SensorHealthBadge
 import vn.edu.hust.smarthome.ui.components.SkeletonCardList
 import vn.edu.hust.smarthome.ui.components.TelemetrySessionChart
+import vn.edu.hust.smarthome.ui.screens.devices.IssuedDeviceTokenDialog
 import vn.edu.hust.smarthome.ui.components.formatDateOnly
 import vn.edu.hust.smarthome.ui.components.formatDateTimeFriendly
 import vn.edu.hust.smarthome.ui.components.formatOperationMode
@@ -108,6 +112,12 @@ fun DeviceDetailScreen(
     val sessionSamples by viewModel.sessionSamples.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.isDeleted) {
+        if (uiState.isDeleted) {
+            onNavigateBack()
+        }
+    }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
@@ -241,7 +251,9 @@ fun DeviceDetailScreen(
                         ManagementAndInfoCard(
                             device = device,
                             canManageDevice = uiState.canControlSecurityAndManage,
-                            onOpenRenameAndMove = viewModel::openRenameAndMoveDialog
+                            onOpenRenameAndMove = viewModel::openRenameAndMoveDialog,
+                            onOpenRotateToken = { viewModel.toggleRotateTokenConfirm(true) },
+                            onOpenDeleteDevice = { viewModel.toggleDeleteDeviceConfirm(true) }
                         )
                     }
                 }
@@ -252,13 +264,104 @@ fun DeviceDetailScreen(
     if (uiState.renameMoveDialog.isOpen) {
         RenameAndMoveDeviceDialog(
             dialog = uiState.renameMoveDialog,
-            currentRoomLabel = uiState.device?.roomName?.takeIf { it.isNotBlank() }
-                ?: "Chưa xếp phòng",
+            availableRooms = uiState.availableRooms,
             onUpdateName = viewModel::updateRenameText,
-            onUpdateRoomText = viewModel::updateRoomText,
-            onToggleUnassigned = viewModel::toggleUnassignedRoom,
+            onSelectRoom = viewModel::selectRenameMoveRoom,
             onSave = viewModel::submitRenameAndMove,
             onDismiss = viewModel::closeRenameAndMoveDialog
+        )
+    }
+
+    if (uiState.showRotateTokenConfirm) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.isRotatingToken) viewModel.toggleRotateTokenConfirm(false)
+            },
+            title = { Text("Cấp lại mã kết nối thiết bị?") },
+            text = {
+                Text(
+                    "Mã kết nối cũ của thiết bị sẽ bị thu hồi ngay lập tức. Bạn sẽ cần nạp Mã kết nối mới vào thiết bị để tiếp tục gửi số liệu."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = viewModel::confirmRotateDeviceToken,
+                    enabled = !uiState.isRotatingToken,
+                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) {
+                    if (uiState.isRotatingToken) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text("Cấp lại mã mới")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.toggleRotateTokenConfirm(false) },
+                    enabled = !uiState.isRotatingToken,
+                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) {
+                    Text(stringResource(R.string.ui_action_cancel))
+                }
+            }
+        )
+    }
+
+    uiState.rotatedTokenResult?.let { rotated ->
+        IssuedDeviceTokenDialog(
+            title = "Đã cấp Mã kết nối mới",
+            deviceLabel = uiState.device?.name ?: rotated.deviceId,
+            accessToken = rotated.accessToken,
+            mqttEndpoint = "${rotated.mqttHost}:${rotated.mqttPort}",
+            onDismiss = viewModel::dismissRotatedToken,
+            onCopiedFeedback = viewModel::showSnackbar
+        )
+    }
+
+    if (uiState.showDeleteDeviceConfirm) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.isDeletingDevice) viewModel.toggleDeleteDeviceConfirm(false)
+            },
+            title = { Text("Gỡ thiết bị khỏi ngôi nhà?") },
+            text = {
+                Text(
+                    "Thiết bị \"${uiState.device?.name ?: uiState.deviceId}\" sẽ bị gỡ khỏi ngôi nhà và thu hồi quyền kết nối."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = viewModel::confirmDeleteDevice,
+                    enabled = !uiState.isDeletingDevice,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = scheme.error,
+                        contentColor = scheme.onError
+                    ),
+                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) {
+                    if (uiState.isDeletingDevice) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text("Gỡ thiết bị")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.toggleDeleteDeviceConfirm(false) },
+                    enabled = !uiState.isDeletingDevice,
+                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) {
+                    Text(stringResource(R.string.ui_action_cancel))
+                }
+            }
         )
     }
 }
@@ -476,9 +579,9 @@ private fun PendingDeviceControlCard(
                     }
                 }
 
-                DeviceType.UNKNOWN -> {
+                DeviceType.OTHER, DeviceType.UNKNOWN -> {
                     Text(
-                        text = "Thiết bị chưa khai báo nhóm điều khiển.",
+                        text = "Thiết bị sẽ hỗ trợ bảng điều khiển ngay khi máy chủ mở kết nối.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant
                     )
@@ -613,7 +716,7 @@ private fun CurrentTelemetryStatusCard(
             when (device.deviceType) {
                 DeviceType.ENVIRONMENT -> EnvironmentMetricsContent(device.environmentTelemetry)
                 DeviceType.SECURITY -> SecurityMetricsContent(device.securityTelemetry)
-                DeviceType.UNKNOWN -> {
+                DeviceType.OTHER, DeviceType.UNKNOWN -> {
                     Text(
                         text = if (device.rawTelemetry.isEmpty()) {
                             "Chưa có số liệu cảm biến"
@@ -871,7 +974,9 @@ private fun StatusInfoTile(
 private fun ManagementAndInfoCard(
     device: SmartDevice,
     canManageDevice: Boolean,
-    onOpenRenameAndMove: () -> Unit
+    onOpenRenameAndMove: () -> Unit,
+    onOpenRotateToken: () -> Unit,
+    onOpenDeleteDevice: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     val uptimeMs = device.environmentTelemetry?.uptimeMs ?: device.securityTelemetry?.uptimeMs
@@ -930,12 +1035,17 @@ private fun ManagementAndInfoCard(
                 "Phòng",
                 device.roomName?.takeIf { it.isNotBlank() } ?: "Chưa xếp phòng"
             )
+            if (!device.serialNumber.isNullOrBlank()) {
+                KeyValueRow("Mã Serial", device.serialNumber)
+            }
             KeyValueRow("Mã thiết bị", device.id)
             KeyValueRow("Cập nhật gần nhất", formatDateTimeFriendly(lastUpdated))
             uptimeMs?.let { ms ->
                 KeyValueRow("Thời gian hoạt động", formatUptime(ms))
             }
-            if (!device.createdAt.isNullOrBlank()) {
+            if (!device.provisionedAt.isNullOrBlank()) {
+                KeyValueRow("Ngày kích hoạt", formatDateTimeFriendly(device.provisionedAt))
+            } else if (!device.createdAt.isNullOrBlank()) {
                 KeyValueRow("Ngày thêm thiết bị", formatDateOnly(device.createdAt))
             }
 
@@ -954,6 +1064,37 @@ private fun ManagementAndInfoCard(
                     )
                     Spacer(modifier = Modifier.width(SpacingTokens.xs))
                     Text("Đổi tên & Chuyển phòng")
+                }
+
+                OutlinedButton(
+                    onClick = onOpenRotateToken,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.VpnKey,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                    Text("Cấp lại mã kết nối")
+                }
+
+                TextButton(
+                    onClick = onOpenDeleteDevice,
+                    colors = ButtonDefaults.textButtonColors(contentColor = scheme.error),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                    Text("Gỡ thiết bị")
                 }
             }
         }
@@ -985,13 +1126,13 @@ private fun KeyValueRow(label: String, value: String) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RenameAndMoveDeviceDialog(
     dialog: RenameAndMoveDialogState,
-    currentRoomLabel: String,
+    availableRooms: List<RoomInfo>,
     onUpdateName: (String) -> Unit,
-    onUpdateRoomText: (String) -> Unit,
-    onToggleUnassigned: (Boolean) -> Unit,
+    onSelectRoom: (Long?) -> Unit,
     onSave: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1016,42 +1157,38 @@ private fun RenameAndMoveDeviceDialog(
                 )
 
                 Text(
-                    text = "Phòng hiện tại: $currentRoomLabel",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Chọn phòng trong nhà",
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                OutlinedTextField(
-                    value = dialog.roomIdText,
-                    onValueChange = onUpdateRoomText,
-                    enabled = !dialog.unassignedChecked && !dialog.isSubmitting,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Mã phòng") },
-                    isError = dialog.roomError != null,
-                    supportingText = dialog.roomError?.let { m -> { Text(m) } },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                        .clickable(enabled = !dialog.isSubmitting) {
-                            onToggleUnassigned(!dialog.unassignedChecked)
-                        },
-                    verticalAlignment = Alignment.CenterVertically
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
                 ) {
-                    Checkbox(
-                        checked = dialog.unassignedChecked,
-                        onCheckedChange = { onToggleUnassigned(it) },
-                        enabled = !dialog.isSubmitting
+                    FilterChip(
+                        selected = dialog.selectedRoomId == null,
+                        onClick = { onSelectRoom(null) },
+                        enabled = !dialog.isSubmitting,
+                        label = { Text("Chưa xếp phòng") },
+                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                     )
-                    Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                    Text(
-                        text = "Chưa xếp vào phòng nào",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    availableRooms.distinctBy { it.id }.forEach { room ->
+                        FilterChip(
+                            selected = dialog.selectedRoomId == room.id,
+                            onClick = { onSelectRoom(room.id) },
+                            enabled = !dialog.isSubmitting,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.MeetingRoom,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(room.name) },
+                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                        )
+                    }
                 }
             }
         },

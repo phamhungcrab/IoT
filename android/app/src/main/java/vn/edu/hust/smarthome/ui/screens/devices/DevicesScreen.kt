@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MeetingRoom
@@ -99,6 +100,20 @@ fun DevicesScreen(
                     }
                 },
                 actions = {
+                    if (uiState.canAddDevice) {
+                        FilledTonalButton(
+                            onClick = viewModel::openProvisionWizard,
+                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Thêm thiết bị")
+                        }
+                    }
                     IconButton(
                         onClick = viewModel::loadFirstPage,
                         modifier = Modifier.defaultMinSize(
@@ -136,7 +151,8 @@ fun DevicesScreen(
                 span = { GridItemSpan(maxLineSpan) }
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
-                    if (user != null && (user.homes.size > 1 || (user.isSystemAdmin && user.homes.isNotEmpty()))) {
+                    val homesList = uiState.availableHomes.distinctBy { it.homeId }
+                    if (user != null && (homesList.size > 1 || (user.isSystemAdmin && homesList.isNotEmpty()))) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -151,7 +167,7 @@ fun DevicesScreen(
                                     modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                 )
                             }
-                            user.homes.forEach { h ->
+                            homesList.forEach { h ->
                                 FilterChip(
                                     selected = uiState.selectedHomeId == h.homeId,
                                     onClick = { viewModel.selectHome(h.homeId) },
@@ -278,6 +294,17 @@ fun DevicesScreen(
                             modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                         )
                         FilterChip(
+                            selected = uiState.filterDeviceType == DeviceType.OTHER,
+                            onClick = {
+                                viewModel.setDeviceTypeFilter(
+                                    if (uiState.filterDeviceType == DeviceType.OTHER) null
+                                    else DeviceType.OTHER
+                                )
+                            },
+                            label = { Text("Thiết bị khác") },
+                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                        )
+                        FilterChip(
                             selected = uiState.filterConnectionStatus == ConnectionStatus.ONLINE,
                             onClick = {
                                 viewModel.setConnectionStatusFilter(
@@ -382,19 +409,30 @@ fun DevicesScreen(
                                 },
                                 description = if (uiState.hasActiveFilters) {
                                     "Hãy thử từ khóa khác hoặc bỏ bớt bộ lọc đang chọn."
+                                } else if (uiState.canAddDevice) {
+                                    "Nhấn \"Thêm thiết bị\" để kích hoạt và kết nối thiết bị thông minh mới vào nhà."
                                 } else {
                                     "Các thiết bị thông minh của ngôi nhà sẽ tự động hiển thị tại đây."
                                 },
-                                actionLabel = if (uiState.hasActiveFilters) "Xóa bộ lọc" else null,
-                                onAction = if (uiState.hasActiveFilters) viewModel::clearAllFilters else null
+                                actionLabel = when {
+                                    uiState.hasActiveFilters -> "Xóa bộ lọc"
+                                    uiState.canAddDevice -> "+ Thêm thiết bị"
+                                    else -> null
+                                },
+                                onAction = when {
+                                    uiState.hasActiveFilters -> viewModel::clearAllFilters
+                                    uiState.canAddDevice -> viewModel::openProvisionWizard
+                                    else -> null
+                                }
                             )
                         }
                     }
                 }
                 else -> {
+                    val uniqueDevices = uiState.devices.distinctBy { it.id }
                     items(
-                        items = uiState.devices,
-                        key = { it.id }
+                        items = uniqueDevices,
+                        key = { "device_grid_${it.id}" }
                     ) { device ->
                         DeviceSummaryCard(
                             device = device,
@@ -442,5 +480,36 @@ fun DevicesScreen(
                 }
             }
         }
+    }
+
+    if (uiState.provisionWizard.isOpen) {
+        ProvisionDeviceWizardDialog(
+            wizard = uiState.provisionWizard,
+            writableHomes = uiState.writableHomes,
+            roomsForTargetHome = uiState.wizardRooms,
+            onSelectHome = viewModel::selectWizardTargetHome,
+            onUpdateSerial = viewModel::updateWizardSerial,
+            onRequestChallenge = viewModel::requestProvisionChallenge,
+            onGoToStep = viewModel::goToWizardStep,
+            onUpdateDeviceName = viewModel::updateWizardDeviceName,
+            onSelectRoom = viewModel::selectWizardRoom,
+            onPastePayloadJson = viewModel::pasteDeviceAttestationJson,
+            onToggleManualFields = viewModel::toggleWizardManualFields,
+            onUpdateManualField = viewModel::updateWizardManualFields,
+            onSubmitRegister = viewModel::submitRegisterDeviceX509,
+            onDismiss = viewModel::closeProvisionWizard,
+            onCopiedFeedback = viewModel::showSnackbar
+        )
+    }
+
+    uiState.issuedCredentials?.let { (devName, creds) ->
+        IssuedDeviceTokenDialog(
+            title = "Đã thêm thiết bị thành công",
+            deviceLabel = devName.ifBlank { creds.serialNumber },
+            accessToken = creds.accessToken,
+            mqttEndpoint = "${creds.mqttHost}:${creds.mqttPort}",
+            onDismiss = viewModel::dismissIssuedCredentials,
+            onCopiedFeedback = viewModel::showSnackbar
+        )
     }
 }
