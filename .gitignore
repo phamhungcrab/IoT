@@ -37,6 +37,8 @@ credentials.json
 **/credentials.json
 
 # Private keys, keystores, and sensitive certificate material
+.pki-secrets/
+**/device_pki_provision.h
 *.key
 *.pem
 *.p12
