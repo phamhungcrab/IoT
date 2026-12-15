@@ -19,14 +19,17 @@ import vn.edu.hust.smarthome.core.result.NetworkResult
 import vn.edu.hust.smarthome.data.local.SessionTokenStore
 import vn.edu.hust.smarthome.data.local.resolveSelectedHomeId
 import vn.edu.hust.smarthome.data.remote.api.SmartHomeAuthApi
+import vn.edu.hust.smarthome.data.remote.api.SmartHomeUserApi
 import vn.edu.hust.smarthome.data.remote.dto.ChangePasswordRequestDto
 import vn.edu.hust.smarthome.data.remote.dto.LoginRequestDto
 import vn.edu.hust.smarthome.data.remote.dto.LogoutRequestDto
 import vn.edu.hust.smarthome.data.remote.dto.RegisterRequestDto
+import vn.edu.hust.smarthome.data.remote.dto.UpdateMyProfileRequestDto
 import vn.edu.hust.smarthome.data.remote.error.ApiErrorMapper
 import vn.edu.hust.smarthome.data.remote.mapper.toDomain
 import vn.edu.hust.smarthome.domain.model.SessionState
 import vn.edu.hust.smarthome.domain.model.UserProfile
+import vn.edu.hust.smarthome.domain.model.UserSummary
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 
 class AuthRepositoryImpl(
@@ -34,7 +37,8 @@ class AuthRepositoryImpl(
     private val tokenStore: SessionTokenStore,
     private val activeOriginProvider: () -> String = { AppEnvironment.PRODUCTION.defaultOriginUrl },
     private val onClearSessionArtifacts: () -> Unit = {},
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val userApi: SmartHomeUserApi? = null
 ) : AuthRepository {
 
     private val persistenceScope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -176,6 +180,61 @@ class AuthRepositoryImpl(
 
     override suspend fun refreshProfile(): NetworkResult<UserProfile> = withContext(ioDispatcher) {
         refreshProfileInternal()
+    }
+
+    override suspend fun updateMyProfile(
+        fullName: String?,
+        email: String?
+    ): NetworkResult<UserProfile> = withContext(ioDispatcher) {
+        val api = userApi ?: return@withContext NetworkResult.Error(
+            error = AppError.Unknown("Dịch vụ hồ sơ người dùng chưa được khởi tạo."),
+            canRetry = false
+        )
+        ApiErrorMapper.executeWrapped(
+            isLoginRequest = false,
+            onUnauthorizedSession = { reason -> handleSessionExpired(reason) },
+            call = {
+                api.updateMyProfile(
+                    UpdateMyProfileRequestDto(
+                        email = email?.trim()?.takeIf { it.isNotEmpty() },
+                        fullName = fullName?.trim()?.takeIf { it.isNotEmpty() }
+                    )
+                )
+            },
+            mapper = { userDto ->
+                val user = userDto.toDomain()
+                val authState = _sessionState.value as? SessionState.Authenticated
+                val currentSelected = if (authState != null) {
+                    authState.selectedHomeId
+                } else {
+                    tokenStore.readSession()?.selectedHomeId
+                }
+                val resolvedHomeId = resolveSelectedHomeId(
+                    user = user,
+                    candidateHomeId = currentSelected,
+                    preserveAdminAllHomes = currentSelected == null
+                )
+                tokenStore.updateUserAndSelectedHome(user, resolvedHomeId)
+                _sessionState.value = SessionState.Authenticated(
+                    user = user,
+                    selectedHomeId = resolvedHomeId
+                )
+                user
+            }
+        )
+    }
+
+    override suspend fun lookupUser(identifier: String): NetworkResult<UserSummary> = withContext(ioDispatcher) {
+        val api = userApi ?: return@withContext NetworkResult.Error(
+            error = AppError.Unknown("Dịch vụ tra cứu người dùng chưa được khởi tạo."),
+            canRetry = false
+        )
+        ApiErrorMapper.executeWrapped(
+            isLoginRequest = false,
+            onUnauthorizedSession = { reason -> handleSessionExpired(reason) },
+            call = { api.lookupUser(identifier = identifier.trim()) },
+            mapper = { it.toDomain() }
+        )
     }
 
     private suspend fun refreshProfileInternal(): NetworkResult<UserProfile> {

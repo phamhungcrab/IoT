@@ -204,7 +204,7 @@ class DtoAndTelemetryMapperTest {
     }
 
     @Test
-    fun `user RBAC matrix matches OWNER ADMIN MEMBER and ROLE_ADMIN rules`() {
+    fun `user RBAC matrix matches Backend v2 ADMIN MEMBER legacy OWNER and unknown enum fallback`() {
         val rawUser = """
             {
               "id": 7,
@@ -214,9 +214,10 @@ class DtoAndTelemetryMapperTest {
               "system_role": "ROLE_USER",
               "is_active": true,
               "homes": [
-                {"home_id": 1, "home_name": "Home Owner", "home_role": "OWNER"},
+                {"home_id": 1, "home_name": "Legacy Owner Home", "home_role": "OWNER"},
                 {"home_id": 2, "home_name": "Home Admin", "home_role": "ADMIN"},
-                {"home_id": 3, "home_name": "Home Member", "home_role": "MEMBER"}
+                {"home_id": 3, "home_name": "Home Member", "home_role": "MEMBER"},
+                {"home_id": 4, "home_name": "Future Role Home", "home_role": "GUEST_VIEWER"}
               ]
             }
         """.trimIndent()
@@ -227,13 +228,73 @@ class DtoAndTelemetryMapperTest {
         ).toDomain()
 
         assertEquals(HomeRole.OWNER, user.homes[0].homeRole)
+        assertTrue(user.homes[0].homeRole.isHomeAdmin)
         assertTrue(user.canCreateOrEditDevice(1L))
         assertTrue(user.canDeleteDevice(1L))
+        assertTrue(user.canControlDevice(1L))
 
-        assertTrue(user.canCreateOrEditDevice(2L))
-        assertFalse("Home ADMIN cannot delete devices (only OWNER or ROLE_ADMIN)", user.canDeleteDevice(2L))
+        assertEquals(HomeRole.ADMIN, user.homes[1].homeRole)
+        assertTrue(user.homes[1].homeRole.isHomeAdmin)
+        assertTrue(user.homes[1].canWriteDevices)
+        assertTrue(user.homes[1].canDeleteDevices)
+        assertTrue("Backend v2 Home ADMIN (Chủ nhà) can create/edit/control/delete devices", user.canCreateOrEditDevice(2L))
+        assertTrue("Backend v2 Home ADMIN (Chủ nhà) can delete devices", user.canDeleteDevice(2L))
+        assertTrue(user.canControlDevice(2L))
 
-        assertFalse("Home MEMBER is strictly read-only", user.canCreateOrEditDevice(3L))
-        assertFalse(user.canDeleteDevice(3L))
+        assertEquals(HomeRole.MEMBER, user.homes[2].homeRole)
+        assertFalse(user.homes[2].homeRole.isHomeAdmin)
+        assertFalse("Home MEMBER cannot write devices", user.canCreateOrEditDevice(3L))
+        assertFalse("Home MEMBER cannot delete devices", user.canDeleteDevice(3L))
+        assertFalse(user.canControlDevice(3L))
+
+        assertEquals(HomeRole.UNKNOWN, user.homes[3].homeRole)
+        assertFalse(user.homes[3].homeRole.isHomeAdmin)
+        assertFalse(user.canCreateOrEditDevice(4L))
+        assertFalse(user.canDeleteDevice(4L))
+    }
+
+    @Test
+    fun `DeviceResponseDto maps Backend v2 DeviceType OTHER unknown enum fallback and X509 provisioning metadata`() {
+        val otherDeviceJson = """
+            {
+              "id": "x509-node-other",
+              "home_id": 2,
+              "room_id": 15,
+              "room_name": "Phòng Làm Việc",
+              "name": "Cổng Zigbee X509",
+              "tb_device_id": "tb-zigbee-1",
+              "tb_device_name": "HUST-Zigbee-1",
+              "device_type": "OTHER",
+              "connection_status": "ONLINE",
+              "serial_number": "SN-ESP32-2026-009",
+              "model_code": "HUST-GW-V2",
+              "cert_serial_number": "04A8F19C22B0",
+              "provisioned_at": "2026-12-15T10:20:30Z"
+            }
+        """.trimIndent()
+
+        val otherDomain = SmartHomeJson.decodeFromString(DeviceResponseDto.serializer(), otherDeviceJson).toDomain()
+        assertEquals(DeviceType.OTHER, otherDomain.deviceType)
+        assertEquals("SN-ESP32-2026-009", otherDomain.serialNumber)
+        assertEquals("HUST-GW-V2", otherDomain.modelCode)
+        assertEquals("04A8F19C22B0", otherDomain.certSerialNumber)
+        assertEquals("2026-12-15T10:20:30Z", otherDomain.provisionedAt)
+
+        val unknownTypeJson = """
+            {
+              "id": "future-node",
+              "home_id": 2,
+              "name": "Thiết bị Thế hệ Mới",
+              "tb_device_id": "tb-future-1",
+              "tb_device_name": "Future1",
+              "device_type": "ENERGY_METER_V3",
+              "connection_status": "SLEEPING"
+            }
+        """.trimIndent()
+        val unknownDomain = SmartHomeJson.decodeFromString(DeviceResponseDto.serializer(), unknownTypeJson).toDomain()
+        assertEquals(DeviceType.UNKNOWN, unknownDomain.deviceType)
+        assertEquals(ConnectionStatus.UNKNOWN, unknownDomain.connectionStatus)
+        assertNull(unknownDomain.serialNumber)
+        assertNull(unknownDomain.provisionedAt)
     }
 }

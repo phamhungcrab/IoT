@@ -9,7 +9,11 @@ import vn.edu.hust.smarthome.domain.model.DeviceQueryFilter
 import vn.edu.hust.smarthome.domain.model.HomeAutomationDraft
 import vn.edu.hust.smarthome.domain.model.PagedResult
 import vn.edu.hust.smarthome.domain.model.PatchDeviceInput
+import vn.edu.hust.smarthome.domain.model.ProvisionChallenge
+import vn.edu.hust.smarthome.domain.model.ProvisionedDeviceCredentials
 import vn.edu.hust.smarthome.domain.model.RealtimeFeedEvent
+import vn.edu.hust.smarthome.domain.model.RegisterX509DeviceInput
+import vn.edu.hust.smarthome.domain.model.RotatedDeviceToken
 import vn.edu.hust.smarthome.domain.model.SmartDevice
 import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
 import vn.edu.hust.smarthome.domain.model.UpdateDeviceInput
@@ -25,6 +29,9 @@ interface DeviceRepository {
     suspend fun updateDevice(deviceId: String, input: UpdateDeviceInput): NetworkResult<SmartDevice>
     suspend fun patchDevice(deviceId: String, input: PatchDeviceInput): NetworkResult<SmartDevice>
     suspend fun deleteDevice(deviceId: String): NetworkResult<Unit>
+    suspend fun requestProvisionChallenge(homeId: Long, serialNumber: String): NetworkResult<ProvisionChallenge>
+    suspend fun registerDeviceX509(homeId: Long, input: RegisterX509DeviceInput): NetworkResult<ProvisionedDeviceCredentials>
+    suspend fun rotateDeviceToken(deviceId: String): NetworkResult<RotatedDeviceToken>
     fun observeSessionSamples(deviceId: String): StateFlow<List<TelemetrySamplePoint>>
     fun clearSessionSamples() {}
 

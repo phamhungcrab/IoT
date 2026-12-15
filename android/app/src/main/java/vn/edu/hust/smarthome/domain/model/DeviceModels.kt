@@ -1,6 +1,6 @@
 package vn.edu.hust.smarthome.domain.model
 
-enum class DeviceType { ENVIRONMENT, SECURITY, UNKNOWN }
+enum class DeviceType { ENVIRONMENT, SECURITY, OTHER, UNKNOWN }
 enum class ConnectionStatus { ONLINE, OFFLINE, UNKNOWN }
 enum class SensorHealth { OK, DEGRADED, FAULT, UNKNOWN }
 
@@ -56,7 +56,11 @@ data class SmartDevice(
     val lastSeenAt: String?,
     val createdAt: String?,
     val updatedAt: String?,
-    val isTelemetryStale: Boolean
+    val isTelemetryStale: Boolean,
+    val serialNumber: String? = null,
+    val modelCode: String? = null,
+    val certSerialNumber: String? = null,
+    val provisionedAt: String? = null
 )
 
 data class TelemetrySamplePoint(
@@ -106,19 +110,13 @@ data class CreateDeviceInput(
 
 data class UpdateDeviceInput(
     val name: String,
-    val tbDeviceId: String,
-    val tbDeviceName: String,
-    val deviceType: DeviceType,
-    val roomId: Long?
+    val roomId: Long? = null
 )
 
 data class PatchDeviceInput(
     val name: String? = null,
     val roomId: Long? = null,
-    val clearRoom: Boolean? = null,
-    val tbDeviceId: String? = null,
-    val tbDeviceName: String? = null,
-    val deviceType: DeviceType? = null
+    val clearRoom: Boolean? = null
 )
 
 data class ServerHealthStatus(

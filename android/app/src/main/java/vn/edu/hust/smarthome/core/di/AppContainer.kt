@@ -17,6 +17,8 @@ import vn.edu.hust.smarthome.data.local.SharedPrefsEnvironmentStore
 import vn.edu.hust.smarthome.data.remote.SmartHomeJson
 import vn.edu.hust.smarthome.data.remote.api.SmartHomeAuthApi
 import vn.edu.hust.smarthome.data.remote.api.SmartHomeDeviceApi
+import vn.edu.hust.smarthome.data.remote.api.SmartHomeHomeRoomApi
+import vn.edu.hust.smarthome.data.remote.api.SmartHomeUserApi
 import vn.edu.hust.smarthome.data.remote.auth.TokenAuthenticator
 import vn.edu.hust.smarthome.data.remote.interceptor.AuthHeaderInterceptor
 import vn.edu.hust.smarthome.data.remote.interceptor.DynamicBaseUrlInterceptor
@@ -24,13 +26,16 @@ import vn.edu.hust.smarthome.data.remote.interceptor.RedactingLoggingInterceptor
 import vn.edu.hust.smarthome.data.repository.AuthRepositoryImpl
 import vn.edu.hust.smarthome.data.repository.DeviceRepositoryImpl
 import vn.edu.hust.smarthome.data.repository.EnvironmentRepositoryImpl
+import vn.edu.hust.smarthome.data.repository.HomeRepositoryImpl
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.DeviceRepository
 import vn.edu.hust.smarthome.domain.repository.EnvironmentRepository
+import vn.edu.hust.smarthome.domain.repository.HomeRepository
 
 interface AppContainer {
     val authRepository: AuthRepository
     val deviceRepository: DeviceRepository
+    val homeRepository: HomeRepository
     val environmentRepository: EnvironmentRepository
 }
 
@@ -143,7 +148,9 @@ class DefaultAppContainer(
         .build()
 
     private val authApi: SmartHomeAuthApi = apiRetrofit.create(SmartHomeAuthApi::class.java)
+    private val userApi: SmartHomeUserApi = apiRetrofit.create(SmartHomeUserApi::class.java)
     private val deviceApi: SmartHomeDeviceApi = apiRetrofit.create(SmartHomeDeviceApi::class.java)
+    private val homeRoomApi: SmartHomeHomeRoomApi = apiRetrofit.create(SmartHomeHomeRoomApi::class.java)
 
     override val deviceRepository: DeviceRepository = DeviceRepositoryImpl(
         deviceApi = deviceApi,
@@ -164,6 +171,23 @@ class DefaultAppContainer(
                 deviceRepoInternal.clearSessionSamples()
             }
         },
-        ioDispatcher = ioDispatcher
+        ioDispatcher = ioDispatcher,
+        userApi = userApi
     ).also { authRepoInternal = it }
+
+    override val homeRepository: HomeRepository = HomeRepositoryImpl(
+        homeRoomApi = homeRoomApi,
+        userApi = userApi,
+        onUnauthorizedSession = { reason ->
+            if (::authRepoInternal.isInitialized) {
+                authRepoInternal.handleSessionExpired(reason)
+            }
+        },
+        onHomeMembershipChanged = {
+            if (::authRepoInternal.isInitialized) {
+                authRepoInternal.refreshProfile()
+            }
+        },
+        ioDispatcher = ioDispatcher
+    )
 }

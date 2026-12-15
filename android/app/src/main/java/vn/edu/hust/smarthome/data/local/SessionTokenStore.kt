@@ -279,8 +279,7 @@ internal fun UserProfile.toStorageDto(): UserProfileResponseDto = UserProfileRes
             homeId = it.homeId,
             homeName = it.homeName,
             homeRole = when (it.homeRole) {
-                HomeRole.OWNER -> "OWNER"
-                HomeRole.ADMIN -> "ADMIN"
+                HomeRole.OWNER, HomeRole.ADMIN -> "ADMIN"
                 HomeRole.MEMBER -> "MEMBER"
                 HomeRole.UNKNOWN -> "UNKNOWN"
             }

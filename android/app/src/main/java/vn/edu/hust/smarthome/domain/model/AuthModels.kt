@@ -1,11 +1,19 @@
 package vn.edu.hust.smarthome.domain.model
 
 enum class SystemRole { ROLE_ADMIN, ROLE_USER, UNKNOWN }
-enum class HomeRole { OWNER, ADMIN, MEMBER, UNKNOWN }
+
+enum class HomeRole {
+    ADMIN,
+    MEMBER,
+    OWNER, // legacy cached fallback only; NEVER send "OWNER" on wire in v2
+    UNKNOWN;
+
+    val isHomeAdmin: Boolean get() = this == ADMIN || this == OWNER
+}
 
 data class HomeMembership(val homeId: Long, val homeName: String, val homeRole: HomeRole) {
-    val canWriteDevices: Boolean get() = homeRole == HomeRole.OWNER || homeRole == HomeRole.ADMIN
-    val canDeleteDevices: Boolean get() = homeRole == HomeRole.OWNER
+    val canWriteDevices: Boolean get() = homeRole.isHomeAdmin
+    val canDeleteDevices: Boolean get() = homeRole.isHomeAdmin
 }
 
 data class UserProfile(
@@ -20,11 +28,11 @@ data class UserProfile(
 ) {
     val isSystemAdmin: Boolean get() = systemRole == SystemRole.ROLE_ADMIN
     fun canCreateOrEditDevice(homeId: Long): Boolean =
-        isSystemAdmin || homes.any { it.homeId == homeId && it.canWriteDevices }
+        isSystemAdmin || homes.any { it.homeId == homeId && it.homeRole.isHomeAdmin }
     fun canDeleteDevice(homeId: Long): Boolean =
-        isSystemAdmin || homes.any { it.homeId == homeId && it.canDeleteDevices }
+        isSystemAdmin || homes.any { it.homeId == homeId && it.homeRole.isHomeAdmin }
     fun canControlDevice(homeId: Long): Boolean =
-        isSystemAdmin || homes.any { it.homeId == homeId && (it.homeRole == HomeRole.OWNER || it.homeRole == HomeRole.ADMIN) }
+        isSystemAdmin || homes.any { it.homeId == homeId && it.homeRole.isHomeAdmin }
     fun canControlBasicEnvironment(homeId: Long): Boolean =
         isSystemAdmin || homes.any { it.homeId == homeId }
     fun canControlHomeownerSecurity(homeId: Long): Boolean =

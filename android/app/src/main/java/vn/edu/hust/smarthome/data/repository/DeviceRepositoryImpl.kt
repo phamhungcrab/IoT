@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.core.result.NetworkResult
 import vn.edu.hust.smarthome.data.remote.api.SmartHomeDeviceApi
+import vn.edu.hust.smarthome.data.remote.dto.ProvisionChallengeRequestDto
 import vn.edu.hust.smarthome.data.remote.error.ApiErrorMapper
 import vn.edu.hust.smarthome.data.remote.mapper.parseIsoInstantOrNull
 import vn.edu.hust.smarthome.data.remote.mapper.toDomain
@@ -32,8 +33,12 @@ import vn.edu.hust.smarthome.domain.model.EnvironmentTelemetry
 import vn.edu.hust.smarthome.domain.model.HomeAutomationDraft
 import vn.edu.hust.smarthome.domain.model.PagedResult
 import vn.edu.hust.smarthome.domain.model.PatchDeviceInput
+import vn.edu.hust.smarthome.domain.model.ProvisionChallenge
+import vn.edu.hust.smarthome.domain.model.ProvisionedDeviceCredentials
 import vn.edu.hust.smarthome.domain.model.RealtimeEventCategory
 import vn.edu.hust.smarthome.domain.model.RealtimeFeedEvent
+import vn.edu.hust.smarthome.domain.model.RegisterX509DeviceInput
+import vn.edu.hust.smarthome.domain.model.RotatedDeviceToken
 import vn.edu.hust.smarthome.domain.model.SecurityTelemetry
 import vn.edu.hust.smarthome.domain.model.SensorHealth
 import vn.edu.hust.smarthome.domain.model.SmartDevice
@@ -122,12 +127,51 @@ class DeviceRepositoryImpl(
     }
 
     override suspend fun createDevice(input: CreateDeviceInput): NetworkResult<SmartDevice> = withContext(ioDispatcher) {
+        NetworkResult.Error(
+            error = AppError.ValidationError(
+                userMessage = "Vui lòng thêm thiết bị qua quy trình xác thực hai bước mới trên hệ thống."
+            ),
+            canRetry = false
+        )
+    }
+
+    override suspend fun requestProvisionChallenge(
+        homeId: Long,
+        serialNumber: String
+    ): NetworkResult<ProvisionChallenge> = withContext(ioDispatcher) {
         ApiErrorMapper.executeWrapped(
             onUnauthorizedSession = onUnauthorizedSession,
-            call = { deviceApi.createDevice(input.toRequestDto()) },
-            mapper = { dto ->
-                ingestRawServerDevice(dto.toDomain(now = Instant.now()))
-            }
+            call = {
+                deviceApi.requestProvisionChallenge(
+                    homeId = homeId,
+                    request = ProvisionChallengeRequestDto(serialNumber = serialNumber.trim())
+                )
+            },
+            mapper = { it.toDomain() }
+        )
+    }
+
+    override suspend fun registerDeviceX509(
+        homeId: Long,
+        input: RegisterX509DeviceInput
+    ): NetworkResult<ProvisionedDeviceCredentials> = withContext(ioDispatcher) {
+        ApiErrorMapper.executeWrapped(
+            onUnauthorizedSession = onUnauthorizedSession,
+            call = {
+                deviceApi.registerDeviceX509(
+                    homeId = homeId,
+                    request = input.toRequestDto()
+                )
+            },
+            mapper = { it.toDomain() }
+        )
+    }
+
+    override suspend fun rotateDeviceToken(deviceId: String): NetworkResult<RotatedDeviceToken> = withContext(ioDispatcher) {
+        ApiErrorMapper.executeWrapped(
+            onUnauthorizedSession = onUnauthorizedSession,
+            call = { deviceApi.rotateDeviceToken(deviceId = deviceId) },
+            mapper = { it.toDomain() }
         )
     }
 
@@ -370,6 +414,7 @@ class DeviceRepositoryImpl(
                         }
                     }
 
+                    DeviceType.OTHER,
                     DeviceType.UNKNOWN -> Unit
                 }
             }

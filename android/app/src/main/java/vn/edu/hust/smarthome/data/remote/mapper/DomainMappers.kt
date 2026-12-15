@@ -11,40 +11,92 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
-import vn.edu.hust.smarthome.data.remote.dto.CreateDeviceRequestDto
 import vn.edu.hust.smarthome.data.remote.dto.DeviceResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.HomeJoinRequestResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.HomeLookupResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.HomeMemberResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.HomeMembershipDto
+import vn.edu.hust.smarthome.data.remote.dto.HomeResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.PageResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.PatchDeviceRequestDto
+import vn.edu.hust.smarthome.data.remote.dto.ProvisionChallengeResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.ProvisionedDeviceCredentialsResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.RegisterX509DeviceRequestDto
+import vn.edu.hust.smarthome.data.remote.dto.RoomResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.RotateDeviceTokenResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.UpdateDeviceRequestDto
 import vn.edu.hust.smarthome.data.remote.dto.UserProfileResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.UserSummaryResponseDto
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
-import vn.edu.hust.smarthome.domain.model.CreateDeviceInput
 import vn.edu.hust.smarthome.domain.model.DeviceAttributes
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.EnvironmentTelemetry
+import vn.edu.hust.smarthome.domain.model.HomeDetail
+import vn.edu.hust.smarthome.domain.model.HomeJoinRequest
+import vn.edu.hust.smarthome.domain.model.HomeLookupPreview
+import vn.edu.hust.smarthome.domain.model.HomeMember
 import vn.edu.hust.smarthome.domain.model.HomeMembership
 import vn.edu.hust.smarthome.domain.model.HomeRole
+import vn.edu.hust.smarthome.domain.model.JoinRequestStatus
 import vn.edu.hust.smarthome.domain.model.PagedResult
 import vn.edu.hust.smarthome.domain.model.PatchDeviceInput
+import vn.edu.hust.smarthome.domain.model.ProvisionChallenge
+import vn.edu.hust.smarthome.domain.model.ProvisionedDeviceCredentials
+import vn.edu.hust.smarthome.domain.model.RegisterX509DeviceInput
+import vn.edu.hust.smarthome.domain.model.RoomInfo
+import vn.edu.hust.smarthome.domain.model.RotatedDeviceToken
 import vn.edu.hust.smarthome.domain.model.SecurityTelemetry
 import vn.edu.hust.smarthome.domain.model.SensorHealth
 import vn.edu.hust.smarthome.domain.model.SmartDevice
 import vn.edu.hust.smarthome.domain.model.SystemRole
 import vn.edu.hust.smarthome.domain.model.UpdateDeviceInput
 import vn.edu.hust.smarthome.domain.model.UserProfile
+import vn.edu.hust.smarthome.domain.model.UserSummary
 
 private const val STALE_TELEMETRY_SECONDS = 120L
+
+fun parseHomeRole(raw: String?): HomeRole = when (raw?.trim()?.uppercase()) {
+    "ADMIN" -> HomeRole.ADMIN
+    "MEMBER" -> HomeRole.MEMBER
+    "OWNER" -> HomeRole.OWNER
+    else -> HomeRole.UNKNOWN
+}
+
+fun parseHomeRoleOrNull(raw: String?): HomeRole? =
+    if (raw.isNullOrBlank()) null else parseHomeRole(raw)
+
+/**
+ * Backend v2 strictly accepts ["ADMIN", "MEMBER"] on the wire — NEVER transmit legacy "OWNER".
+ */
+fun HomeRole.toWireRoleString(): String = if (isHomeAdmin) "ADMIN" else "MEMBER"
+
+fun parseDeviceType(raw: String?): DeviceType = when (raw?.trim()?.uppercase()) {
+    "ENVIRONMENT" -> DeviceType.ENVIRONMENT
+    "SECURITY" -> DeviceType.SECURITY
+    "OTHER" -> DeviceType.OTHER
+    else -> DeviceType.UNKNOWN
+}
+
+fun parseJoinRequestStatus(raw: String?): JoinRequestStatus = when (raw?.trim()?.uppercase()) {
+    "PENDING" -> JoinRequestStatus.PENDING
+    "APPROVED" -> JoinRequestStatus.APPROVED
+    "REJECTED" -> JoinRequestStatus.REJECTED
+    "CANCELLED" -> JoinRequestStatus.CANCELLED
+    else -> JoinRequestStatus.UNKNOWN
+}
+
+fun JoinRequestStatus.toWireQueryOrNull(): String? = when (this) {
+    JoinRequestStatus.PENDING -> "PENDING"
+    JoinRequestStatus.APPROVED -> "APPROVED"
+    JoinRequestStatus.REJECTED -> "REJECTED"
+    JoinRequestStatus.CANCELLED -> "CANCELLED"
+    JoinRequestStatus.UNKNOWN -> null
+}
 
 fun HomeMembershipDto.toDomain(): HomeMembership = HomeMembership(
     homeId = homeId,
     homeName = homeName,
-    homeRole = when (homeRole.uppercase()) {
-        "OWNER" -> HomeRole.OWNER
-        "ADMIN" -> HomeRole.ADMIN
-        "MEMBER" -> HomeRole.MEMBER
-        else -> HomeRole.UNKNOWN
-    }
+    homeRole = parseHomeRole(homeRole)
 )
 
 fun UserProfileResponseDto.toDomain(): UserProfile = UserProfile(
@@ -62,6 +114,104 @@ fun UserProfileResponseDto.toDomain(): UserProfile = UserProfile(
     homes = homes.map { it.toDomain() }
 )
 
+fun UserSummaryResponseDto.toDomain(): UserSummary = UserSummary(
+    id = id,
+    username = username,
+    email = email,
+    fullName = fullName
+)
+
+fun HomeResponseDto.toDomain(): HomeDetail = HomeDetail(
+    id = id,
+    name = name,
+    address = address,
+    inviteCode = inviteCode,
+    myHomeRole = parseHomeRoleOrNull(myHomeRole),
+    primaryAdmin = primaryAdmin?.toDomain(),
+    memberCount = memberCount.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+    roomCount = roomCount.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+    deviceCount = deviceCount.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+    createdAt = createdAt
+)
+
+fun HomeLookupResponseDto.toDomain(): HomeLookupPreview = HomeLookupPreview(
+    id = id,
+    name = name,
+    address = address,
+    primaryAdminName = primaryAdminName,
+    memberCount = memberCount,
+    alreadyMember = alreadyMember,
+    hasPendingRequest = hasPendingRequest
+)
+
+fun HomeJoinRequestResponseDto.toDomain(): HomeJoinRequest = HomeJoinRequest(
+    id = id,
+    homeId = homeId,
+    homeName = homeName,
+    requester = user?.toDomain(),
+    status = parseJoinRequestStatus(status),
+    message = message,
+    reviewNote = reviewNote,
+    reviewedBy = reviewedBy?.toDomain(),
+    createdAt = createdAt,
+    reviewedAt = reviewedAt
+)
+
+fun HomeMemberResponseDto.toDomain(primaryAdminUserId: Long? = null): HomeMember = HomeMember(
+    userId = userId,
+    username = username,
+    email = email,
+    fullName = fullName,
+    homeRole = parseHomeRole(homeRole),
+    isPrimaryAdmin = primaryAdminUserId != null && primaryAdminUserId == userId,
+    joinedAt = joinedAt
+)
+
+fun RoomResponseDto.toDomain(): RoomInfo = RoomInfo(
+    id = id,
+    homeId = homeId,
+    name = name,
+    description = description,
+    deviceCount = deviceCount,
+    createdAt = createdAt,
+    updatedAt = updatedAt
+)
+
+fun ProvisionChallengeResponseDto.toDomain(): ProvisionChallenge = ProvisionChallenge(
+    nonce = nonce,
+    expiresInSeconds = expiresInSeconds
+)
+
+fun RegisterX509DeviceInput.toRequestDto(): RegisterX509DeviceRequestDto = RegisterX509DeviceRequestDto(
+    deviceName = deviceName.trim(),
+    roomId = roomId,
+    nonce = nonce.trim(),
+    deviceCert = deviceCert.trim(),
+    intermediateCert = intermediateCert?.trim()?.takeIf { it.isNotEmpty() },
+    signature = signature.trim()
+)
+
+fun ProvisionedDeviceCredentialsResponseDto.toDomain(): ProvisionedDeviceCredentials =
+    ProvisionedDeviceCredentials(
+        deviceId = deviceId,
+        tbDeviceId = tbDeviceId,
+        serialNumber = serialNumber,
+        modelCode = modelCode,
+        deviceType = parseDeviceType(deviceType),
+        mqttHost = mqttHost,
+        mqttPort = mqttPort,
+        accessToken = accessToken
+    )
+
+fun RotateDeviceTokenResponseDto.toDomain(): RotatedDeviceToken = RotatedDeviceToken(
+    deviceId = deviceId,
+    tbDeviceId = tbDeviceId,
+    mqttHost = mqttHost,
+    mqttPort = mqttPort,
+    accessToken = accessToken,
+    rotatedAt = rotatedAt
+)
+
 fun <T, R> PageResponseDto<T>.toDomain(itemMapper: (T) -> R): PagedResult<R> = PagedResult(
     items = items.map(itemMapper),
     page = page,
@@ -72,11 +222,7 @@ fun <T, R> PageResponseDto<T>.toDomain(itemMapper: (T) -> R): PagedResult<R> = P
 )
 
 fun DeviceResponseDto.toDomain(now: Instant = Instant.now()): SmartDevice {
-    val parsedType = when (deviceType.uppercase()) {
-        "ENVIRONMENT" -> DeviceType.ENVIRONMENT
-        "SECURITY" -> DeviceType.SECURITY
-        else -> DeviceType.UNKNOWN
-    }
+    val parsedType = parseDeviceType(deviceType)
     val parsedStatus = when (connectionStatus.uppercase()) {
         "ONLINE" -> ConnectionStatus.ONLINE
         "OFFLINE" -> ConnectionStatus.OFFLINE
@@ -157,41 +303,30 @@ fun DeviceResponseDto.toDomain(now: Instant = Instant.now()): SmartDevice {
         lastSeenAt = lastSeenAt,
         createdAt = createdAt,
         updatedAt = updatedAt,
-        isTelemetryStale = isStale
+        isTelemetryStale = isStale,
+        serialNumber = serialNumber,
+        modelCode = modelCode,
+        certSerialNumber = certSerialNumber,
+        provisionedAt = provisionedAt
     )
 }
 
-fun CreateDeviceInput.toRequestDto(): CreateDeviceRequestDto = CreateDeviceRequestDto(
-    id = id.trim(),
-    homeId = homeId,
-    roomId = roomId,
-    name = name.trim(),
-    tbDeviceId = tbDeviceId.trim(),
-    tbDeviceName = tbDeviceName.trim(),
-    deviceType = deviceType.toWireString()
-)
-
 fun UpdateDeviceInput.toRequestDto(): UpdateDeviceRequestDto = UpdateDeviceRequestDto(
     name = name.trim(),
-    tbDeviceId = tbDeviceId.trim(),
-    tbDeviceName = tbDeviceName.trim(),
-    deviceType = deviceType.toWireString(),
     roomId = roomId
 )
 
 fun PatchDeviceInput.toRequestDto(): PatchDeviceRequestDto = PatchDeviceRequestDto(
     roomId = roomId,
     clearRoom = clearRoom,
-    name = name?.trim(),
-    tbDeviceId = tbDeviceId?.trim(),
-    tbDeviceName = tbDeviceName?.trim(),
-    deviceType = deviceType?.toWireString()
+    name = name?.trim()?.takeIf { it.isNotEmpty() }
 )
 
 fun DeviceType.toWireString(): String = when (this) {
     DeviceType.ENVIRONMENT -> "ENVIRONMENT"
     DeviceType.SECURITY -> "SECURITY"
-    DeviceType.UNKNOWN -> "ENVIRONMENT"
+    DeviceType.OTHER -> "OTHER"
+    DeviceType.UNKNOWN -> "OTHER"
 }
 
 fun ConnectionStatus.toWireQueryOrNull(): String? = when (this) {
@@ -203,6 +338,7 @@ fun ConnectionStatus.toWireQueryOrNull(): String? = when (this) {
 fun DeviceType.toWireQueryOrNull(): String? = when (this) {
     DeviceType.ENVIRONMENT -> "ENVIRONMENT"
     DeviceType.SECURITY -> "SECURITY"
+    DeviceType.OTHER -> "OTHER"
     DeviceType.UNKNOWN -> null
 }
 
@@ -263,7 +399,7 @@ private fun JsonObject?.optBoolean(key: String): Boolean? {
 
 private fun JsonObject?.optString(key: String): String? {
     val prim = optPrimitive(key) ?: return null
-    return prim.content.takeIf { it.isNotBlank() && ! (!prim.isString && it.equals("null", ignoreCase = true)) }
+    return prim.content.takeIf { it.isNotBlank() && !(!prim.isString && it.equals("null", ignoreCase = true)) }
 }
 
 private fun JsonObject?.toDisplayMap(): Map<String, String> {
