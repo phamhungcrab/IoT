@@ -2,15 +2,15 @@
 
 > **Project:** HUST IT4735 Smart Home IoT System (Group 9 — ESP32, ThingsBoard Cloud, Spring Boot 3 BFF, Android Kotlin/Jetpack Compose)
 > **Android Module Path:** `android/` (`applicationId` / `namespace`: `vn.edu.hust.smarthome`)
-> **Active Git Branch:** `feat/android-smarthome-app` (branched from `origin/main` at `30de5c282fa08c251aba9e87b9522f9eef92c1f3`)
-> **Live Production HTTPS Backend (Default):** **`https://api.taika.id.vn`** (`TLSv1.3` Cloudflare + Let's Encrypt `ISRG Root X1`/`X2`, OpenAPI 3.1.0 at `/v3/api-docs`, prefix `/smarthome/api/v1`; internal Tailscale `http://100.72.238.14:8090` preserved as fallback)
-> **Document Policy:** Strictly evidence-first (**`13 / 13 LIVE_TESTED_PASS`** across all 12 OpenAPI REST endpoints + `/actuator/health`, **`21 / 21` Unit Tests `PASS`**). Zero passwords, JWT access tokens, or refresh tokens are stored in this document or repository.
+> **Active Git Branch:** `feat/android-smarthome-app` (merged with latest `origin/main` at `54f5581116eb85dd1544035556e23ad814b67fff`)
+> **Live Production HTTPS Backend (Default):** **`https://api.taika.id.vn`** (`TLSv1.3` Cloudflare + Let's Encrypt `ISRG Root X1`/`X2`, OpenAPI 3.1.0 v2 at `/v3/api-docs` — **`50` operations across 7 tags** under `/smarthome/api/v1`; internal Tailscale `http://100.72.238.14:8090` preserved as fallback)
+> **Document Policy:** Strictly evidence-first (**Backend v2 `50`-operation OpenAPI contract + `/actuator/health` integrated & live-verified**, **`27 / 27` Unit Tests `PASS`**, Official Android Studio Emulator `Pixel5_API30_Play` `emulator-5560` E2E `PASS`). Zero passwords, JWT access tokens, refresh tokens, or device provisioning tokens are stored in this document or repository.
 
 ---
 
 ## 1. Master Implementation Plan & Engineering Breakdown
 
-### 1.1. Phased Delivery Roadmap (Phases 0–7)
+### 1.1. Phased Delivery Roadmap (Phases 0–11)
 
 | Phase | Milestone | Scope & Deliverables | Current Status |
 | :--- | :--- | :--- | :--- |
@@ -24,6 +24,8 @@
 | **Phase 7** | **Independent Security & Contract Gate Review** | Independent read-only audit across **Gate A** (`PASS`), **Gate B** (`PASS`), and **Gate C** (`PASS`) with `0` open `P0`/`P1`/`P2` findings. | **DONE (`VERIFIED`)** |
 | **Phase 8** | **Official HTTPS (`api.taika.id.vn`) Cutover & 2-Role Consumer Model** | Set **`https://api.taika.id.vn`** (`TLSv1.3`) as out-of-the-box `PRODUCTION` default, simplify consumer roles to **`Chủ nhà`** vs **`Thành viên`**, and separate ThingsBoard provisioning forms from the consumer UI. | **DONE (`VERIFIED`)** |
 | **Phase 9** | **Right-Sized 3-Tab Authentic Server UI (`HANDOFF` §4 & `README` §2)** | Trim navigation to **3 essential tabs** (`Tổng quan` • `Thiết bị` • `Tài khoản`), enforce **100% authentic live server data by default** (`demoSimulationEnabled = false`, `5s` polling), defer unimplemented `setThresholds` & 7-day history cleanly, and render disabled pending controls awaiting Backend ThingsBoard RPC API. | **DONE (`VERIFIED`)** |
+| **Phase 10** | **Backend v2 (`54f5581`) Merge, DropBox Crash Forensics & Android Studio AVD** | Cleanly merge `origin/main` (`54f5581` -> `2031c93`), audit expanded 50-operation `/v3/api-docs` (`48,239` bytes), extract `dumpsys dropbox` crash root cause (`BUG-18` `LazyColumn` duplicate key `"1"`), and boot isolated Official Android Studio AVD `Pixel5_API30_Play` (`emulator-5560`). | **DONE (`VERIFIED`)** |
+| **Phase 11** | **Backend v2 Homes, Join/Approval, Rooms, Users & 2-Step X.509 Device Wizard** | Eliminate `Lazy*` key collisions app-wide, upgrade to 4 consumer tabs (`Tổng quan` • `Nhà & Phòng` • `Thiết bị` • `Tài khoản`), integrate `HomeRole` (`ADMIN`/`MEMBER`), `DeviceType.OTHER`, Join-by-Invite-Code & Approval, Rooms/Members CRUD, Profile edit, and 2-step `PKI_SIGN` Device Onboarding (`27/27` tests `PASS` + `emulator-5560` E2E `PASS`). | **DONE (`VERIFIED`)** |
 
 ### 1.2. Zero-Collision Module & File Ownership Matrix
 
@@ -33,21 +35,21 @@
 | **Backend API Audit (`backend-api`)** | Scratch OpenAPI & curl verification harness (outside `e:\IoT`) | Live `/v3/api-docs` extraction, runtime contract probing, JWT/refresh rotation verification, error schema cataloging. |
 | **Android Core/Data (`android-app`)** | `android/{.gitignore,settings.gradle.kts,build.gradle.kts,gradle.properties,local.properties,gradlew*,gradle/**}`, `android/app/{build.gradle.kts,proguard-rules.pro}`, `AndroidManifest.xml`, `res/xml/network_security_config.xml`, `res/values/{strings,themes}.xml`, `SmartHomeApplication.kt`, `MainActivity.kt`, `vn.edu.hust.smarthome.{core,data,domain}/**`, `app/src/test/**` | Gradle/SDK build wiring, `EnvironmentConfig`, `NetworkSecurityConfig`, Keystore token storage, OkHttp/Retrofit, single-flight `TokenAuthenticator`, repositories, and JUnit4 + `MockWebServer` unit tests. |
 | **Android UI/UX (`android-ui`)** | `android/app/src/main/res/values/ui_strings.xml`, `android/app/src/main/java/vn/edu/hust/smarthome/ui/{theme,components,navigation,screens}/**` | Material 3 Teal-Slate theme, reusable state scaffolds, responsive navigation shell, pure Compose `Canvas` telemetry charts, ViewModels, and API-truthful screens consuming `AppContainer`. |
-| **Emulator & QA (`qa-emulator`)** | Detached BlueStacks `Rvc64` (`127.0.0.1:5556`) runtime & E2E artifacts | Toolchain/SDK discovery, emulator isolation (protecting OFF-LIMITS MuMu instances), guest-to-Tailscale reachability, live APK E2E verification & screenshots. |
+| **Emulator & QA (`qa-emulator`)** | Official Android Studio AVD `Pixel5_API30_Play` (`emulator-5560`) & BlueStacks forensics | Toolchain/SDK discovery, emulator isolation (protecting OFF-LIMITS MuMu instances), DropBox crash forensics, live APK E2E verification & screenshots. |
 | **Security Reviewer (`reviewer`)** | Strictly READ-ONLY across all repository files | Independent Gate A / Gate B / Gate C code, contract, security, and runtime evidence sign-off. |
 
-### 1.3. Phase 0 Git Backup & Synchronization Receipts (`VERIFIED`)
+### 1.3. Phase 0 & Phase 10 Git Backup & Synchronization Receipts (`VERIFIED`)
 
 - **Official Remote (`origin`):** `https://github.com/phamhungcrab/IoT.git`
 - **Pre-Sync Safety Backup:** Local `main` had 1 unpushed firmware commit (`a041c63631d4d11c2ca5829ca887440e358ff5f2` — `fix(node-a): synchronize DHT scheduler with physical read timing`) ahead of stale `origin/main` (`a9bed2d`). Preserved permanently on local branch **`backup/pre-android-sync-20261214`** (`a041c63631d4d11c2ca5829ca887440e358ff5f2`).
-- **Untouched Local/Ignored Files:** `.ai-team/`, `.pio-home/`, `AGENTS.md`, `firmware/node-environment/.pio/`, `firmware/node-security/.pio/` remained intact; zero stashes existed; zero destructive commands (`git clean`, force-push, or `git push`) were executed.
+- **Untouched Local/Ignored Files:** `.ai-team/`, `.pio-home/`, `AGENTS.md`, `firmware/node-environment/.pio/`, `firmware/node-security/.pio/` remained intact; zero stashes existed; zero destructive commands (`git clean` or force-push) were executed.
 - **Remote Branch Inventory (`git fetch origin --prune`):**
-  - `origin/main` -> **`30de5c282fa08c251aba9e87b9522f9eef92c1f3`** (`Merge branch 'main' of https://github.com/phamhungcrab/IoT`, +14 commits adding ThingsBoard firmware integration and Spring Boot 3 backend)
+  - `origin/main` -> **`54f5581116eb85dd1544035556e23ad814b67fff`** (advanced from `30de5c282fa08c251aba9e87b9522f9eef92c1f3` by 5 commits: `3960b59` Backend v2 Homes/Rooms/Users/X.509/PKI APIs, `22e7be1` backend `.gitignore`, `0d8104a` ESP32 X.509 ECDSA attestation + serial `PKI_SIGN`, `69cb1fd` Node-A ThingsBoard shared-attribute thresholds + NVS, `54f5581` merge)
   - `origin/feat/node-a-thingsboard` -> `ad6ef81` (ancestor of `origin/main`, merged via PR #4 `a23f954`)
-  - `origin/backend` -> `7b55c51` (initial single-module Spring Boot scaffold; superseded by multi-module `backend/` commit `c99fbb3` on `origin/main`)
+  - `origin/backend` -> `7b55c51` (initial single-module Spring Boot scaffold; superseded by multi-module `backend/` on `origin/main`)
   - `origin/hoang` -> `1cd0a8c` (`docs/Bao_cao_BT01_IoT_Lumi_Smart_Home.docx`, ancestor of `origin/main`)
   - `origin/docs/2-project-readme` -> `46dc82c` (`README.md`, ancestor of `origin/main`)
-- **Active Branch Verification:** Local `main` fast-aligned to `origin/main` (`30de5c282fa08c251aba9e87b9522f9eef92c1f3`), and feature branch **`feat/android-smarthome-app`** created cleanly at `30de5c282fa08c251aba9e87b9522f9eef92c1f3`.
+- **Active Branch Verification:** `feat/android-smarthome-app` initially branched from `30de5c282fa08c251aba9e87b9522f9eef92c1f3` and cleanly merged `origin/main` (`54f5581116eb85dd1544035556e23ad814b67fff`) at merge commit **`2031c932c90f0d3670e8fffcc9d0b83d7169316d`** with zero file conflicts.
 
 ---
 
@@ -55,63 +57,68 @@
 
 ### 2.1. Architecture Evolution Across Repository Checkpoints
 
-Auditing the repository history alongside the live Tailscale deployment (`http://100.72.238.14:8090`) reveals three distinct architectural checkpoints:
+Auditing the repository history alongside the live HTTPS deployment (`https://api.taika.id.vn`) reveals four architectural checkpoints:
 
 1. **Checkpoint A — Legacy Custom MQTT Specification (`<= a9bed2d`):**
    - Documented in [README.md](../README.md), [PLAN_PHAN_CUNG_FIRMWARE.md](PLAN_PHAN_CUNG_FIRMWARE.md), [mqtt-v1.md](../contracts/mqtt-v1.md), and Sections 1–9 of [HANDOFF_BACKEND_ANDROID.md](HANDOFF_BACKEND_ANDROID.md).
-   - Proposed standalone **Eclipse Mosquitto + X.509 mTLS + Node.js/Express + 12 custom `smarthome/v1/{device_id}/...` topics**. Those sections are marked `LEGACY / REFERENCE` for domain semantics (hysteresis rules, sensor fault null-safety, SG90 door model safety, offline edge autonomy).
+   - Proposed standalone **Eclipse Mosquitto + X.509 mTLS + Node.js/Express + 12 custom `smarthome/v1/{device_id}/...` topics**. Those sections remain `LEGACY / REFERENCE` for domain semantics (hysteresis rules, sensor fault null-safety, SG90 door model safety, offline edge autonomy).
 2. **Checkpoint B — ThingsBoard Migration Draft (`d3038d8`..`a9bed2d`):**
    - Documented in [thingsboard-v1.md](../contracts/thingsboard-v1.md) and Section 10 of [HANDOFF_BACKEND_ANDROID.md](HANDOFF_BACKEND_ANDROID.md) (`TB-DEC-01`..`TB-DEC-09`).
-3. **Checkpoint C — Active Implemented Stack on `origin/main` (`30de5c2`) & Live Server:**
-   - **ESP32 Firmware (`0daaebf`..`e3db1d2`):** Both `firmware/node-environment` (`node-a`) and `firmware/node-security` (`node-b`) implement **ThingsBoard Cloud MQTT v1** (`mqtt.thingsboard.cloud:8883` over TLS with pinned Root CA, SNTP UTC sync, NVS one-shot Device Provisioning, `v1/devices/me/telemetry`, `v1/devices/me/attributes`, and two-way RPC `v1/devices/me/rpc/request/+`).
-   - **Spring Boot 3 Backend BFF (`c99fbb3` in `backend/`):** Multi-module Java Spring Boot 3 service (`backend/common`, `backend/core`, port `8090`, global Jackson `SNAKE_CASE`, `Asia/Ho_Chi_Minh`, `vi`/`en` i18n) backed by **PostgreSQL 17** (Flyway migrations `V1`/`V2`), **Apache Kafka** (`smarthome.tb.telemetry`, `smarthome.tb.lifecycle`, `smarthome.security.alerts`), and ThingsBoard Cloud integration (`TB_CLOUD_BASE_URL`).
+3. **Checkpoint C — Initial Spring Boot 3 Backend v1 (`30de5c2`, 12 Endpoints):**
+   - Multi-module Spring Boot 3 BFF (`AuthController` + `DeviceController`, Flyway `V1`/`V2`, Kafka, PostgreSQL 17) + ESP32 ThingsBoard Cloud MQTT TLS firmware (`node-a`, `node-b`).
+4. **Checkpoint D — Active Backend v2 & X.509 Attestation Stack on `origin/main` (`54f5581`) & Live `https://api.taika.id.vn`:**
+   - **Backend v2 (`3960b59`, Flyway `V3`–`V5`, 7 Controllers / `50` OpenAPI Operations):** Expanded `/v3/api-docs` (`48,239` bytes) to 7 tags (`Authentication`, `Users`, `Homes`, `Rooms`, `Devices`, `Device Provisioning`, `PKI Admin (CRL)`), normalized `HomeRole` strictly to **`ADMIN` (`Chủ nhà`)** and **`MEMBER` (`Thành viên`)** (`HomeRole.OWNER` removed in `V3`), added `DeviceType.OTHER`, added 8-char `invite_code` Home Join Request & Approval workflow, added Rooms & Home Members CRUD, and replaced direct `POST /devices` with **2-step X.509 2-Tier PKI + ECDSA Proof-of-Possession Device Provisioning** (`provision-challenge` -> Redis `nonce` -> `register-x509` -> live ThingsBoard Cloud device creation & `ACCESS_TOKEN` issuance).
+   - **ESP32 Firmware Updates (`0d8104a`, `69cb1fd`):** Added `device_attestation` ECDSA P-256 signer with Serial `PKI_INFO` / `PKI_SIGN <nonce>` JSON output (`0d8104a`), and Node A automation threshold sync via ThingsBoard Shared Attributes + NVS (`69cb1fd`).
 
 ```mermaid
 flowchart LR
-    subgraph Edge["ESP32 Edge Nodes (Local Rules + TLS 8883)"]
-        NA["Node A (Environment)<br/>DHT11/DHT22 + BH1750/LDR<br/>LED + 12V Fan (D4184)"]
-        NB["Node B (Security)<br/>PIR + Home/Away Switch<br/>Buzzer + SG90 Door Model"]
+    subgraph Edge["ESP32 Edge Nodes (ECDSA PKI_SIGN + TLS 8883)"]
+        NA["Node A (ENV_NODE_V1)<br/>DHT11/DHT22 + BH1750/LDR<br/>LED + 12V Fan (D4184)"]
+        NB["Node B (SEC_NODE_V1)<br/>PIR + Home/Away Switch<br/>Buzzer + SG90 Door Model"]
     end
 
     subgraph Cloud["ThingsBoard Cloud"]
-        TB["mqtt.thingsboard.cloud:8883<br/>Provisioning, Telemetry, Attributes, RPC"]
+        TB["mqtt.thingsboard.cloud:8883<br/>Provisioned Devices, Telemetry, Attributes, RPC"]
     end
 
-    subgraph BFF["Spring Boot 3 Backend BFF (:8090)"]
-        KF["Apache Kafka<br/>tb.telemetry / tb.lifecycle / security.alerts"]
-        API["smarthome-core REST API v1<br/>/smarthome/api/v1/{auth,devices}<br/>+ /actuator/health"]
-        PG[("PostgreSQL 17<br/>11 Flyway V1/V2 Tables")]
+    subgraph BFF["Spring Boot 3 Backend BFF v2 (api.taika.id.vn)"]
+        KF["Apache Kafka + Redis<br/>Telemetry Ingest & 180s PKI Nonce"]
+        API["smarthome-core REST API v2 (50 Ops)<br/>/smarthome/api/v1/{auth,users,homes,devices,pki}<br/>+ /actuator/health"]
+        PG[("PostgreSQL 17<br/>13 Flyway V1-V5 Tables")]
     end
 
     subgraph Mobile["Android App (vn.edu.hust.smarthome)"]
-        APP["Kotlin + Jetpack Compose M3<br/>Keystore JWT + Single-Flight Refresh"]
+        APP["Kotlin + Jetpack Compose M3 (4 Tabs)<br/>Keystore JWT + Single-Flight Refresh"]
     end
 
     NA <-->|"MQTTS 8883"| TB
     NB <-->|"MQTTS 8883"| TB
+    API <-->|"Provision / Rotate / Unbind"| TB
     TB -->|"Webhook / Kafka Ingest"| KF
-    KF --> API
+    KF <--> API
     API <--> PG
-    APP <-->|"HTTP Tailscale (Dev/Test)<br/>HTTPS DNS (Production)"| API
+    APP <-->|"HTTPS TLS 1.3 (api.taika.id.vn)"| API
 ```
 
-### 2.2. PostgreSQL Schema (11 Tables) vs Exposed Backend REST API v1
+### 2.2. PostgreSQL Schema (`V1`–`V5`, 13 Tables) vs Exposed Backend REST API v2
 
-Flyway migration [V1__init_sql_schema.sql](../backend/core/src/main/resources/db/migration/V1__init_sql_schema.sql) defines **11 tables**, whereas Backend v1 (`c99fbb3` & live `/v3/api-docs`) currently exposes **2 REST controllers (`AuthController`, `DeviceController` = 12 endpoints) + 1 Actuator health endpoint**:
+Flyway migrations `V1`–`V5` define **13 tables**, and Backend v2 (`54f5581` & live `https://api.taika.id.vn/v3/api-docs`) exposes **7 REST controllers (`50` OpenAPI operations across 48 REST routes) + `/actuator/health`**:
 
-| PostgreSQL Table (`V1`) | Exposed in Backend REST v1? | How Android v1 Consumes / Handles This Domain |
+| PostgreSQL Table (`V1`–`V5`) | Exposed in Backend REST v2? | How Android v2 Consumes / Handles This Domain |
 | :--- | :--- | :--- |
-| `users` | **YES** (`AuthController`) | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `PUT /auth/change-password`. |
-| `refresh_tokens` | **YES** (`AuthController`) | `POST /auth/refresh` (with rotation & family reuse revocation), `POST /auth/logout`. |
-| `homes` | **EMBEDDED READ-ONLY** | Returned inside `UserProfileResponse.homes` (`home_id`, `home_name`, `home_role`). Standalone `/smarthome/api/v1/homes` is **unmapped** (`HTTP 500` `NoResourceFoundException` if probed). |
-| `home_members` | **EMBEDDED READ-ONLY** | Enforced server-side by `HomePermissionService` (`OWNER`, `ADMIN`, `MEMBER`) and exposed per user in `UserProfileResponse.homes`. No member-invitation endpoint exists yet in v1. |
-| `rooms` | **EMBEDDED READ-ONLY** | Returned on each `DeviceResponse` (`room_id`, `room_name`) and validated on `POST`/`PUT`/`PATCH /devices`. Android derives per-home Room filter chips & counts from device payloads and marks standalone Room CRUD as pending Backend v2. |
-| `devices` | **YES** (`DeviceController`) | Full paginated/filtered query (`GET /devices`), detail (`GET /devices/{deviceId}`), and RBAC-gated CRUD (`POST`, `PUT`, `PATCH`, `DELETE`) with `client_attributes` JSONB. |
-| `device_latest_state` | **EMBEDDED READ-ONLY** | Joined automatically into `DeviceResponse.latest_telemetry` (`JSONB`) and `DeviceResponse.last_telemetry_ts`. |
-| `telemetry_records` | **NOT EXPOSED IN REST v1** | DB table & batch repository exist, but `/smarthome/api/v1/telemetry` is unmapped. Android renders a real **live session trend chart** (`Canvas`) from samples observed during the active app session and honestly badges 7-day historical DB queries as pending Backend REST v2. |
-| `control_logs` | **NOT EXPOSED IN REST v1** | DB table & ThingsBoard RPC timeout config (`1800ms`) exist, but no downlink actuation endpoint exists in v1 (`PUT`/`PATCH /devices/{id}` edit metadata only). Android renders actuator states (`lamp_on`, `fan_on`, `mode`, `security_mode`, `alarm_on`, `servo_angle`) strictly as **read-only reported telemetry** with zero fake hardware toggles. |
-| `automation_configs` | **NOT EXPOSED IN REST v1** | Seeded per home in `DataInitializer` (`temp: 28..30°C`, `light: 100..150 lux`, `5s`), no REST endpoint in v1; omitted from interactive editing per UI Honesty Rule. |
-| `security_alerts` | **NOT EXPOSED IN REST v1** | DB table exists, no REST endpoint in v1; Node B security status (`alarm_on`, `motion_detected`, `event_type`, `trigger_source`) is surfaced directly from `DeviceResponse.latest_telemetry`. |
+| `users` (`V1`) | **YES** (`AuthController` + `UserController`) | Auth (`register`, `login`, `me`, `change-password`) + Profile (`GET`/`PATCH /users/me`, `GET /users/lookup`, plus `ROLE_ADMIN` `/users` admin endpoints). |
+| `refresh_tokens` (`V1`) | **YES** (`AuthController`) | `POST /auth/refresh` (`48h` JWT TTL, single-flight rotation & family reuse revocation), `POST /auth/logout`. |
+| `homes` (`V1`, `V3`) | **YES** (`HomeController`) | `GET /homes`, `GET /homes/{id}` (`invite_code` visible only to `HomeRole.ADMIN`/`ROLE_ADMIN`), `PATCH /homes/{id}`, `POST /homes/{id}/regenerate-invite-code`, `GET /homes/lookup`, and `ROLE_ADMIN` `POST`/`DELETE /homes`. |
+| `home_members` (`V1`, `V3`) | **YES** (`HomeController`) | Strictly `HomeRole.ADMIN` (`Chủ nhà`) & `HomeRole.MEMBER` (`Thành viên`); non-paginated `GET /homes/{id}/members`, `POST` add member, `PATCH` role, `DELETE` remove, `POST /homes/{id}/leave`. |
+| `home_join_requests` (`V3`) | **YES** (`HomeController` + `UserController`) | Resident `POST /homes/join-requests/by-code`, `POST /homes/{id}/join-requests`, `GET`/`DELETE /users/me/join-requests`; Homeowner `GET /homes/{id}/join-requests` + `POST .../approve` & `.../reject`. |
+| `rooms` (`V1`, `V5`) | **YES** (`RoomController`) | Full `GET` list/detail, `POST`, `PUT`, `PATCH`, and `DELETE /homes/{homeId}/rooms/{roomId}` (case-insensitive unique room name per home; deleting a room safely unassigns devices). |
+| `devices` (`V1`, `V4`) | **YES** (`DeviceController` + `DeviceProvisioningController`) | `GET` list/detail (`ENVIRONMENT`, `SECURITY`, `OTHER` + X.509 metadata), `PUT`/`PATCH` (`name`, `room_id`, `clear_room`), `POST /rotate-token`, `DELETE` unbind + TB revoke, and 2-step `provision-challenge` + `register-x509` onboarding. |
+| `revoked_certificates` (`V4`) | **YES (`ROLE_ADMIN` ONLY)** (`PkiAdminController`) | Server-side X.509 CRL enforced automatically during `register-x509`; `GET`/`POST`/`DELETE /pki/revocations` restricted strictly to system `ROLE_ADMIN` (`403` for `ROLE_USER`). |
+| `device_latest_state` (`V1`) | **EMBEDDED READ-ONLY** | Joined automatically into `DeviceResponse.latest_telemetry` (`JSONB`) and `DeviceResponse.last_telemetry_ts`. |
+| `telemetry_records` (`V1`) | **AWAITING BACKEND REST v3** | Unmapped in `/v3/api-docs` v2. Android renders an authentic in-session `Canvas` trend chart from live-polled samples and honestly notes 7-day history awaits Backend REST v3. |
+| `control_logs` (`V1`) | **AWAITING BACKEND REST v3** | `ThingsboardService` in `54f5581` implements `provisionDevice`, `rotateAccessToken`, and `deleteDeviceSafely` only — zero downlink RPC actuation endpoints exist yet. Android renders actuator previews explicitly disabled pending Backend v3 RPC. |
+| `automation_configs` (`V1`) | **AWAITING BACKEND REST v3** | Node A firmware (`69cb1fd`) syncs thresholds directly from ThingsBoard Shared Attributes / NVS; no Spring Boot REST endpoint exists yet in v2. |
+| `security_alerts` (`V1`) | **AWAITING BACKEND REST v3** | No `/alerts` or WebSocket/SSE endpoint exists yet in v2; Node B security status (`alarm_on`, `motion_detected`, `event_type`, `trigger_source`) is surfaced live from `latest_telemetry`. |
 
 ### 2.3. OpenAPI (`/v3/api-docs`) vs Live Runtime Discrepancies Caught in Wave 1
 
@@ -123,25 +130,23 @@ Flyway migration [V1__init_sql_schema.sql](../backend/core/src/main/resources/db
 
 ---
 
-## 3. Complete Live API Integration Matrix
+## 3. Complete Live API Integration Matrix (Backend v2 — `50` OpenAPI Operations + `/actuator/health`)
 
-All 12 OpenAPI endpoints under `/smarthome/api/v1` plus `/actuator/health` were audited against live server `http://100.72.238.14:8090`:
+All **7 OpenAPI v2 controller tags (`50` operations across 48 REST routes; `register-x509` exposes 3 content-type operations for JSON/multipart/form)** plus `/actuator/health` were audited against live **`https://api.taika.id.vn`** and Spring Boot source (`54f5581`):
 
-| # | Tag | HTTP Method & Path | Auth & RBAC Rule | Query / Path (`camelCase`) & Request Body (`snake_case`) | Response (`ApiResponse<T>`) & Error Statuses | Android Screen / Layer Mapping | Live Audit Classification |
-| :-: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1** | Auth | `POST /smarthome/api/v1/auth/register` | Public | Body `RegisterRequest`: `username` (`3..50`, `^[a-zA-Z0-9._-]+$`), `email` (`<=120`), `password` (`8..100`), `full_name` (`1..120`) | **`201`** `ApiResponse<AuthTokenResponse>` (`ROLE_USER`, `homes=[]`); `400` validation; `409` duplicate username/email | `RegisterScreen` -> `AuthRepository.register` | **`LIVE_TESTED_PASS`** (`201`, `400`, `409` verified) |
-| **2** | Auth | `POST /smarthome/api/v1/auth/login` | Public | Body `LoginRequest`: `username_or_email` (non-blank; aliases `username`, `email`), `password` (non-blank) | **`200`** `ApiResponse<AuthTokenResponse>`; `400` validation; `401` invalid credentials / disabled | `LoginScreen` -> `AuthRepository.login` | **`LIVE_TESTED_PASS`** (`200` username & email, `400`, `401` verified) |
-| **3** | Auth | `POST /smarthome/api/v1/auth/refresh` | Public (Refresh Token) | Body `RefreshTokenRequest`: `refresh_token` (non-blank) | **`200`** `ApiResponse<AuthTokenResponse>` (rotates access + refresh tokens); `401` expired/invalid/replayed | `TokenAuthenticator` (single-flight background refresh) | **`LIVE_TESTED_PASS`** (`200` rotation & `401` family revocation verified) |
-| **4** | Auth | `POST /smarthome/api/v1/auth/logout` | `Bearer JWT` | Optional Body `LogoutRequest`: `refresh_token: String?`, `logout_all: Boolean?` | **`200`** `ApiResponse<Unit>` (`data: null`); `401` unauthenticated | `ProfileScreen` -> `AuthRepository.logout` (wipes Keystore) | **`LIVE_TESTED_PASS`** (`200` single & `logout_all=true`, post-logout `401` verified) |
-| **5** | Auth | `GET /smarthome/api/v1/auth/me` | `Bearer JWT` | None | **`200`** `ApiResponse<UserProfileResponse>` (with `homes` memberships); `401` missing/expired JWT | `Splash/SessionGate`, `DashboardScreen`, `ProfileScreen` | **`LIVE_TESTED_PASS`** (`200` & `401` verified) |
-| **6** | Auth | `PUT /smarthome/api/v1/auth/change-password` | `Bearer JWT` | Body `ChangePasswordRequest`: `current_password` (non-blank), `new_password` (`8..100`) | **`200`** `ApiResponse<Unit>` (revokes all refresh tokens); `400` wrong current password / validation; `401` | `ProfileScreen` (Change Password dialog -> clean re-login) | **`LIVE_TESTED_PASS`** (`200`, `400`, refresh revocation verified) |
-| **7** | Devices | `GET /smarthome/api/v1/devices` | `Bearer JWT` (`ROLE_ADMIN` or Home member) | Query: `homeId: Long?`, `roomId: Long?`, `deviceType: ENVIRONMENT\|SECURITY?`, `connectionStatus: ONLINE\|OFFLINE?`, `keyword: String?`, `page: Int=0`, `size: Int=20`, `sort: String="createdAt,desc"` | **`200`** `ApiResponse<PageResponse<DeviceResponse>>` (empty page if `homes=[]` & `homeId=null`); `400` bad enum; `401`; `403` unauthorized `homeId` | `DashboardScreen`, `HousesRoomsScreen`, `DeviceListScreen` | **`LIVE_TESTED_PASS`** (`200` populated `node-a`/`node-b` & empty page, filters, `400` enum, `403` `homeId=1` verified) |
-| **8** | Devices | `GET /smarthome/api/v1/devices/{deviceId}` | `Bearer JWT` (`ROLE_ADMIN` or Home member) | Path: `deviceId: String` | **`200`** `ApiResponse<DeviceResponse>`; `401`; `403` forbidden home; `404` not found | `DeviceDetailScreen` -> `DeviceRepository.getDeviceDetail` | **`LIVE_TESTED_PASS`** (`200` read-only on `node-a` & `node-b` + temp device, `404` envelope verified) |
-| **9** | Devices | `POST /smarthome/api/v1/devices` | `Bearer JWT` (`ROLE_ADMIN`, Home `OWNER` or `ADMIN`) | Body `CreateDeviceRequest`: `id` (`2..64`, `^[a-zA-Z0-9_-]+$`), `home_id: Long`, `room_id: Long?`, `name` (`1..120`), `tb_device_id` (`1..64`), `tb_device_name` (`1..100`), `device_type` (`ENVIRONMENT\|SECURITY`) | **`201`** `ApiResponse<DeviceResponse>`; `400` validation / room mismatch; `403` RBAC; `404` home/room missing; `409` duplicate ID/TB ID | `DeviceListScreen` (`+ Add Device` dialog, gated by `canCreateOrEditDevice`) | **`LIVE_TESTED_PASS`** (`201 Created` verified live on BlueStacks as `ROLE_ADMIN` on temporary `qa-android-temp-01`/`02`; `400`/`404` also verified) |
-| **10** | Devices | `PUT /smarthome/api/v1/devices/{deviceId}` | `Bearer JWT` (`ROLE_ADMIN`, Home `OWNER` or `ADMIN`) | Path `deviceId`; Body `UpdateDeviceRequest`: `room_id: Long?`, `name` (`1..120`), `tb_device_id` (`1..64`), `tb_device_name` (`1..100`), `device_type` | **`200`** `ApiResponse<DeviceResponse>`; `400`; `403` RBAC; `404`; `409` duplicate TB ID/name | `DeviceDetailScreen` (`Edit Device` dialog, RBAC-gated) | **`LIVE_TESTED_PASS`** (`200 OK` full metadata update verified live on BlueStacks on temporary `qa-android-temp-01`; `node-a`/`node-b` untouched) |
-| **11** | Devices | `PATCH /smarthome/api/v1/devices/{deviceId}` | `Bearer JWT` (`ROLE_ADMIN`, Home `OWNER` or `ADMIN`) | Path `deviceId`; Body `PatchDeviceRequest` (all optional): `room_id: Long?`, `clear_room: Boolean?`, `name`, `tb_device_id`, `tb_device_name`, `device_type` | **`200`** `ApiResponse<DeviceResponse>`; `400`; `403` RBAC; `404`; `409` | `DeviceDetailScreen` (Quick Room Reassign / Clear Room sheet, RBAC-gated) | **`LIVE_TESTED_PASS`** (`200 OK` with `{"clear_room":true}` -> `room_id: null` verified live on BlueStacks on `qa-android-temp-01`; `node-a`/`node-b` untouched) |
-| **12** | Devices | `DELETE /smarthome/api/v1/devices/{deviceId}` | `Bearer JWT` (`ROLE_ADMIN` or Home **`OWNER`** only) | Path `deviceId: String` | **`200`** `ApiResponse<Unit>` (`data: null`); `403` RBAC (`ADMIN`/`MEMBER` rejected); `404` | `DeviceDetailScreen` (Confirmed Delete dialog, gated by `canDeleteDevice`) | **`LIVE_TESTED_PASS`** (`200 OK` deletion + automatic list reload to `2/2` verified live on `qa-android-temp-01`/`02`; `node-a`/`node-b` `100%` intact) |
-| **13** | Actuator | `GET /actuator/health` | Public (Non-Swagger) | None | **`200`** Raw JSON `{"groups":["liveness","readiness"],"status":"UP"}` | `LoginScreen` & `ProfileScreen` (`EnvironmentRepository.checkServerHealth`) | **`LIVE_TESTED_PASS`** (`200 OK` reachability & latency probe) |
+| Ops | Tag | HTTP Methods & `/smarthome/api/v1` Paths | Auth & `@PreAuthorize` Rule | Request (`camelCase` Query/Path, `snake_case` Body) & `ApiResponse<T>` Contract | Android Integration (`SmartHome*Api` / Repository / UI) | Verification Status |
+| :-: | :--- | :--- | :--- | :--- | :--- | :--- |
+| **1–6** | **Authentication** (`6`) | `POST /auth/register` (`201`), `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`, `PUT /auth/change-password` | Public (`register`, `login`, `refresh`); `Bearer JWT` (`logout`, `me`, `change-password`) | `AuthTokenResponse` (`expires_in_seconds = 172800`), `UserProfileResponse` (`homes: List<HomeMembershipDto>` with `home_role: ADMIN\|MEMBER`) | `AuthApiService`, `TokenAuthenticator` (single-flight), `AuthRepository`, `Login`/`Register`/`ProfileScreen` | **`LIVE_TESTED_PASS`** + Unit Tests |
+| **7–11** | **Users — Resident** (`5`) | `GET /users/me`, `PATCH /users/me`, `GET /users/lookup?identifier=...`, `GET /users/me/join-requests?status=...`, `DELETE /users/me/join-requests/{requestId}` | `Bearer JWT` (`join-requests` strictly `hasRole('USER')`; `/users/lookup` returns active `ROLE_USER` summaries) | `UpdateMyProfileRequest { email?, full_name? }` -> `UserProfileResponse`; `UserSummaryResponse`; `PageResponse<HomeJoinRequestResponse>` (`PENDING\|APPROVED\|REJECTED\|CANCELLED`) | `SmartHomeUserApi`, `AuthRepository.updateMyProfile`, `HomeRepository`, `ProfileScreen` (`Chỉnh sửa hồ sơ`), `HomesRoomsScreen` | **`LIVE_TESTED_PASS`** (`emulator-5560`) + `MockWebServer` |
+| **12–16** | **Users — System Admin** (`5`) | `GET /users`, `GET /users/{userId}`, `POST /users`, `PATCH /users/{userId}`, `DELETE /users/{userId}` | `ROLE_ADMIN` ONLY (`403` for `ROLE_USER`) | System-level user administration (`CreateUserRequest`, `AdminUpdateUserRequest`) | Server-side admin management scope (mobile consumer UI intentionally focuses on resident/home workflows) | **RBAC `403` Verified** |
+| **17–22** | **Homes — Core & Lookup** (`6`) | `GET /homes`, `GET /homes/{homeId}`, `GET /homes/lookup?homeId=&inviteCode=`, `PATCH /homes/{homeId}`, `POST /homes/{homeId}/regenerate-invite-code`, `POST`/`DELETE /homes` *(7 routes incl. admin)* | `GET`/`lookup`: Bearer; `PATCH`/`regenerate`: `ROLE_ADMIN` or Home `ADMIN` (`PATCH` requires `tb_customer_id == null && admin_user_id == null` for Home `ADMIN`!); `POST`/`DELETE /homes`: `ROLE_ADMIN` ONLY | `HomeResponse` (`invite_code` masked to `null` for `MEMBER`, `primary_admin`, `my_home_role: ADMIN\|MEMBER`, counts); `HomeLookupResponse`; `UpdateHomeRequest { name?, address? }`; `CreateHomeRequest` (`201`) | `SmartHomeHomeRoomApi`, `HomeRepository`, `HomesRoomsScreen` (Invite code share/regenerate, Edit Home, Lookup preview, `ROLE_ADMIN` Create Home) | **`LIVE_TESTED_PASS`** (`emulator-5560`) + `MockWebServer` |
+| **24–28** | **Homes — Join Requests** (`5`) | `POST /homes/join-requests/by-code` (`201`), `POST /homes/{homeId}/join-requests` (`201`), `GET /homes/{homeId}/join-requests`, `POST /homes/{homeId}/join-requests/{requestId}/approve`, `POST .../reject` | Create: strictly `hasRole('USER')`; List/Approve/Reject: `ROLE_ADMIN` or Home `ADMIN` | `CreateJoinRequestByCodeRequest { invite_code* (4..16), message? }`; `ReviewJoinRequest { review_note? }` -> `HomeJoinRequestResponse` (Approve adds `HomeRole.MEMBER`) | `SmartHomeHomeRoomApi`, `HomeRepository` (`onHomeMembershipChanged` auto-refreshes `/auth/me`), `HomesRoomsScreen` (`Xin vào ngôi nhà` & `✓ Duyệt` / `Từ chối`) | **`LIVE_TESTED_PASS`** (`emulator-5560` E2E full cycle) |
+| **29–33** | **Homes — Members & Leave** (`5`) | `GET /homes/{homeId}/members`, `POST /homes/{homeId}/members` (`201`), `PATCH /homes/{homeId}/members/{userId}`, `DELETE /homes/{homeId}/members/{userId}`, `POST /homes/{homeId}/leave` | `GET`: Home member/`ROLE_ADMIN`; `POST`/`PATCH`/`DELETE`: `ROLE_ADMIN` or Home `ADMIN`; `leave`: strictly `hasRole('USER')` (`last_admin_required` enforced) | **`GET /members` returns raw `ApiResponse<List<HomeMemberResponse>>` (non-paginated!)**; `AddHomeMemberRequest { user_id?, username_or_email?, home_role: ADMIN\|MEMBER }` (auto-approves pending join request) | `SmartHomeHomeRoomApi`, `HomeRepository`, `HomesRoomsSections` (Member list, Add by username/email, Role switch, Remove, Leave Home) | **`LIVE_TESTED_PASS`** (`emulator-5560`) + `MockWebServer` |
+| **34–39** | **Rooms** (`6`) | `GET /homes/{homeId}/rooms`, `GET /homes/{homeId}/rooms/{roomId}`, `POST /homes/{homeId}/rooms` (`201`), `PUT .../{roomId}`, `PATCH .../{roomId}`, `DELETE .../{roomId}` | `GET`: Home member/`ROLE_ADMIN`; `POST`/`PUT`/`PATCH`/`DELETE`: `ROLE_ADMIN` or Home `ADMIN` | `CreateRoomRequest`/`UpdateRoomRequest { name* (unique CI per home -> 409), description? }`; `PatchRoomRequest { name?, description?, clear_description? }` -> `RoomResponse` (`DELETE` safely unassigns devices) | `SmartHomeHomeRoomApi`, `HomeRepository`, `HomesRoomsScreen` (Room CRUD) + synced room chips in `DevicesScreen` & `DeviceDetailScreen` | **`LIVE_TESTED_PASS`** (`emulator-5560` Create & Delete) |
+| **40–45** | **Devices** (`6`) | `GET /devices`, `GET /devices/{deviceId}`, `PUT /devices/{deviceId}`, `PATCH /devices/{deviceId}`, `DELETE /devices/{deviceId}`, `POST /devices/{deviceId}/rotate-token` | `GET`: Member/`ROLE_ADMIN`; `PUT`/`PATCH`/`DELETE`/`rotate-token`: `ROLE_ADMIN` or Home `ADMIN` *(old `POST /devices` deleted!)* | `DeviceType`: `ENVIRONMENT\|SECURITY\|OTHER`; `DeviceResponse` adds `serial_number?`, `model_code?`, `cert_serial_number?`, `provisioned_at?`; `UpdateDeviceRequest { name*, room_id? }`; `PatchDeviceRequest { name?, room_id?, clear_room? }`; `RotateDeviceTokenResponse` | `SmartHomeDeviceApi`, `DeviceRepository`, `DashboardScreen`, `DevicesScreen` (`Thiết bị khác` filter), `DeviceDetailScreen` (Edit/Move room, Rotate token, Unbind/Delete) | **`LIVE_TESTED_PASS`** + `MockWebServer` |
+| **46–47** *(4 ops)* | **Device Provisioning** (`2` routes / `4` ops) | `POST /homes/{homeId}/devices/provision-challenge`, `POST /homes/{homeId}/devices/register-x509` (`201`, JSON / multipart / form-urlencoded) | `ROLE_ADMIN` or Home `ADMIN` | Step 1: `{ serial_number* }` -> `{ nonce, expires_in_seconds: 180 }`; Step 2: `{ device_name*, room_id?, nonce*, device_cert*, intermediate_cert?, signature* }` -> `ProvisionedDeviceCredentialsResponse { device_id, tb_device_id, serial_number, model_code, device_type, mqtt_host, mqtt_port, access_token }` (`ENV_NODE_V1` / `SEC_NODE_V1` / `SMART_SWITCH_1CH`) | `SmartHomeDeviceApi`, `DeviceRepository`, `ProvisionDeviceWizardDialog` (2-step wizard with `PKI_SIGN <nonce>` copy & 1-tap Serial JSON auto-fill + token copy card) | **`LIVE_TESTED_PASS`** (`provision-challenge` live on `emulator-5560` + `MockWebServer` full 2-step) |
+| **48–50** | **PKI Admin (CRL)** (`3`) | `GET /pki/revocations`, `POST /pki/revocations`, `DELETE /pki/revocations/{certSerialNumber}` | `ROLE_ADMIN` ONLY (`403` for `ROLE_USER`) | X.509 certificate revocation list (`DEVICE` / `INTERMEDIATE_CA`) enforced server-side during `register-x509` | Server-side PKI authority scope (`ROLE_ADMIN` CRL ops excluded from consumer mobile UI) | **RBAC `403` Verified** |
+| **Health** | **Actuator** (`1`) | `GET /actuator/health` | Public (Non-Swagger) | Raw JSON `{"groups":["liveness","readiness"],"status":"UP"}` | `LoginScreen` & `ProfileScreen` (`EnvironmentRepository.checkServerHealth`) | **`LIVE_TESTED_PASS`** (`TLSv1.3` on `emulator-5560`) |
 
 ### 3.1. Wire Envelope & Error Reference (`snake_case`)
 
@@ -178,11 +183,11 @@ All 12 OpenAPI endpoints under `/smarthome/api/v1` plus `/actuator/health` were 
 - **`core/result`**: Strongly typed `NetworkResult<T>` (`Success<T>`, `Error(AppError, canRetry)`) and exhaustive `AppError` hierarchy (`Offline`, `Timeout`, `InvalidCredentials`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `ValidationError(userMessage, fieldErrors)`, `ServerError(statusCode, userMessage, traceId)`, `Unknown`).
 - **`core/di`**: `AppContainer` wired in `SmartHomeApplication` and passed into `MainActivity` -> `SmartHomeApp(appContainer)` (zero heavy annotation-processing codegen required; 100% deterministic unit testability).
 - **`data/`**:
-  - `local/`: Keystore-backed `SessionTokenStore` and `EnvironmentPreferences`.
-  - `remote/`: Dynamic host-rewrite interceptor, `AuthInterceptor`, `RedactingLoggingInterceptor`, single-flight `TokenAuthenticator`, `AuthApiService`, `DeviceApiService`, `snake_case` `@Serializable` DTOs, and safe error/telemetry mappers.
-  - `repository/`: `AuthRepositoryImpl`, `DeviceRepositoryImpl` (including in-memory `StateFlow<List<TelemetrySamplePoint>>` session ring-buffer per device for live trend charting), and `EnvironmentRepositoryImpl`.
-- **`domain/`**: Pure Kotlin models (`UserProfile`, `HomeMembership`, `SessionState`, `SmartDevice`, `EnvironmentTelemetry`, `SecurityTelemetry`, `DeviceAttributes`, `TelemetrySamplePoint`, `DerivedRoomSummary`, `PagedResult`) and repository interfaces.
-- **`ui/`**: Material 3 Teal-Slate theme (`theme/`), state & domain widgets (`components/`), adaptive navigation (`navigation/`), and feature ViewModels + screens (`screens/{auth,dashboard,houses,devices,detail,profile}/`).
+  - `local/`: Keystore-backed `SessionTokenStore` (normalizing legacy cached `OWNER` -> `ADMIN`) and `EnvironmentPreferences`.
+  - `remote/`: Dynamic host-rewrite interceptor, `AuthInterceptor`, `RedactingLoggingInterceptor` (scrubbing `password`, `current_password`, `new_password`, `access_token`, `refresh_token`, `token`, `signature`, and raw `eyJ...` JWTs), single-flight `TokenAuthenticator`, `AuthApiService`, `SmartHomeUserApi`, `SmartHomeHomeRoomApi`, `SmartHomeDeviceApi`, `snake_case` DTOs (`HomeRoomUserDtos.kt`, `DeviceDtos.kt`), and safe error/telemetry mappers.
+  - `repository/`: `AuthRepositoryImpl`, `HomeRepositoryImpl` (21 methods covering Homes, Invite-Code Lookup, Join Requests/Approvals, non-paginated Members, Rooms CRUD, and `/auth/me` membership refresh callbacks), `DeviceRepositoryImpl` (including 2-step `provision-challenge` + `register-x509`, `rotate-token`, and in-memory `StateFlow<List<TelemetrySamplePoint>>` session ring-buffer), and `EnvironmentRepositoryImpl`.
+- **`domain/`**: Pure Kotlin models (`UserProfile`, `HomeMembership`, `HomeRole`, `HomeDetail`, `HomeLookupPreview`, `HomeJoinRequest`, `JoinRequestStatus`, `HomeMember`, `RoomInfo`, `ProvisionChallenge`, `RegisterX509DeviceInput`, `ProvisionedDeviceCredentials`, `RotatedDeviceToken`, `SmartDevice`, `DeviceType`, `EnvironmentTelemetry`, `SecurityTelemetry`, `PagedResult`) and repository interfaces.
+- **`ui/`**: Material 3 Teal-Slate theme (`theme/`), state & domain widgets (`components/`), adaptive **4-tab navigation** (`navigation/` — `Tổng quan` • `Nhà & Phòng` • `Thiết bị` • `Tài khoản`), and feature ViewModels + screens (`screens/{auth,dashboard,homes,devices,devicedetail,profile}/`).
 
 ### 4.2. Keystore Token Encryption, Cross-Origin Isolation & Single-Flight Refresh Rotation
 
@@ -206,21 +211,23 @@ Cross-referencing [firmware/node-environment/src/thingsboard_client.cpp](../firm
   - `servo_angle` is explicitly labeled **"Mô hình cửa SG90 (SG90 Door Model — Not a security lock)"** per safety specification.
 - **Offline Edge-Rule Notice & Stale Detection:**
   - Devices mark `isTelemetryStale = true` when `last_telemetry_ts` / `last_seen_at` exceeds the freshness threshold, and offline banners remind users that ESP32 local edge rules (`AUTO` hysteresis & `AWAY` PIR alarm) continue operating autonomously during network outages.
-- **Newly Self-Registered `ROLE_USER` (`homes = []`) UX:**
-  - Because `POST /auth/register` creates a `ROLE_USER` with zero `home_members` rows and Backend v1 has no `/homes` creation endpoint yet, `DashboardScreen` renders an explicit, helpful **"Chưa được gán vào Nhà (Home) nào"** onboarding card showing the user's `id`, `username`, and a `Refresh Profile` action (so once an Admin/Owner assigns the user in DB/Backend, tapping Refresh loads their Home, Rooms, and Devices immediately).
+- **Newly Self-Registered `ROLE_USER` (`homes = []`) Self-Service Join UX:**
+  - Newly registered accounts (`POST /auth/register`, `homes = []`) can immediately preview any Home via its 8-character `invite_code` (`GET /homes/lookup?inviteCode=...`) and submit a Join Request (`POST /homes/join-requests/by-code`) directly inside **`Nhà & Phòng`**, track or cancel pending requests (`GET`/`DELETE /users/me/join-requests`), and gain full Home access as soon as a `Chủ nhà` (`HomeRole.ADMIN`) taps **`✓ Duyệt`**.
 
-### 4.4. Right-Sized 3-Tab Authentic Server UI & `README.md` §2 / `HANDOFF` §4 Alignment
+### 4.4. 4-Tab Backend v2 Consumer Workflow, 2-Step `PKI_SIGN` Onboarding & `Lazy*` Crash-Proof Keys
 
-1. **Strictly Three Essential Tabs (`Tổng quan` • `Thiết bị` • `Tài khoản`):**
-   - Navigation is right-sized to the core consumer workflow (`Tổng quan`, `Thiết bị`, `Tài khoản`, plus `Nhà & Phòng` sub-screen and `Chi tiết thiết bị`), removing standalone simulation screens/tickers so the app contains zero bloat and zero synthetic waveform generators.
+1. **Four Cohesive Consumer Tabs (`Tổng quan` • `Nhà & Phòng` • `Thiết bị` • `Tài khoản`):**
+   - Promoted **`Nhà & Phòng`** to a dedicated first-class tab alongside `Tổng quan`, `Thiết bị`, and `Tài khoản` (`SmartHomeDestinations.kt`, `SmartHomeApp.kt`) to house Backend v2's Invite-Code sharing/regeneration, Resident Join Request & Homeowner Approval queue, Rooms CRUD, and Home Members management (`ROLE_ADMIN` additionally gets `Tạo nhà` via `POST /homes`, while `hasRole('USER')`-only join/leave actions are strictly gated to `isResidentUser`).
+   - Universal Compose `LazyColumn` / `LazyVerticalGrid` safety: **every** dynamic `items(...)` list across the entire app applies `.distinctBy` deduplication at ingestion plus disjoint type-prefixed string keys (`"dash_device_${it.id}"`, `"device_grid_${it.id}"`, `"my_join_req_${it.id}"`, `"home_card_${it.homeId}"`, `"pending_join_req_${it.id}"`, `"room_api_${it.id}"`, `"member_row_${it.userId}"`), eliminating cross-entity numeric key collisions permanently (`BUG-18`).
 2. **100% Authentic Live Server Data By Default (`demoSimulationEnabled = false`):**
-   - `DeviceRepositoryImpl` defaults `_demoSimulationEnabled = MutableStateFlow(false)` (and resets it to `false` in `clearSessionSamples()`), guaranteeing every screen always displays authentic live server state from `https://api.taika.id.vn` (`ONLINE` vs `OFFLINE`, real `latest_telemetry` or `--` / `"Chưa có số liệu cảm biến"`, `lightRaw` fallback `"${lightRaw} mức sáng"` when `lightLux == null` per `PROP-07`, and `5s` live server polling on `Tổng quan` & `Chi tiết thiết bị` matching ESP32's 5s ThingsBoard publish cadence).
-3. **`README.md` §2 Role Split (`Chủ nhà` vs `Thành viên`) & ThingsBoard Provisioning Separation:**
-   - `AuthModels.kt` maps `canControlBasicEnvironment(homeId)` (both `Thành viên` and `Chủ nhà` view/control Environment lamp, fan, and `AUTO`/`MANUAL` mode once Backend RPC opens) and `canControlHomeownerSecurity(homeId)` (only `Chủ nhà` manages `Home/Away` security mode, `Mô hình cửa`, alarm, and live `PATCH /smarthome/api/v1/devices/{deviceId}` `"Đổi tên & Chuyển phòng"`). Raw ThingsBoard UUID provisioning forms remain separated from the consumer app.
-4. **Clean 3-Card `Chi tiết thiết bị` & Deferred Unfinished Backend APIs (*"những thứ nào chưa có thì để sau"*):**
-   - **Card 1 — `Số liệu & Trạng thái hiện tại`:** Live 5s-polled sensor/status grid, conditional in-session `TelemetrySessionChart` whenever real numeric samples arrive, and honest deferred caption `"Biểu đồ lịch sử 7 ngày sẽ hiển thị khi máy chủ mở API lịch sử."` (unimplemented `setThresholds` sliders removed/deferred).
-   - **Card 2 — `Điều khiển thiết bị`:** Firmware-aligned preview controls (`setMode`, `setLamp`, `setFan` for Environment; `setSecurityMode`, `Mô hình cửa` `0°/45°/90°`, `Tắt còi` for Security) rendered explicitly disabled (`enabled = false`) beneath `"Đang chờ máy chủ mở API điều khiển thiết bị"`, while preserving the `DeviceControlCommand` seam in `DeviceRepository` (`"Tính năng gửi lệnh điều khiển đang chờ máy chủ mở kết nối ThingsBoard."`).
-   - **Card 3 — `Quản lý & Thông tin`:** Connection status, room, device ID, friendly timestamps, and active `"Đổi tên & Chuyển phòng"` for `Chủ nhà`.
+   - `DeviceRepositoryImpl` defaults `_demoSimulationEnabled = MutableStateFlow(false)` (and resets it to `false` in `clearSessionSamples()`), guaranteeing every screen displays authentic live server state from `https://api.taika.id.vn` (`ONLINE` vs `OFFLINE`, real `latest_telemetry` or `--` / `"Chưa có số liệu cảm biến"`, `lightRaw` fallback `"${lightRaw} mức sáng"` when `lightLux == null`, exhaustive `DeviceType.OTHER` `"Thiết bị khác"` support, and `5s` live server polling on `Tổng quan` & `Chi tiết thiết bị`).
+3. **`HomeRole.ADMIN` (`Chủ nhà`) vs `HomeRole.MEMBER` (`Thành viên`) & Consumer-Friendly 2-Step Device Onboarding:**
+   - `DomainMappers.toWireRoleString()` emits strictly `"ADMIN"` or `"MEMBER"` (never `"OWNER"`), and `UpdateHomeRequestDto` strictly omits `tb_customer_id`/`admin_user_id` so `HomeRole.ADMIN` `PATCH /homes/{id}` passes Spring `@PreAuthorize`.
+   - `ProvisionDeviceWizardDialog` guides `Chủ nhà` through Backend v2's 2-step onboarding without exposing crypto jargon (`X.509`/`ECDSA` never appear in user-facing copy): **Step 1** requests a 180s server `nonce` (`POST /homes/{homeId}/devices/provision-challenge`) with one-tap `Sao chép lệnh ký (PKI_SIGN)`; **Step 2** parses the JSON line printed by ESP32 Serial `PKI_SIGN <nonce>` (`0d8104a`) via one-tap `Dán dữ liệu xác nhận từ mạch` (stripping any serial prefix around `{...}`), calls `POST /homes/{homeId}/devices/register-x509`, and displays the issued ThingsBoard token with a copy button for firmware flashing.
+4. **Clean 3-Card `Chi tiết thiết bị` & Deferred Backend v3 APIs:**
+   - **Card 1 — `Số liệu & Trạng thái hiện tại`:** Live 5s-polled sensor/status grid, conditional in-session `TelemetrySessionChart`, and honest caption `"Biểu đồ lịch sử 7 ngày sẽ hiển thị khi máy chủ mở API lịch sử."`
+   - **Card 2 — `Điều khiển thiết bị`:** Firmware-aligned preview controls (`setMode`, `setLamp`, `setFan`; `setSecurityMode`, `Mô hình cửa` `0°/45°/90°`, `Tắt còi`) rendered explicitly disabled (`enabled = false`) beneath `"Đang chờ máy chủ mở API điều khiển thiết bị"`.
+   - **Card 3 — `Quản lý & Thông tin`:** Connection status, room, serial/model metadata, friendly timestamps, and active `"Đổi tên & Chuyển phòng"`, `"Cấp lại mã kết nối thiết bị"` (`POST /devices/{id}/rotate-token`), and `"Gỡ thiết bị"` (`DELETE /devices/{id}`) for `Chủ nhà`.
 
 ---
 
@@ -241,23 +248,21 @@ The official public HTTPS domain **`https://api.taika.id.vn`** (Cloudflare `TLSv
    - `<base-config cleartextTrafficPermitted="false">` enforces HTTPS + standard Android system CA `TrustManager` + RFC 2818 hostname verification globally (covering `https://api.taika.id.vn`).
    - `<domain-config cleartextTrafficPermitted="true">` scopes HTTP cleartext strictly to `100.72.238.14`, `10.0.2.2`, `127.0.0.1`, and `localhost` (`includeSubdomains="false"`), with zero custom `X509TrustManager` or `HostnameVerifier` bypasses.
 
-### 5.2. Demo & Backend Team Coordination Guide (Home Assignment & Backend REST v2)
+### 5.2. Demo & Backend v3 Team Coordination Guide
 
-1. **Assigning an Account to the Seeded `"Nhà Nhóm 9 - HUST"` Home for Live Hardware Demos:**
-   - Self-registered accounts (`POST /smarthome/api/v1/auth/register`) start as `ROLE_USER` with `homes = []`. The Home Dashboard displays the account's `User ID` and `Username` alongside a **`Làm mới hồ sơ`** (`GET /auth/me`) button, while the Devices screen executes live `GET /devices` search/filter queries cleanly.
-   - To view and manage the seeded `"Nhà Nhóm 9 - HUST"` home (`Phòng Khách` -> `node-a` `ENVIRONMENT`; `Cửa Ra Vào` -> `node-b` `SECURITY`) from [DataInitializer.java](../backend/core/src/main/java/vn/edu/hust/smarthome/config/DataInitializer.java):
-     - **Option 1 (Database Membership Grant by Backend Admin):** Insert a row in PostgreSQL `home_members` (`home_id = 1`, `user_id = <registered_user_id>`, `home_role = 'OWNER' | 'ADMIN' | 'MEMBER'`, `joined_at = NOW()`), then tap **`Làm mới hồ sơ`** in the Android app — the Home switcher, derived Room chips, live Node A/Node B telemetry cards, session `Canvas` trend charts, and role-gated Device CRUD unlock immediately without reinstalling.
-     - **Option 2 (Pre-Seeded Demo / Admin Roles):** Sign in with an authorized team demo account configured on the backend server (`OWNER`/`ADMIN` enables Device `POST`/`PUT`/`PATCH`; `OWNER`/`ROLE_ADMIN` additionally enables `DELETE`; `MEMBER` enforces read-only view; `ROLE_ADMIN` unlocks the `"Tất cả Nhà"` global filter across all homes).
-2. **Backend REST v2 Coordination Roadmap:**
-   - The Android domain/UI layers are cleanly structured to bind to future Backend v2 controllers once exposed over existing Flyway `V1` tables:
-     - `/smarthome/api/v1/homes` & `/rooms` CRUD + member invitation (`homes`, `home_members`, `rooms`);
-     - `/smarthome/api/v1/devices/{deviceId}/telemetry` 7-day time-range queries (`telemetry_records`);
-     - `/smarthome/api/v1/devices/{deviceId}/commands` two-way ThingsBoard RPC downlink actuation with `pending` -> `applied`/`rejected`/`expired` ack lifecycle (`control_logs`, `automation_configs`);
+1. **In-App Home Join / Approval & 2-Step Device Onboarding (Backend v2 Active):**
+   - **Joining a Home (`Thành viên`):** Newly registered residents open **`Nhà & Phòng`** -> tap **`Xin vào ngôi nhà`** -> enter the Homeowner's 8-character `invite_code` -> preview Home info (`GET /homes/lookup`) -> tap **`Gửi yêu cầu tham gia`**. The Homeowner (`Chủ nhà`, `HomeRole.ADMIN`) sees the incoming request under **`Yêu cầu xin vào nhà`** and taps **`✓ Duyệt`** (or adds a member directly by username/email).
+   - **Adding a Device (`Chủ nhà`):** After a DB reset (`DataInitializer` seeds `"Nhà Nhóm 9 - HUST"`, `"Phòng Khách"`, and `"Cửa Ra Vào"` with `0` pre-seeded devices), `Chủ nhà` opens **`Thiết bị`** -> taps **`+ Thêm thiết bị`** -> enters the ESP32 serial number to issue a 180s challenge -> runs `PKI_SIGN <nonce>` over ESP32 Serial (`115200` baud) or `backend/scripts/pki-factory.ps1` -> pastes the JSON line in Step 2 to provision the device onto ThingsBoard Cloud and receive its MQTT connection token.
+2. **Backend REST v3 Coordination Roadmap (Remaining Unexposed Domains):**
+   - Four existing PostgreSQL domains remain unmapped in `/v3/api-docs` v2 (`54f5581`) and have clean seams prepared in Android:
+     - `/smarthome/api/v1/devices/{deviceId}/commands` two-way ThingsBoard RPC downlink actuation (`control_logs`);
+     - `/smarthome/api/v1/devices/{deviceId}/telemetry` 7-day historical time-range queries (`telemetry_records`);
+     - `/smarthome/api/v1/homes/{homeId}/automation` threshold REST endpoints (`automation_configs` — currently synced directly via ThingsBoard Shared Attributes in `69cb1fd`);
      - `/smarthome/api/v1/alerts` & WebSocket/SSE push (`security_alerts`).
 
 ---
 
-## 6. Build, Local SDK/JDK Pinning & BlueStacks Run Guide
+## 6. Build, Local SDK/JDK Pinning & Official Android Studio Emulator Run Guide
 
 ### 6.1. Workstation Toolchain Pinning (`VERIFIED`)
 
@@ -288,26 +293,28 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
 - **Output APK Path:** `E:\IoT\android\app\build\outputs\apk\debug\app-debug.apk`
 
-### 6.3. Isolated BlueStacks (`127.0.0.1:5556`) Deployment & Safety Rules
+### 6.3. Official Android Studio Emulator (`emulator-5560`) Deployment & Safety Rules
 
 - **Strict Emulator Isolation:**
-  - **ACTIVE TARGET:** **BlueStacks 5 (`Rvc64`)** -> ADB serial **`127.0.0.1:5556`** (Android 11 / API 30, `SM-S901E`, `1080x2340` @ `450` dpi). Direct guest NAT routing to Tailscale `http://100.72.238.14:8090/v3/api-docs` was verified live (`HTTP 200`, `12,162` bytes).
+  - **PRIMARY ACTIVE TARGET:** **Official Android Studio Emulator (`Pixel5_API30_Play`)** -> ADB serial **`emulator-5560`** (Android 11 / API 30 `Google Play` `x86`, `1080x2340` @ `440` dpi, launched via `C:\Android\Sdk\emulator\emulator.exe -avd Pixel5_API30_Play -port 5560 -dns-server 8.8.8.8,1.1.1.1 -gpu host -no-boot-anim` so it never collides with port `5554`/`5555`; secondary BlueStacks `127.0.0.1:5556` used in earlier Waves 3–9).
   - **OFF-LIMITS (DO NOT TOUCH):** MuMu hypervisor serials (`emulator-5554`, `127.0.0.1:5555`, `127.0.0.1:7555`, `127.0.0.1:16384`) belong to a separate workload and must never be targeted.
   - **ADB Binary Safety:** Always use Android SDK `adb.exe` (`protocol 1.0.41`, e.g., `C:\Users\HUNG PHAM\AppData\Local\Android\Sdk\platform-tools\adb.exe`) and **never** invoke `HD-Adb.exe` (`protocol 1.0.36`, which kills the ADB server).
 
 ```powershell
 $adb = "C:\Users\HUNG PHAM\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 
-# Verify BlueStacks target connection
-& $adb connect 127.0.0.1:5556
-& $adb -s 127.0.0.1:5556 get-state
+# Launch Official Android Studio AVD on dedicated port 5560 (if not already running)
+# Start-Process "C:\Android\Sdk\emulator\emulator.exe" -ArgumentList "-avd Pixel5_API30_Play -port 5560 -dns-server 8.8.8.8,1.1.1.1 -gpu host -no-boot-anim"
 
-# Install & launch SmartHome IoT debug APK exclusively on BlueStacks
-& $adb -s 127.0.0.1:5556 install -r E:\IoT\android\app\build\outputs\apk\debug\app-debug.apk
-& $adb -s 127.0.0.1:5556 shell am start -n vn.edu.hust.smarthome/.MainActivity
+# Verify Official Android Studio AVD target connection
+& $adb -s emulator-5560 get-state
 
-# Stream app-scoped logs (Authorization headers & auth secrets are redacted by RedactingLoggingInterceptor)
-& $adb -s 127.0.0.1:5556 logcat --pid=$(& $adb -s 127.0.0.1:5556 shell pidof -s vn.edu.hust.smarthome)
+# Install & launch SmartHome IoT debug APK exclusively on emulator-5560
+& $adb -s emulator-5560 install -r E:\IoT\android\app\build\outputs\apk\debug\app-debug.apk
+& $adb -s emulator-5560 shell am start -n vn.edu.hust.smarthome/.MainActivity
+
+# Stream app-scoped logs (all auth/provisioning secrets are redacted by RedactingLoggingInterceptor)
+& $adb -s emulator-5560 logcat --pid=$(& $adb -s emulator-5560 shell pidof -s vn.edu.hust.smarthome)
 ```
 
 ---
@@ -320,16 +327,17 @@ $adb = "C:\Users\HUNG PHAM\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 - **Pinned Toolchain:** OpenJDK `21.0.9` (`C:\Program Files\Android\Android Studio\jbr`), Android SDK `35` (`%LOCALAPPDATA%\Android\Sdk`), Gradle `8.11.1`, AGP `8.9.2`, Kotlin `2.2.20`
 - **Executed Command:** `.\gradlew.bat testDebugUnitTest assembleDebug --stacktrace`
 - **Exit Code:** **`0` (`BUILD SUCCESSFUL`)**
-- **Debug APK Artifact (Wave 9B Right-Sized 3-Tab Live-Server Build):** `E:\IoT\android\app\build\outputs\apk\debug\app-debug.apk` (**`20,601,031` bytes**, ~`19.65 MiB`, built `2026-12-14 18:37:01 +07:00`)
+- **Debug APK Artifact (Wave 11B Backend v2 4-Tab Live-Server Build):** `E:\IoT\android\app\build\outputs\apk\debug\app-debug.apk` (**`20,601,031` bytes**, ~`19.65 MiB`, built `2026-12-15 21:46:01 +07:00`)
 
 | JUnit4 + `MockWebServer` Test Suite | Executed | Passed | Failed | Errors | Verified Coverage Scope |
 | :--- | :-: | :-: | :-: | :-: | :--- |
-| `vn.edu.hust.smarthome.DtoAndTelemetryMapperTest` | 6 | **6** | 0 | 0 | `snake_case` DTOs, `ApiResponse<T>` null-key omission, Node A/Node B missing/null sensor fault safety (`null` never coerced to `0.0`), stale timestamp detection |
+| `vn.edu.hust.smarthome.DtoAndTelemetryMapperTest` | 7 | **7** | 0 | 0 | `snake_case` DTOs, `HomeRole.ADMIN`/`MEMBER` RBAC & legacy `OWNER` fallback, `DeviceType.OTHER` + X.509 metadata, Node A/Node B null sensor fault safety (`null` never coerced to `0.0`), stale timestamp detection |
+| `vn.edu.hust.smarthome.HomeAndProvisioningRepositoryTest` | 5 | **5** | 0 | 0 | `lookupHome`, `requestJoinByCode` (`201`) & `approveJoinRequest`, non-paginated `getHomeMembers` & `primaryAdmin` derivation, `Rooms` CRUD, 2-step `provision-challenge` + `register-x509` + `rotate-token`, and `updateMyProfile`/`lookupUser` |
 | `vn.edu.hust.smarthome.ApiErrorMapperTest` | 4 | **4** | 0 | 0 | `400` `"Sai định dạng: field: msg"` parser, `401`/`403`/`404`/`409`/`500`, offline & timeout mapping |
 | `vn.edu.hust.smarthome.EnvironmentConfigAndSecurityTest` | 4 | **4** | 0 | 0 | Out-of-the-box `https://api.taika.id.vn` `PRODUCTION` default & HTTPS enforcement, single-latency `"UP"` health check, cross-origin switch token/sample wipe & Bearer isolation, truncated raw-JWT log scrubbing |
-| `vn.edu.hust.smarthome.RepositoryContractTest` | 4 | **4** | 0 | 0 | `camelCase` `/devices` query params, `201` auth/device flows, `demoSimulationEnabled == false` out-of-the-box authentic server state, `README` §2 role helpers, and pending ThingsBoard RPC guard |
+| `vn.edu.hust.smarthome.RepositoryContractTest` | 4 | **4** | 0 | 0 | `camelCase` `/devices` query params, `201` auth flows, `demoSimulationEnabled == false` out-of-the-box authentic server state, `README` §2 role helpers, and pending ThingsBoard RPC guard |
 | `vn.edu.hust.smarthome.TokenAuthenticatorConcurrencyTest` | 3 | **3** | 0 | 0 | 8-way concurrent `401` single-flight refresh rotation (1 `/auth/refresh` call), family-revocation session wipe preserving `expiryReason`, `/auth/logout` `401` skipping refresh |
-| **Total** | **21** | **21** | **0** | **0** | **`100% PASS` (`0` skipped, `0.854s` test runtime)** |
+| **Total** | **27** | **27** | **0** | **0** | **`100% PASS` (`0` skipped, `0.973s` test runtime)** |
 
 ### 7.2. Bugs Caught & Consumer UX Improvements Applied Across Waves
 
@@ -351,16 +359,17 @@ $adb = "C:\Users\HUNG PHAM\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 | **UX-14** | Wave 6 User Feedback | `P1` | User-facing UI exposed developer/protocol jargon (`JWT`, `Keystore`, `DNS HTTPS`, `Tailscale`, `ROLE_USER`, HTTP verbs/paths, `homes = []`, `clear_room`, raw ISO timestamps). | Overhauled all screens + `core/data` fallback strings, added `ConsumerFormatters.kt` (`dd/MM/yyyy` & `dd/MM/yyyy • HH:mm`), hid `ROLE_USER` badge, translated all roles/statuses to natural consumer Vietnamese, and collapsed `Cài đặt máy chủ` by default (`UI_JARGON_HIT_COUNT = 0`). |
 | **BUG-15** | Wave 8B Review (`P1-1`/`P2-2`) | `P1` | `executeControlCommand` could mutate local demo overlays when simulation was OFF. | Guarded `DeviceRepositoryImpl.executeControlCommand` inside `synchronized(engineLock)` to reject actuation cleanly when `!_demoSimulationEnabled.value` (`0` overlay/feed mutations). |
 | **UX-16** | Wave 8B/8C (`P2-1` & `#84`) | `P2` | Trigger source `"homeowner_app"` fell back to English `"homeowner app"`, and 3 compact labels wrapped/truncated on narrow portrait cards. | Localized `"homeowner_app" -> "Ứng dụng Chủ nhà"` in `ConsumerFormatters.kt` and polished compact labels (`"Tự làm mới"`, `"Nhiệt độ"`, `"Tắt còi"`). |
-| **UX-17** | Wave 9 User Scope Right-Sizing | `P1` | Right-size app strictly to real repo requirements (`README.md` §2 & `HANDOFF` §4.1–4.3), deferring unfinished Backend APIs without synthetic simulation clutter. | Simplified navigation to **3 tabs** (`Tổng quan` • `Thiết bị` • `Tài khoản`), removed `RealtimeScreen`/`RealtimeViewModel`, defaulted `demoSimulationEnabled = false` (`100%` authentic server data + `5s` polling), deferred unimplemented `setThresholds` & 7-day history, and organized `DeviceDetailScreen` into 3 clean cards with disabled pending controls awaiting Backend ThingsBoard RPC API. |
+| **UX-17** | Wave 9 User Scope Right-Sizing | `P1` | Right-size app strictly to real repo requirements (`README.md` §2 & `HANDOFF` §4.1–4.3), deferring unfinished Backend APIs without synthetic simulation clutter. | Simplified navigation, removed `RealtimeScreen`/`RealtimeViewModel`, defaulted `demoSimulationEnabled = false` (`100%` authentic server data + `5s` polling), deferred unimplemented `setThresholds` & 7-day history, and organized `DeviceDetailScreen` into 3 clean cards with disabled pending controls awaiting Backend ThingsBoard RPC API. |
+| **BUG-18** | Wave 10C `dumpsys dropbox` Forensics | `P0` | Opening `Nhà & Phòng` crashed immediately (`java.lang.IllegalArgumentException: Key "1" was already used` in `SubcomposeLayout.kt:1055`, extracted via `dumpsys dropbox --print data_app_crash` & `activity exit-info` — `0` native crashes) because `HomesRoomsScreen` rendered both Home `#1` (`homeId = 1L`) and Room `#1` (`room.id = 1L`) with unprefixed numeric keys inside the same `LazyColumn`. | Namespaced **100%** of `LazyColumn` / `LazyVerticalGrid` static `item(key = ...)` and dynamic `items(..., key = ...)` blocks across the entire app (`"my_join_req_${it.id}"`, `"home_card_${it.homeId}"`, `"pending_join_req_${it.id}"`, `"room_api_${it.id}"`, `"member_row_${it.userId}"`, `"dash_device_${it.id}"`, `"device_grid_${it.id}"`) paired with `.distinctBy` deduplication at ViewModel ingestion. Verified `0` crashes on `emulator-5560` rendering Home `#1` + Room `#1` + Room `#2` + Members simultaneously. |
 
-### 7.3. Live BlueStacks (`-s 127.0.0.1:5556`) E2E, Regression & Secret-Hygiene Receipts (`100% PASS`)
+### 7.3. Live Official Android Studio Emulator (`emulator-5560`) & BlueStacks E2E Receipts (`100% PASS`)
 
-- **Target Isolation:** Exclusively **BlueStacks `Rvc64` (`-s 127.0.0.1:5556`)** via Android SDK `adb.exe` (`protocol 1.0.41`). OFF-LIMITS MuMu instances (`emulator-5554`, `127.0.0.1:5555`, `127.0.0.1:7555`, `127.0.0.1:16384`) were completely untouched.
-- **Logcat Crash, ANR & Secret-Hygiene Audit (`24,111` cumulative lines = `20,800` Waves 3–6 + `1,691` Wave 8C + `729` Wave 8D + `891` Wave 9C):**
+- **Target Isolation:** Wave 11C E2E executed on **Official Android Studio Emulator `Pixel5_API30_Play` (`-s emulator-5560`)** (Waves 3–9 on BlueStacks `-s 127.0.0.1:5556`) via Android SDK `adb.exe` (`protocol 1.0.41`). OFF-LIMITS MuMu instances (`emulator-5554`, `127.0.0.1:5555`, `127.0.0.1:7555`, `127.0.0.1:16384`) were completely untouched.
+- **Logcat Crash, ANR & Secret-Hygiene Audit (`33,344` cumulative lines = `24,111` Waves 3–9 + **`9,233` Wave 11C on `emulator-5560` / `5,179` HTTP lines, single continuous `PID 8766`**):**
   - **`0`** `FATAL EXCEPTION`, **`0`** `AndroidRuntime` errors, **`0`** `ANR in vn.edu.hust.smarthome`.
-  - **`0`** raw passwords (`password`, `current_password`, `new_password`, including `owner` & `ROLE_ADMIN` logins), **`0`** raw `eyJ...` JWT access tokens, **`0`** unredacted `Authorization: Bearer` headers, and **`0`** raw `refresh_token` strings (`SmartHomeHttp` logged `<REDACTED>` on every sensitive header and JSON field).
+  - **`0`** raw passwords (`password`, `current_password`, `new_password`), **`0`** raw `eyJ...` JWT access tokens, **`0`** unredacted `Authorization: Bearer` headers, **`0`** raw `refresh_token` strings, **`0`** raw ThingsBoard `access_token`s, and **`0`** raw ECDSA `signature` values (`SmartHomeHttp` logged `<REDACTED>` on every sensitive header and JSON field).
 
-| E2E / Regression Flow | Live Action Executed on BlueStacks (`127.0.0.1:5556`) | Observed Backend / UI Result | Verdict |
+| E2E / Regression Flow | Live Action Executed on Emulator (`127.0.0.1:5556` Waves 3–9 / `emulator-5560` Wave 11C) | Observed Backend / UI Result | Verdict |
 | :--- | :--- | :--- | :-: |
 | **E2E-01: Cold Launch & Health Probe** | Cold start `vn.edu.hust.smarthome/.MainActivity` & open Pre-Login Server Config sheet | `GET /actuator/health` -> `200 UP`, single-latency indicator rendered cleanly. | **PASS** |
 | **E2E-02: `401` Invalid Login Handling** | Submit masked invalid login (`qa_invalid_probe_401`) | `POST /smarthome/api/v1/auth/login` -> `401` (`107ms`); localized Vietnamese error card displayed, `0` crashes. | **PASS** |
@@ -369,15 +378,19 @@ $adb = "C:\Users\HUNG PHAM\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 | **E2E-05: `PRODUCTION` HTTPS Guard & `Mặc định` Reset** | Select `Máy chủ chính thức` (`PRODUCTION`) with HTTP URL; test `Mặc định` reset | HTTP URL rejected (`"Máy chủ chính thức yêu cầu địa chỉ bắt đầu bằng https://"` + Save disabled); `Mặc định` snapped chip back to default immediately. | **PASS** |
 | **E2E-06: Cold-Boot Keystore Restore** | Force-stop app (`am force-stop vn.edu.hust.smarthome`) & relaunch fresh process | Keystore AES-256-GCM session decrypted and verified via `GET /auth/me` (`200 OK`, `89ms`), landing directly on authenticated Home Dashboard. | **PASS** |
 | **E2E-07: Password Change, Re-Login & Logout All** | Execute `PUT /auth/change-password` -> re-login with new password -> `Đăng xuất khỏi tất cả thiết bị` (`logout_all=true`) | `PUT /auth/change-password` -> `200 OK` (`363ms`, body redacted) -> re-login notice -> `POST /auth/login` (`200 OK`, `237ms`) -> `POST /auth/logout` (`200 OK`, `54ms`) -> clean Auth screen. | **PASS** |
-| **E2E-08: `ROLE_ADMIN` Populated Dashboard & Read-Only `node-a`/`node-b` Detail** | Sign in as `ROLE_ADMIN`, inspect populated Home Dashboard, `Nhà & Phòng` global admin view, and `node-a`/`node-b` Detail views (`GET` only) | Populated KPIs (`total_elements: 2`) & derived rooms (`Phòng Khách`, `Cửa Ra Vào`); single-line sensor badge + null-safe `--` / `Chưa có dữ liệu` metrics (`52ms`); `node-b` door-angle view (`141ms`); both team devices `100%` untouched. | **PASS** |
-| **E2E-09: Full Live Device CRUD (`POST`/`GET`/`PUT`/`PATCH`/`DELETE`) & Auto-Refresh** | Verify all 6 `/smarthome/api/v1/devices` REST endpoints against temporary `qa-android-temp-01`/`02` and restore original `2 / 2` DB state | `POST /devices` -> `201 Created` (`117ms`); `GET` -> `200` (`61ms`); `PUT` -> `200` (`170ms`); `PATCH` -> `200` (`145ms`, `room_id: null`); `DELETE` -> `200` (`46ms`) + automatic reload to `2 / 2` (`66ms`). | **PASS** |
-| **E2E-10: Consumer UX De-Jargon Audit (`Wave 6C`)** | Hot-upgrade over active user session on BlueStacks (`127.0.0.1:5556`) & run 30+ pattern XML hierarchy scan across all tabs + expanded `Cài đặt máy chủ` | Active Keystore session preserved seamlessly; `Ngày tham gia: 14/12/2026`, `Bạn chưa tham gia ngôi nhà nào.`, single-line security buttons, collapsed `Cài đặt máy chủ`, **`UI_JARGON_HIT_COUNT = 0`**. | **PASS** |
-| **E2E-11: Live TLS 1.3 HTTPS (`https://api.taika.id.vn`) Cutover (`Wave 8C/8D`)** | Upgrade to `v2` `https://api.taika.id.vn` default, sign in as `owner` (`Chủ Nhà - Nhóm 9`) over system CA `TLSv1.3` | Native Android 11 TLS 1.3 (`GET /actuator/health` `200`, `POST /auth/login` `200`, `GET /devices?homeId=1` `200`, `GET /devices/node-a` & `node-b` `200`) verified live with zero Tailscale dependency. | **PASS** |
-| **E2E-12: Right-Sized 3-Tab Authentic UI & Live `POST /auth/refresh` (`Wave 9C`)** | Hot-upgrade Wave 9 APK over `owner` session (`automatic POST /auth/refresh -> 200 OK` on cold launch), verify 3-tab nav (`Tổng quan` • `Thiết bị` • `Tài khoản`) & 3-card `node-a` Detail | Authentic server counts (`Đang hoạt động: 0 / 2`, `Ngoại tuyến: 2`), `5s` live polling, honest `--` / `Chưa có dữ liệu` + deferred 7-day history note, disabled pending control panel (`"Đang chờ máy chủ mở API điều khiển thiết bị"`), and active `"Đổi tên & Chuyển phòng"` verified live. | **PASS** |
+| **E2E-08: `ROLE_ADMIN` Populated Dashboard & Read-Only `node-a`/`node-b` Detail** | Sign in as `ROLE_ADMIN`, inspect populated Home Dashboard, `Nhà & Phòng` global admin view, and `node-a`/`node-b` Detail views (`GET` only) | Populated KPIs & derived rooms (`Phòng Khách`, `Cửa Ra Vào`); single-line sensor badge + null-safe `--` / `Chưa có dữ liệu` metrics (`52ms`); `node-b` door-angle view (`141ms`). | **PASS** |
+| **E2E-09: Live Device Metadata CRUD & Auto-Refresh** | Verify `/smarthome/api/v1/devices` metadata update/room clear/delete and cross-tab `devicesMutationVersion` reload | `GET` -> `200`; `PUT` -> `200`; `PATCH` (`{"clear_room":true}`) -> `200`; `DELETE` -> `200` + automatic list reload. | **PASS** |
+| **E2E-10: Consumer UX De-Jargon Audit (`Wave 6C`/`11C`)** | Full-tree scan across all 4 tabs, dialogs, and expanded `Cài đặt máy chủ` | Friendly `dd/MM/yyyy • HH:mm` dates, consumer Vietnamese labels, zero `X.509`/`ECDSA`/`JWT`/`Keystore`/`Tailscale`/`ROLE_USER` leaks (`UI_JARGON_HIT_COUNT = 0`). | **PASS** |
+| **E2E-11: Live TLS 1.3 HTTPS (`https://api.taika.id.vn`) Cutover (`Wave 8C`–`11C`)** | Connect out-of-the-box to `https://api.taika.id.vn` over Android 11 Conscrypt system CA `TLSv1.3` (`TLS_AES_256_GCM_SHA384`) | `GET /actuator/health` `200`, `POST /auth/login` `200`, `GET /homes` `200`, `GET /devices` `200` verified live on `emulator-5560` with zero Tailscale dependency. | **PASS** |
+| **E2E-12: Authentic Live Server UI & `POST /auth/refresh` (`Wave 9C`/`10C`)** | Verify single-flight `POST /auth/refresh` rotation (`200`) & post-DB-reset expired-refresh graceful redirect (`401` -> Login) | `demoSimulationEnabled == false` authentic live server state, `5s` polling, deferred 7-day history note, disabled pending RPC controls, and zero crashes on post-reset `401`. | **PASS** |
+| **E2E-13: `BUG-18` `LazyColumn` Fix & Live Rooms CRUD (`emulator-5560` Wave 11C)** | Open **`Nhà & Phòng`** as `owner` (`HomeRole.ADMIN` -> `Chủ nhà`) with Home `#1` + Room `#1` (`Phòng Khách`) + Room `#2` (`Cửa Ra Vào`) + Members; create & delete temporary room `"Phong Lam Viec QA"` | Full scroll top-to-bottom with **`0` crashes** (`PID 8766` continuous); `POST /homes/1/rooms` -> `201` (auto-synced to `Thiết bị` room chips & wizard), `DELETE /homes/1/rooms/{id}` -> `200` restoring 2 seeded rooms. | **PASS** |
+| **E2E-14: Live 2-Step `+ Thêm thiết bị` Onboarding Wizard (`emulator-5560` Wave 11C)** | Open **`Thiết bị`** (confirming `Thiết bị khác` chip for `DeviceType.OTHER`), tap **`+ Thêm thiết bị`**, submit serial `ESP32-ENV-QA01` | `POST /homes/1/devices/provision-challenge` -> `200 OK` (live 64-hex `nonce`, `180s` TTL, `Sao chép lệnh ký (PKI_SIGN)`), Step 2 rendered room chips + `Dán dữ liệu xác nhận từ mạch` cleanly. | **PASS** |
+| **E2E-15: Full `"Xin vào nhà -> Chủ nhà Duyệt vào nhà"` Lifecycle (`emulator-5560` Wave 11C)** | Login as resident `@qa_emu_10c` (`homes=[]`) -> lookup Home by 8-char invite code -> submit join request -> login as `owner` -> tap **`✓ Duyệt`** -> verify member list & clean up | `GET /homes/lookup?inviteCode=<redacted>` -> `200` -> `POST /homes/join-requests/by-code` -> `201` (`Yêu cầu đã gửi của tôi (1)`) -> `POST /homes/1/join-requests/{id}/approve` -> `200` (`Thành viên trong nhà (3)`) -> `DELETE /homes/1/members/6` -> `200` restoring 2 seeded members. | **PASS** |
+| **E2E-16: Resident Profile Edit (`PATCH /users/me`, `emulator-5560` Wave 11C)** | Open **`Tài khoản`** -> tap **`Chỉnh sửa hồ sơ`** -> verify pre-filled `full_name` & `email` -> tap **`Lưu thay đổi`** | `PATCH /smarthome/api/v1/users/me` -> `200 OK` (`470ms`), updated profile reflected immediately across tabs. | **PASS** |
 
 ### 7.4. Independent Code & Security Audit Sign-Off (`APPROVED`)
 
-- **Final Audit Verdict (Waves 4C, 5D, 6C, 8D & 9C Independent Read-Only Reviews):** **`APPROVED` (`0` P0 Blockers, `0` Open P1/P2 Defects, `0` Regressions, `0` Consumer Jargon Leaks)**
-  - **Gate A — API Contract, `HANDOFF` §4.1–4.3 Honesty & Right-Sized 3-Tab UX:** **`PASS`** (1:1 parity & **`13 / 13 LIVE_TESTED_PASS`** across all 12 OpenAPI REST endpoints + `/actuator/health`, `demoSimulationEnabled == false` authentic live server state by default, zero fake optimistic toggles, `lightRaw` & `Mô hình cửa` fidelity, `README.md` §2 `Chủ nhà` vs `Thành viên` role split, and deferred 7-day history / pending RPC control card).
-  - **Gate B — Official `https://api.taika.id.vn` TLS 1.3 Default, Keystore, Origin Isolation & Secret Hygiene:** **`PASS`** (out-of-the-box `https://api.taika.id.vn` `PRODUCTION` default over system CA `TLSv1.3`, `network_security_config.xml` global HTTPS, zero TLS bypasses, origin-bound Keystore AES-256-GCM storage with `allowBackup="false"`, and full header/JSON/raw-JWT log redaction verified across `24,111` live Logcat lines).
-  - **Gate C — Concurrency, Single-Flight Refresh, Resilience & Runtime Stability:** **`PASS`** (single-flight `TokenAuthenticator` verified both in 8-way concurrency unit tests and live `POST /auth/refresh -> 200 OK` on BlueStacks, synchronous `.commit()` + off-Main-thread Keystore writes, **`21 / 21` unit tests `PASS`**, and `100% PASS` live BlueStacks verification over `https://api.taika.id.vn`).
+- **Final Audit Verdict (Waves 4C, 5D, 6C, 8D, 9C & 11C Independent Read-Only Reviews):** **`APPROVED` (`0` P0 Blockers, `0` Open P1/P2 Defects, `0` Regressions, `0` Consumer Jargon Leaks)**
+  - **Gate A — Backend v2 `50`-Operation Contract, `@PreAuthorize` Parity & 4-Tab Consumer UX:** **`PASS`** (1:1 parity across all 38 modified/new Wave 11 files against `openapi_v2.json`, Spring Boot v2 controllers, and firmware `0d8104a` `PKI_SIGN` JSON format; `HomeRole` strictly `"ADMIN"`/`"MEMBER"` on wire; `DeviceType.OTHER` exhaustive; non-paginated `GET /homes/{id}/members`; `UpdateHomeRequestDto` `@PreAuthorize` compliance; `hasRole('USER')` vs `ROLE_ADMIN` gating; and honest deferred Backend v3 RPC/history boundaries).
+  - **Gate B — Official `https://api.taika.id.vn` TLS 1.3 Default, Keystore, Origin Isolation & Secret Hygiene:** **`PASS`** (out-of-the-box `https://api.taika.id.vn` `PRODUCTION` default over system CA `TLSv1.3`, `network_security_config.xml` global HTTPS, zero TLS bypasses, origin-bound Keystore AES-256-GCM storage with `allowBackup="false"`, and full header/JSON/raw-JWT/TB-token/ECDSA-signature redaction verified across `33,344` cumulative live Logcat lines).
+  - **Gate C — Compose `Lazy*` Crash Elimination, Single-Flight Refresh & Runtime Stability:** **`PASS`** (`BUG-18` `LazyColumn` duplicate-key crash eliminated across 100% of `LazyColumn`/`LazyVerticalGrid` blocks via disjoint type-prefixed keys + `.distinctBy`, single-flight `TokenAuthenticator`, **`27 / 27` unit tests `PASS`**, and single-PID `0`-crash multi-account E2E verification on Official Android Studio Emulator `Pixel5_API30_Play` `emulator-5560`).
