@@ -1,0 +1,23 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+// Template for local factory-provisioned X.509 material.
+// Copy node-a/device_pki_provision.h to include/device_pki_provision.h (gitignored).
+namespace device_pki {
+
+constexpr const char* kDeviceSerialNumber = "node-a";
+constexpr const char* kDeviceModelCode = "ENV_NODE_V1";
+constexpr const char* kDeviceCertSerialHex = "";
+
+constexpr uint8_t kDeviceCertDer[] = {};
+constexpr std::size_t kDeviceCertDerLen = 0;
+
+constexpr uint8_t kIntermediateCaCertDer[] = {};
+constexpr std::size_t kIntermediateCaCertDerLen = 0;
+
+constexpr uint8_t kDevicePrivateKeyPkcs8Der[] = {};
+constexpr std::size_t kDevicePrivateKeyPkcs8DerLen = 0;
+
+}  // namespace device_pki

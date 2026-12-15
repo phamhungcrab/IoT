@@ -67,6 +67,26 @@ CommandResult AutomationController::setThresholds(const AutomationThresholds& th
     return makeApplied();
 }
 
+CommandResult AutomationController::applyThresholdsPatch(const ThresholdsPatch& patch) {
+    if (!patch.any()) {
+        return makeRejected(CommandRejectReason::INVALID_THRESHOLDS);
+    }
+    AutomationThresholds merged = state_.thresholds;
+    if (patch.has_light_on_lux) {
+        merged.light_on_lux = patch.light_on_lux;
+    }
+    if (patch.has_light_off_lux) {
+        merged.light_off_lux = patch.light_off_lux;
+    }
+    if (patch.has_fan_on_temp_c) {
+        merged.fan_on_temp_c = patch.fan_on_temp_c;
+    }
+    if (patch.has_fan_off_temp_c) {
+        merged.fan_off_temp_c = patch.fan_off_temp_c;
+    }
+    return setThresholds(merged);
+}
+
 CommandResult AutomationController::applyCommand(const NodeACommand& cmd) {
     switch (cmd.target) {
         case CommandTarget::LAMP:
