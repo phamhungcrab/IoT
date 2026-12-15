@@ -10,11 +10,13 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MultipartException;
 import vn.edu.hust.smarthome.common.api.exception.BadRequestException;
 import vn.edu.hust.smarthome.common.api.exception.DuplicateResourceException;
 import vn.edu.hust.smarthome.common.api.exception.ResourceNotFoundException;
@@ -97,9 +99,19 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.BAD_REQUEST, I18nMessages.msg("error.type_mismatch", ex.getName()));
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, MissingServletRequestParameterException.class})
+    @ExceptionHandler({
+            HttpMessageNotReadableException.class,
+            MissingServletRequestParameterException.class,
+            MultipartException.class
+    })
     public ResponseEntity<ApiResponse<Void>> handleMalformedRequest(Exception ex) {
         return buildError(HttpStatus.BAD_REQUEST, I18nMessages.msg("error.validation_prefix", ex.getMessage()));
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException ex) {
+        String ct = ex.getContentType() != null ? ex.getContentType().toString() : "unknown";
+        return buildError(HttpStatus.UNSUPPORTED_MEDIA_TYPE, I18nMessages.msg("error.unsupported_media_type", ct));
     }
 
     @ExceptionHandler(Exception.class)

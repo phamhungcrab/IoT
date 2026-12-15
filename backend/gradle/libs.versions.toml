@@ -31,6 +31,9 @@ elastic = "1.7.0"
 javaagent = "2.33.1"
 opentelemetry = "1.67.0"
 
+thingsboard = "4.4.2"
+bouncycastle = "1.80"
+
 
 # =============================================================================
 [libraries]
@@ -113,6 +116,13 @@ hypersistence-utils = { module = "io.hypersistence:hypersistence-utils-hibernate
 # ── Flyway ───────────────────────────────────────────────────────────────────
 flyway-core = { module = "org.flywaydb:flyway-core" }
 flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
+
+# ── Thingsboard sdk ───────────────────────────────────────────────────────────────────
+org-thingsboard-client = { module = "org.thingsboard.client:thingsboard-pe-client", version.ref = "thingsboard"}
+
+# ── PKI / Cryptography ───────────────────────────────────────────────────────
+bcprov-jdk18on = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+bcpkix-jdk18on = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncycastle" }
 
 # ── Object Storage ──────────────────────────────────────────────────────────
 minio = { module = "io.minio:minio", version.ref = "minio" }

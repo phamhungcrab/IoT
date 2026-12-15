@@ -8,28 +8,24 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.hust.smarthome.common.api.exception.BadRequestException;
-import vn.edu.hust.smarthome.common.api.exception.DuplicateResourceException;
 import vn.edu.hust.smarthome.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.smarthome.dto.common.PageResponse;
-import vn.edu.hust.smarthome.dto.device.CreateDeviceRequest;
 import vn.edu.hust.smarthome.dto.device.DeviceResponse;
 import vn.edu.hust.smarthome.dto.device.PatchDeviceRequest;
 import vn.edu.hust.smarthome.dto.device.UpdateDeviceRequest;
 import vn.edu.hust.smarthome.entity.DeviceEntity;
 import vn.edu.hust.smarthome.entity.DeviceLatestStateEntity;
-import vn.edu.hust.smarthome.entity.HomeEntity;
 import vn.edu.hust.smarthome.entity.RoomEntity;
 import vn.edu.hust.smarthome.entity.enums.ConnectionStatus;
 import vn.edu.hust.smarthome.entity.enums.DeviceType;
+import vn.edu.hust.smarthome.entity.enums.SystemRole;
 import vn.edu.hust.smarthome.repository.DeviceLatestStateRepository;
 import vn.edu.hust.smarthome.repository.DeviceRepository;
-import vn.edu.hust.smarthome.repository.HomeRepository;
 import vn.edu.hust.smarthome.repository.RoomRepository;
 import vn.edu.hust.smarthome.security.HomePermissionService;
 import vn.edu.hust.smarthome.security.UserPrincipal;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -41,9 +37,9 @@ public class DeviceService {
 
     private final DeviceRepository deviceRepository;
     private final DeviceLatestStateRepository deviceLatestStateRepository;
-    private final HomeRepository homeRepository;
     private final RoomRepository roomRepository;
     private final HomePermissionService homePermissionService;
+    private final ThingsboardGateway thingsboardGateway;
 
     @Transactional(readOnly = true)
     public PageResponse<DeviceResponse> listDevices(
@@ -56,14 +52,10 @@ public class DeviceService {
             Pageable pageable
     ) {
         List<Long> allowedHomeIds = null;
-        if (!homePermissionService.isSystemAdmin(currentUser)) {
-            if (homeId != null) {
-                homePermissionService.assertCanAccessHome(currentUser, homeId);
-            } else {
-                allowedHomeIds = homePermissionService.getAccessibleHomeIds(currentUser);
-                if (allowedHomeIds.isEmpty()) {
-                    return PageResponse.empty(pageable.getPageNumber(), pageable.getPageSize());
-                }
+        if (currentUser != null && currentUser.getSystemRole() != SystemRole.ROLE_ADMIN && homeId == null) {
+            allowedHomeIds = homePermissionService.getAccessibleHomeIds(currentUser);
+            if (allowedHomeIds.isEmpty()) {
+                return PageResponse.empty(pageable.getPageNumber(), pageable.getPageSize());
             }
         }
 
@@ -89,6 +81,8 @@ public class DeviceService {
                 predicates.add(cb.or(
                         cb.like(cb.lower(root.get("id")), pattern),
                         cb.like(cb.lower(root.get("name")), pattern),
+                        cb.like(cb.lower(root.get("serialNumber")), pattern),
+                        cb.like(cb.lower(root.get("modelCode")), pattern),
                         cb.like(cb.lower(root.get("tbDeviceName")), pattern)
                 ));
             }
@@ -115,74 +109,17 @@ public class DeviceService {
     @Transactional(readOnly = true)
     public DeviceResponse getDevice(UserPrincipal currentUser, String deviceId) {
         DeviceEntity device = findDeviceOrThrow(deviceId);
-        homePermissionService.assertCanAccessHome(currentUser, device.getHome().getId());
         DeviceLatestStateEntity latestState = deviceLatestStateRepository.findById(device.getId()).orElse(null);
         return toResponse(device, latestState);
-    }
-
-    @Transactional
-    public DeviceResponse createDevice(UserPrincipal currentUser, CreateDeviceRequest request) {
-        HomeEntity home = homeRepository.findById(request.getHomeId())
-                .orElseThrow(() -> new ResourceNotFoundException("Home", "id", request.getHomeId()));
-        homePermissionService.assertCanManageHome(currentUser, home.getId());
-
-        String deviceId = request.getId().trim();
-        String tbDeviceId = request.getTbDeviceId().trim();
-        String tbDeviceName = request.getTbDeviceName().trim();
-
-        if (deviceRepository.existsById(deviceId)) {
-            throw new DuplicateResourceException("device.error.id_exists", deviceId);
-        }
-        if (deviceRepository.existsByTbDeviceId(tbDeviceId)) {
-            throw new DuplicateResourceException("device.error.tb_device_id_exists", tbDeviceId);
-        }
-        if (deviceRepository.existsByTbDeviceName(tbDeviceName)) {
-            throw new DuplicateResourceException("device.error.tb_device_name_exists", tbDeviceName);
-        }
-
-        RoomEntity room = resolveRoomInHome(request.getRoomId(), home.getId());
-
-        DeviceEntity savedDevice = deviceRepository.saveAndFlush(DeviceEntity.builder()
-                .id(deviceId)
-                .home(home)
-                .room(room)
-                .name(request.getName().trim())
-                .tbDeviceId(tbDeviceId)
-                .tbDeviceName(tbDeviceName)
-                .deviceType(request.getDeviceType())
-                .connectionStatus(ConnectionStatus.OFFLINE)
-                .clientAttributes(new HashMap<>())
-                .build());
-
-        DeviceLatestStateEntity latestState = deviceLatestStateRepository.save(DeviceLatestStateEntity.builder()
-                .device(savedDevice)
-                .telemetryJson(new HashMap<>())
-                .build());
-
-        return toResponse(savedDevice, latestState);
     }
 
     @Transactional
     public DeviceResponse updateDevice(UserPrincipal currentUser, String deviceId, UpdateDeviceRequest request) {
         DeviceEntity device = findDeviceOrThrow(deviceId);
         Long homeId = device.getHome().getId();
-        homePermissionService.assertCanManageHome(currentUser, homeId);
-
-        String tbDeviceId = request.getTbDeviceId().trim();
-        String tbDeviceName = request.getTbDeviceName().trim();
-
-        if (deviceRepository.existsByTbDeviceIdAndIdNot(tbDeviceId, device.getId())) {
-            throw new DuplicateResourceException("device.error.tb_device_id_exists", tbDeviceId);
-        }
-        if (deviceRepository.existsByTbDeviceNameAndIdNot(tbDeviceName, device.getId())) {
-            throw new DuplicateResourceException("device.error.tb_device_name_exists", tbDeviceName);
-        }
 
         device.setRoom(resolveRoomInHome(request.getRoomId(), homeId));
         device.setName(request.getName().trim());
-        device.setTbDeviceId(tbDeviceId);
-        device.setTbDeviceName(tbDeviceName);
-        device.setDeviceType(request.getDeviceType());
 
         DeviceEntity updated = deviceRepository.saveAndFlush(device);
         DeviceLatestStateEntity latestState = deviceLatestStateRepository.findById(updated.getId()).orElse(null);
@@ -193,7 +130,6 @@ public class DeviceService {
     public DeviceResponse patchDevice(UserPrincipal currentUser, String deviceId, PatchDeviceRequest request) {
         DeviceEntity device = findDeviceOrThrow(deviceId);
         Long homeId = device.getHome().getId();
-        homePermissionService.assertCanManageHome(currentUser, homeId);
 
         if (Boolean.TRUE.equals(request.getClearRoom())) {
             device.setRoom(null);
@@ -205,26 +141,6 @@ public class DeviceService {
             device.setName(request.getName().trim());
         }
 
-        if (request.getTbDeviceId() != null && !request.getTbDeviceId().isBlank()) {
-            String tbDeviceId = request.getTbDeviceId().trim();
-            if (deviceRepository.existsByTbDeviceIdAndIdNot(tbDeviceId, device.getId())) {
-                throw new DuplicateResourceException("device.error.tb_device_id_exists", tbDeviceId);
-            }
-            device.setTbDeviceId(tbDeviceId);
-        }
-
-        if (request.getTbDeviceName() != null && !request.getTbDeviceName().isBlank()) {
-            String tbDeviceName = request.getTbDeviceName().trim();
-            if (deviceRepository.existsByTbDeviceNameAndIdNot(tbDeviceName, device.getId())) {
-                throw new DuplicateResourceException("device.error.tb_device_name_exists", tbDeviceName);
-            }
-            device.setTbDeviceName(tbDeviceName);
-        }
-
-        if (request.getDeviceType() != null) {
-            device.setDeviceType(request.getDeviceType());
-        }
-
         DeviceEntity updated = deviceRepository.saveAndFlush(device);
         DeviceLatestStateEntity latestState = deviceLatestStateRepository.findById(updated.getId()).orElse(null);
         return toResponse(updated, latestState);
@@ -233,7 +149,7 @@ public class DeviceService {
     @Transactional
     public void deleteDevice(UserPrincipal currentUser, String deviceId) {
         DeviceEntity device = findDeviceOrThrow(deviceId);
-        homePermissionService.assertIsHomeOwner(currentUser, device.getHome().getId());
+        thingsboardGateway.deleteDeviceSafely(device.getTbDeviceId());
         deviceRepository.delete(device);
     }
 
@@ -264,6 +180,9 @@ public class DeviceService {
                 .name(device.getName())
                 .tbDeviceId(device.getTbDeviceId())
                 .tbDeviceName(device.getTbDeviceName())
+                .serialNumber(device.getSerialNumber())
+                .modelCode(device.getModelCode())
+                .certSerialNumber(device.getCertSerialNumber())
                 .deviceType(device.getDeviceType())
                 .connectionStatus(device.getConnectionStatus())
                 .clientAttributes(device.getClientAttributes() != null ? device.getClientAttributes() : Map.of())
@@ -272,6 +191,7 @@ public class DeviceService {
                         : Map.of())
                 .lastTelemetryTs(latestState != null ? latestState.getLastTelemetryTs() : null)
                 .lastSeenAt(device.getLastSeenAt())
+                .provisionedAt(device.getProvisionedAt())
                 .createdAt(device.getCreatedAt())
                 .updatedAt(device.getUpdatedAt())
                 .build();
