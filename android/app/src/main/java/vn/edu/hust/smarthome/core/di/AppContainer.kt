@@ -1,0 +1,193 @@
+package vn.edu.hust.smarthome.core.di
+
+import android.content.Context
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import vn.edu.hust.smarthome.BuildConfig
+import vn.edu.hust.smarthome.core.config.AppEnvironment
+import vn.edu.hust.smarthome.data.local.EncryptedSessionTokenStore
+import vn.edu.hust.smarthome.data.local.EnvironmentPreferencesStore
+import vn.edu.hust.smarthome.data.local.SessionTokenStore
+import vn.edu.hust.smarthome.data.local.SharedPrefsEnvironmentStore
+import vn.edu.hust.smarthome.data.remote.SmartHomeJson
+import vn.edu.hust.smarthome.data.remote.api.SmartHomeAuthApi
+import vn.edu.hust.smarthome.data.remote.api.SmartHomeDeviceApi
+import vn.edu.hust.smarthome.data.remote.api.SmartHomeHomeRoomApi
+import vn.edu.hust.smarthome.data.remote.api.SmartHomeUserApi
+import vn.edu.hust.smarthome.data.remote.auth.TokenAuthenticator
+import vn.edu.hust.smarthome.data.remote.interceptor.AuthHeaderInterceptor
+import vn.edu.hust.smarthome.data.remote.interceptor.DynamicBaseUrlInterceptor
+import vn.edu.hust.smarthome.data.remote.interceptor.RedactingLoggingInterceptor
+import vn.edu.hust.smarthome.data.repository.AuthRepositoryImpl
+import vn.edu.hust.smarthome.data.repository.DeviceRepositoryImpl
+import vn.edu.hust.smarthome.data.repository.EnvironmentRepositoryImpl
+import vn.edu.hust.smarthome.data.repository.HomeRepositoryImpl
+import vn.edu.hust.smarthome.domain.repository.AuthRepository
+import vn.edu.hust.smarthome.domain.repository.DeviceRepository
+import vn.edu.hust.smarthome.domain.repository.EnvironmentRepository
+import vn.edu.hust.smarthome.domain.repository.HomeRepository
+
+interface AppContainer {
+    val authRepository: AuthRepository
+    val deviceRepository: DeviceRepository
+    val homeRepository: HomeRepository
+    val environmentRepository: EnvironmentRepository
+}
+
+class DefaultAppContainer(
+    context: Context,
+    environmentStore: EnvironmentPreferencesStore = SharedPrefsEnvironmentStore(context.applicationContext),
+    tokenStore: SessionTokenStore = EncryptedSessionTokenStore(context.applicationContext),
+    isDebugLoggingEnabled: Boolean = BuildConfig.DEBUG,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+) : AppContainer {
+
+    private val defaultEnvironment: AppEnvironment =
+        AppEnvironment.entries.firstOrNull { it.name == BuildConfig.DEFAULT_ENVIRONMENT }
+            ?: AppEnvironment.PRODUCTION
+
+    private val loggingInterceptor = RedactingLoggingInterceptor(isEnabled = isDebugLoggingEnabled)
+
+    private val healthClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(7, TimeUnit.SECONDS)
+        .addInterceptor(loggingInterceptor)
+        .build()
+
+    private lateinit var authRepoInternal: AuthRepositoryImpl
+    private lateinit var deviceRepoInternal: DeviceRepositoryImpl
+
+    override val environmentRepository: EnvironmentRepository = EnvironmentRepositoryImpl(
+        store = environmentStore,
+        defaultEnvironment = defaultEnvironment,
+        healthHttpClient = healthClient,
+        onOriginChanged = { _, _ ->
+            if (::deviceRepoInternal.isInitialized) {
+                deviceRepoInternal.clearSessionSamples()
+            }
+            if (::authRepoInternal.isInitialized) {
+                authRepoInternal.handleOriginChanged()
+            } else {
+                tokenStore.clear()
+            }
+        },
+        ioDispatcher = ioDispatcher
+    )
+
+    private val activeOriginProvider: () -> String = {
+        environmentRepository.endpointSettings.value.activeOriginUrl
+    }
+
+    private val dynamicBaseUrlInterceptor = DynamicBaseUrlInterceptor(
+        endpointSettingsProvider = { environmentRepository.endpointSettings.value }
+    )
+
+    private val converterFactory = SmartHomeJson.asConverterFactory(
+        "application/json; charset=UTF-8".toMediaType()
+    )
+
+    // Dedicated client for POST /auth/refresh without AuthHeaderInterceptor or TokenAuthenticator
+    private val refreshOkHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .addInterceptor(dynamicBaseUrlInterceptor)
+        .addInterceptor(loggingInterceptor)
+        .build()
+
+    private val refreshRetrofit: Retrofit = Retrofit.Builder()
+        .baseUrl(AppEnvironment.PRODUCTION.defaultOriginUrl + "/smarthome/api/v1/")
+        .client(refreshOkHttpClient)
+        .addConverterFactory(converterFactory)
+        .build()
+
+    private val refreshOnlyAuthApi: SmartHomeAuthApi =
+        refreshRetrofit.create(SmartHomeAuthApi::class.java)
+
+    private val tokenAuthenticator = TokenAuthenticator(
+        tokenStore = tokenStore,
+        refreshAuthApiProvider = { refreshOnlyAuthApi },
+        activeOriginProvider = activeOriginProvider,
+        onTokensRotated = { updatedUser ->
+            if (::authRepoInternal.isInitialized) {
+                authRepoInternal.handleTokensRotated(updatedUser)
+            }
+        },
+        onSessionExpired = { reason ->
+            if (::authRepoInternal.isInitialized) {
+                authRepoInternal.handleSessionExpired(reason)
+            }
+        }
+    )
+
+    private val apiOkHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .addInterceptor(dynamicBaseUrlInterceptor)
+        .addInterceptor(
+            AuthHeaderInterceptor(
+                tokenStore = tokenStore,
+                activeOriginProvider = activeOriginProvider
+            )
+        )
+        .addInterceptor(loggingInterceptor)
+        .authenticator(tokenAuthenticator)
+        .build()
+
+    private val apiRetrofit: Retrofit = Retrofit.Builder()
+        .baseUrl(AppEnvironment.PRODUCTION.defaultOriginUrl + "/smarthome/api/v1/")
+        .client(apiOkHttpClient)
+        .addConverterFactory(converterFactory)
+        .build()
+
+    private val authApi: SmartHomeAuthApi = apiRetrofit.create(SmartHomeAuthApi::class.java)
+    private val userApi: SmartHomeUserApi = apiRetrofit.create(SmartHomeUserApi::class.java)
+    private val deviceApi: SmartHomeDeviceApi = apiRetrofit.create(SmartHomeDeviceApi::class.java)
+    private val homeRoomApi: SmartHomeHomeRoomApi = apiRetrofit.create(SmartHomeHomeRoomApi::class.java)
+
+    override val deviceRepository: DeviceRepository = DeviceRepositoryImpl(
+        deviceApi = deviceApi,
+        onUnauthorizedSession = { reason ->
+            if (::authRepoInternal.isInitialized) {
+                authRepoInternal.handleSessionExpired(reason)
+            }
+        },
+        ioDispatcher = ioDispatcher
+    ).also { deviceRepoInternal = it }
+
+    override val authRepository: AuthRepository = AuthRepositoryImpl(
+        authApi = authApi,
+        tokenStore = tokenStore,
+        activeOriginProvider = activeOriginProvider,
+        onClearSessionArtifacts = {
+            if (::deviceRepoInternal.isInitialized) {
+                deviceRepoInternal.clearSessionSamples()
+            }
+        },
+        ioDispatcher = ioDispatcher,
+        userApi = userApi
+    ).also { authRepoInternal = it }
+
+    override val homeRepository: HomeRepository = HomeRepositoryImpl(
+        homeRoomApi = homeRoomApi,
+        userApi = userApi,
+        onUnauthorizedSession = { reason ->
+            if (::authRepoInternal.isInitialized) {
+                authRepoInternal.handleSessionExpired(reason)
+            }
+        },
+        onHomeMembershipChanged = {
+            if (::authRepoInternal.isInitialized) {
+                authRepoInternal.refreshProfile()
+            }
+        },
+        ioDispatcher = ioDispatcher
+    )
+}

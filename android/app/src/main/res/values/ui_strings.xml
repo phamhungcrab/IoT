@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App Branding & Session Gate -->
+    <string name="ui_brand_title">SmartHome</string>
+    <string name="ui_brand_subtitle">Ngôi nhà thông minh tiện nghi &amp; an toàn</string>
+    <string name="ui_initializing_session">Đang khởi động ứng dụng…</string>
+
+    <!-- 4 Consumer Navigation Destinations -->
+    <string name="ui_nav_dashboard">Tổng quan</string>
+    <string name="ui_nav_homes">Nhà &amp; Phòng</string>
+    <string name="ui_nav_devices">Thiết bị</string>
+    <string name="ui_nav_profile">Tài khoản</string>
+
+    <!-- Auth: Login & Register -->
+    <string name="ui_auth_tab_login">Đăng nhập</string>
+    <string name="ui_auth_tab_register">Đăng ký</string>
+    <string name="ui_auth_username_or_email">Tên đăng nhập hoặc Email</string>
+    <string name="ui_auth_username">Tên đăng nhập</string>
+    <string name="ui_auth_email">Email</string>
+    <string name="ui_auth_full_name">Họ và tên</string>
+    <string name="ui_auth_password">Mật khẩu</string>
+    <string name="ui_auth_password_hint">Mật khẩu (tối thiểu 8 ký tự)</string>
+    <string name="ui_auth_confirm_password">Nhập lại mật khẩu</string>
+    <string name="ui_auth_submit_login">Đăng nhập</string>
+    <string name="ui_auth_submit_register">Tạo tài khoản</string>
+    <string name="ui_auth_show_password">Hiện mật khẩu</string>
+    <string name="ui_auth_hide_password">Ẩn mật khẩu</string>
+    <string name="ui_auth_server_settings_cd">Cài đặt máy chủ</string>
+    <string name="ui_auth_server_unreachable">Chưa kết nối được máy chủ</string>
+
+    <!-- Dashboard & Empty Home Welcome -->
+    <string name="ui_dashboard_no_home_title">Chào mừng đến với SmartHome</string>
+    <string name="ui_dashboard_refresh_profile">Tải lại</string>
+    <string name="ui_dashboard_auto_refresh">Tự làm mới</string>
+    <string name="ui_dashboard_refresh_now">Làm mới</string>
+
+    <!-- Device Detail Deferred Notices -->
+    <string name="ui_device_offline_banner">Thiết bị đang ngoại tuyến. Số liệu mới sẽ hiển thị ngay khi thiết bị kết nối lại.</string>
+    <string name="ui_control_pending_backend">Đang chờ máy chủ mở API điều khiển thiết bị</string>
+    <string name="ui_history_7d_pending_backend">Biểu đồ lịch sử 7 ngày sẽ hiển thị khi máy chủ mở API lịch sử.</string>
+    <string name="ui_security_member_view_only">Chỉ Chủ nhà mới có quyền thay đổi chế độ bảo vệ và điều khiển cửa.</string>
+
+    <!-- Common Actions -->
+    <string name="ui_action_retry">Thử lại</string>
+    <string name="ui_action_cancel">Hủy</string>
+    <string name="ui_action_save">Lưu thay đổi</string>
+    <string name="ui_action_close">Đóng</string>
+    <string name="ui_action_load_more">Xem thêm thiết bị</string>
+</resources>
