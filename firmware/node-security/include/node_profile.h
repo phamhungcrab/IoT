@@ -37,6 +37,8 @@ constexpr uint16_t kServoMaxPulseUs = 2400U;
 constexpr int16_t kServoMinAngleDeg = 0;
 constexpr int16_t kServoMaxAngleDeg = 90;
 constexpr int16_t kServoInitialAngleDeg = 0;
+constexpr uint8_t kFactoryResetButtonPin = 0U;  // ESP32 DevKit BOOT button (active LOW)
+constexpr uint32_t kFactoryResetHoldMs = 3000UL;
 
 // Wi-Fi Station timing and rate-limited logging defaults (non-blocking loop tick).
 constexpr uint32_t kWifiConnectTimeoutMs = 10000UL;

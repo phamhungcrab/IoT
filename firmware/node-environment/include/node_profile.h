@@ -27,6 +27,8 @@ constexpr float kLightMaxValidLux = 150000.0f;
 constexpr uint8_t kLampGpioPin = 26U;  // Digital output LED
 constexpr uint8_t kFanGpioPin = 25U;   // REAL: MOSFET gate/driver signal (5V fan); SIM: fan indicator LED
 constexpr bool kActuatorActiveHigh = true;
+constexpr uint8_t kFactoryResetButtonPin = 0U;  // ESP32 DevKit BOOT button (active LOW)
+constexpr uint32_t kFactoryResetHoldMs = 3000UL;
 constexpr uint32_t kSensorLogIntervalMs = 5000UL;
 
 // Wi-Fi Station timing and rate-limited logging defaults (non-blocking loop tick).

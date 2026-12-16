@@ -10,6 +10,8 @@
 #include "node_actuators.h"
 #include "node_automation.h"
 #include "node_profile.h"
+#include "nvs_credential_store.h"
+#include "tb_provisioning.h"
 #include "temp_humidity_sensor.h"
 #include "thingsboard_client.h"
 #include "utc_time.h"
@@ -68,8 +70,10 @@ node_env::ArduinoWiFiAdapter g_wifi_adapter;
 node_env::WiFiConnectionManager g_wifi_manager(
     node_env::ArduinoWiFiAdapter::defaultConfigFromProfile());
 node_env::ThingsBoardClient g_tb_client;
+tb_auth::FactoryResetDetector g_factory_reset(node_profile::kFactoryResetHoldMs);
 
 bool g_light_begin_ok = false;
+bool g_wifi_loaded_from_nvs = false;
 uint32_t g_last_heartbeat_ms = 0;
 uint32_t g_heartbeat_seq = 0;
 bool g_has_logged_dht = false;
@@ -163,7 +167,11 @@ void logBootBanner() {
     const node_env::WiFiStatusSnapshot& wifi_snap = g_wifi_manager.snapshot();
     Serial.print(F("wifi_sta: config_source="));
 #if defined(NODE_ENV_REAL)
-    Serial.print(wifi_snap.configured ? "real_secrets_h" : node_profile::kWifiConfigSource);
+    if (g_wifi_loaded_from_nvs) {
+        Serial.print(F("real_nvs"));
+    } else {
+        Serial.print(wifi_snap.configured ? "real_secrets_h" : node_profile::kWifiConfigSource);
+    }
 #else
     Serial.print(node_profile::kWifiConfigSource);
 #endif
@@ -180,9 +188,11 @@ void logBootBanner() {
     Serial.print(F(".."));
     Serial.print(node_profile::kWifiBackoffMaxMs);
     Serial.print(F(" mqtt_transport=thingsboard_v1 server="));
-    Serial.print(thingsboard_config::kServer);
+    Serial.print(g_tb_client.effectiveMqttHost());
     Serial.print(F(":"));
-    Serial.println(thingsboard_config::kPort);
+    Serial.print(g_tb_client.effectiveMqttPort());
+    Serial.print(F(" tls="));
+    Serial.println(g_tb_client.effectiveUseTls() ? F("true") : F("false"));
 
     Serial.print(F("cpu_freq_mhz="));
     Serial.print(getCpuFrequencyMhz());
@@ -336,9 +346,18 @@ void logHeartbeat(uint32_t now_ms) {
 void setup() {
     g_actuator_sync.beginSafeOff(g_gpio_sink);
     Serial.begin(node_profile::kSerialBaudRate);
+    pinMode(node_profile::kFactoryResetButtonPin, INPUT_PULLUP);
     g_dht_driver.begin();
     g_light_begin_ok = g_light_driver.begin();
+
+    tb_auth::NvsCredentialStore nvs_store;
+    tb_auth::RuntimeNetworkConfig runtime_cfg{};
+    nvs_store.loadRuntimeConfig(&runtime_cfg);
+    g_wifi_loaded_from_nvs = runtime_cfg.hasWifiSsid();
+    g_wifi_manager.configure(
+        node_env::ArduinoWiFiAdapter::configFromRuntimeOrProfile(&runtime_cfg));
     g_wifi_manager.begin(g_wifi_adapter);
+
     g_tb_client.begin();
     g_tb_client.loadPersistedThresholds(g_automation);
     logBootBanner();
@@ -347,6 +366,14 @@ void setup() {
 
 void loop() {
     const uint32_t now_ms = millis();
+
+    if (g_factory_reset.update(now_ms, digitalRead(node_profile::kFactoryResetButtonPin) == LOW)) {
+        Serial.println(F("[factory_reset] BOOT held 3000ms; clearing NVS credentials and restarting..."));
+        g_tb_client.resetProvisionedCredentials();
+        g_wifi_manager.requestDisconnect(g_wifi_adapter);
+        Serial.flush();
+        ESP.restart();
+    }
 
     const node_env::WiFiStepOutcome wifi_outcome = g_wifi_manager.tick(now_ms, g_wifi_adapter);
     if (wifi_outcome.state_changed) {
@@ -410,6 +437,16 @@ void loop() {
 
     const bool wifi_online = wifi_outcome.snapshot.connected && wifi_outcome.snapshot.has_valid_ip;
     g_tb_client.tick(now_ms, wifi_online, g_automation, telemetry_snap, act_outcome.changed);
+
+    tb_auth::RuntimeNetworkConfig new_wifi_cfg{};
+    if (g_tb_client.consumePendingWifiReconfig(&new_wifi_cfg)) {
+        g_wifi_loaded_from_nvs = true;
+        g_wifi_manager.requestDisconnect(g_wifi_adapter);
+        g_wifi_manager.configure(
+            node_env::ArduinoWiFiAdapter::configFromRuntimeOrProfile(&new_wifi_cfg));
+        g_wifi_manager.begin(g_wifi_adapter);
+        g_wifi_log_pending = true;
+    }
 
     // If an incoming RPC command updated automation state during tick(), immediately drive actuators
     const node_env::ActuatorSyncOutcome post_rpc_outcome =

@@ -71,4 +71,64 @@ bool NvsCredentialStore::clear() {
     return ok;
 }
 
+bool NvsCredentialStore::loadRuntimeConfig(RuntimeNetworkConfig* out_cfg) {
+    if (out_cfg == nullptr) {
+        return false;
+    }
+    *out_cfg = RuntimeNetworkConfig{};
+
+    Preferences prefs;
+    if (!prefs.begin(kNamespace, true)) {
+        return false;
+    }
+
+    prefs.getString(kKeyDeviceName, out_cfg->device_name, sizeof(out_cfg->device_name));
+    out_cfg->device_name[sizeof(out_cfg->device_name) - 1U] = '\0';
+
+    prefs.getString(kKeyAccessToken, out_cfg->access_token, sizeof(out_cfg->access_token));
+    out_cfg->access_token[sizeof(out_cfg->access_token) - 1U] = '\0';
+
+    prefs.getString(kKeyWifiSsid, out_cfg->wifi_ssid, sizeof(out_cfg->wifi_ssid));
+    out_cfg->wifi_ssid[sizeof(out_cfg->wifi_ssid) - 1U] = '\0';
+
+    prefs.getString(kKeyWifiPassword, out_cfg->wifi_password, sizeof(out_cfg->wifi_password));
+    out_cfg->wifi_password[sizeof(out_cfg->wifi_password) - 1U] = '\0';
+
+    prefs.getString(kKeyMqttHost, out_cfg->mqtt_host, sizeof(out_cfg->mqtt_host));
+    out_cfg->mqtt_host[sizeof(out_cfg->mqtt_host) - 1U] = '\0';
+
+    out_cfg->mqtt_port = prefs.getUShort(kKeyMqttPort, 0U);
+
+    prefs.end();
+    return out_cfg->hasAccessToken() || out_cfg->hasWifiSsid() || out_cfg->hasMqttHost() ||
+           (out_cfg->mqtt_port > 0U);
+}
+
+bool NvsCredentialStore::saveNetworkConfig(const RuntimeNetworkConfig& cfg) {
+    Preferences prefs;
+    if (!prefs.begin(kNamespace, false)) {
+        return false;
+    }
+
+    bool ok = true;
+    if (cfg.hasWifiSsid()) {
+        ok = (prefs.putString(kKeyWifiSsid, cfg.wifi_ssid) > 0U);
+        if (ok) {
+            // Empty password is valid for open Wi-Fi networks.
+            const size_t expected_len = strlen(cfg.wifi_password);
+            const size_t written = prefs.putString(kKeyWifiPassword, cfg.wifi_password);
+            ok = (expected_len == 0U) || (written > 0U);
+        }
+    }
+    if (ok && cfg.hasMqttHost()) {
+        ok = (prefs.putString(kKeyMqttHost, cfg.mqtt_host) > 0U);
+    }
+    if (ok && cfg.mqtt_port > 0U) {
+        ok = (prefs.putUShort(kKeyMqttPort, cfg.mqtt_port) > 0U);
+    }
+
+    prefs.end();
+    return ok;
+}
+
 }  // namespace tb_auth

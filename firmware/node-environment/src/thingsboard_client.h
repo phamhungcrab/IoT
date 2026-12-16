@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 #include <PubSubClient.h>
+#include <WiFiClient.h>
+#include <WiFiClientSecure.h>
 #include <stdint.h>
 
 #include "node_automation.h"
@@ -10,12 +12,6 @@
 #include "tb_provisioning.h"
 #include "thingsboard_config.h"
 #include "x509_attestation_signer.h"
-
-#if TB_EFFECTIVE_USE_TLS
-#include <WiFiClientSecure.h>
-#else
-#include <WiFiClient.h>
-#endif
 
 namespace node_env {
 
@@ -53,12 +49,16 @@ public:
     const tb_auth::ProvisioningStatus& authStatus() const { return provision_mgr_.status(); }
     void resetProvisionedCredentials();
 
+    bool applyRuntimeConfigJson(const char* json, size_t json_len);
+    bool consumePendingWifiReconfig(tb_auth::RuntimeNetworkConfig* out_cfg);
+
+    const char* effectiveMqttHost() const { return effective_mqtt_host_; }
+    uint16_t effectiveMqttPort() const { return effective_mqtt_port_; }
+    bool effectiveUseTls() const { return effective_use_tls_; }
+
 private:
-#if TB_EFFECTIVE_USE_TLS
-    WiFiClientSecure wifi_client_;
-#else
-    WiFiClient wifi_client_;
-#endif
+    WiFiClient plain_wifi_client_;
+    WiFiClientSecure tls_wifi_client_;
     PubSubClient mqtt_client_;
     AutomationController* automation_ptr_ = nullptr;
     tb_auth::NvsCredentialStore nvs_store_;
@@ -67,7 +67,14 @@ private:
     pki_attestation::X509AttestationSigner pki_signer_;
 
     char client_id_[36]{};
-    char serial_cmd_buf_[160]{};
+    char effective_mqtt_host_[tb_auth::RuntimeNetworkConfig::kMaxMqttHostLen + 1]{};
+    uint16_t effective_mqtt_port_ = thingsboard_config::kPort;
+    bool effective_use_tls_ = thingsboard_config::kUseTls;
+
+    bool pending_wifi_reconfig_ = false;
+    tb_auth::RuntimeNetworkConfig pending_runtime_cfg_{};
+
+    char serial_cmd_buf_[512]{};
     size_t serial_cmd_len_ = 0U;
     uint32_t last_tick_ms_ = 0UL;
 
@@ -86,10 +93,11 @@ private:
     static void onMqttMessageStatic(char* topic, uint8_t* payload, unsigned int length);
     void onMqttMessage(char* topic, uint8_t* payload, unsigned int length);
 
+    void configureMqttTransport(const tb_auth::RuntimeNetworkConfig* runtime_cfg);
     void pollSerialAuthCommands();
+    void logCurrentConfig() const;
     bool isUtcTimeSynced() const;
     void logTlsErrorIfAvailable();
-    void handleProvisioningTick(uint32_t now_ms);
     bool reconnect(uint32_t now_ms);
     void sendClientAttributes();
     void requestSharedThresholds();

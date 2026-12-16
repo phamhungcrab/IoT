@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "tb_provisioning.h"
 #include "wifi_connection_manager.h"
 
 namespace node_sec_arduino {
@@ -15,6 +16,8 @@ public:
     node_sec::WiFiAdapterStatus pollStatus() override;
 
     static node_sec::WiFiStationConfig defaultConfigFromProfile();
+    static node_sec::WiFiStationConfig configFromRuntimeOrProfile(
+        const tb_auth::RuntimeNetworkConfig* runtime_cfg);
 
 private:
     static constexpr uint32_t kStaleFailureMaskMs = 500UL;

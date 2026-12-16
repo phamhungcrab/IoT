@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "tb_provisioning.h"
 #include "wifi_connection_manager.h"
 
 namespace node_env {
@@ -15,6 +16,8 @@ public:
     WiFiAdapterStatus pollStatus() override;
 
     static WiFiStationConfig defaultConfigFromProfile();
+    static WiFiStationConfig configFromRuntimeOrProfile(
+        const tb_auth::RuntimeNetworkConfig* runtime_cfg);
 
 private:
     static constexpr uint32_t kStaleFailureMaskMs = 500UL;

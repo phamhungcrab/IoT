@@ -35,9 +35,43 @@ ThresholdsPatch extractThresholdsPatch(JsonObjectConst obj) {
 ThingsBoardClient* ThingsBoardClient::instance_ = nullptr;
 
 ThingsBoardClient::ThingsBoardClient()
-    : wifi_client_(),
-      mqtt_client_(wifi_client_) {
+    : plain_wifi_client_(),
+      tls_wifi_client_(),
+      mqtt_client_(plain_wifi_client_) {
     instance_ = this;
+}
+
+void ThingsBoardClient::configureMqttTransport(const tb_auth::RuntimeNetworkConfig* runtime_cfg) {
+    const char* raw_host =
+        (runtime_cfg != nullptr && runtime_cfg->hasMqttHost()) ? runtime_cfg->mqtt_host
+                                                               : thingsboard_config::kServer;
+    strncpy(effective_mqtt_host_, raw_host, sizeof(effective_mqtt_host_) - 1U);
+    effective_mqtt_host_[sizeof(effective_mqtt_host_) - 1U] = '\0';
+
+    effective_mqtt_port_ = (runtime_cfg != nullptr && runtime_cfg->mqtt_port > 0U)
+                               ? runtime_cfg->mqtt_port
+                               : thingsboard_config::kPort;
+
+    if (effective_mqtt_port_ == 1883U) {
+        effective_use_tls_ = false;
+    } else if (effective_mqtt_port_ == 8883U) {
+        effective_use_tls_ = true;
+    } else {
+        effective_use_tls_ = thingsboard_config::kUseTls;
+    }
+
+    if (mqtt_client_.connected()) {
+        mqtt_client_.disconnect();
+    }
+    was_connected_ = false;
+
+    if (effective_use_tls_) {
+        tls_wifi_client_.setCACert(thingsboard_config::kRootCaPem);
+        mqtt_client_.setClient(tls_wifi_client_);
+    } else {
+        mqtt_client_.setClient(plain_wifi_client_);
+    }
+    mqtt_client_.setServer(effective_mqtt_host_, effective_mqtt_port_);
 }
 
 void ThingsBoardClient::begin() {
@@ -46,19 +80,20 @@ void ThingsBoardClient::begin() {
     snprintf(client_id_, sizeof(client_id_), "%s-%s-%04x",
              node_profile::kNodeId, node_profile::kBuildEnvName, mac_suffix);
 
-#if TB_EFFECTIVE_USE_TLS
-    wifi_client_.setCACert(thingsboard_config::kRootCaPem);
-#endif
+    tb_auth::RuntimeNetworkConfig runtime_cfg{};
+    nvs_store_.loadRuntimeConfig(&runtime_cfg);
+    configureMqttTransport(&runtime_cfg);
 
-    mqtt_client_.setServer(thingsboard_config::kServer, thingsboard_config::kPort);
     mqtt_client_.setCallback(ThingsBoardClient::onMqttMessageStatic);
     mqtt_client_.setBufferSize(768);
 
     tb_auth::ProvisioningConfig prov_cfg;
-    prov_cfg.device_name = thingsboard_config::kDeviceName;
+    prov_cfg.device_name = pki_signer_.isProvisioned() ? pki_signer_.material().serial_number
+                                                       : thingsboard_config::kDeviceName;
     prov_cfg.provision_key = thingsboard_config::kProvisionKey;
     prov_cfg.provision_secret = thingsboard_config::kProvisionSecret;
     prov_cfg.fallback_access_token = thingsboard_config::kAccessToken;
+    prov_cfg.enable_mqtt_provisioning = false;
     prov_cfg.subscribe_settle_ms = thingsboard_config::kProvisionSubscribeSettleMs;
     prov_cfg.response_timeout_ms = thingsboard_config::kProvisionResponseTimeoutMs;
     prov_cfg.backoff_initial_ms = thingsboard_config::kProvisionBackoffInitialMs;
@@ -72,11 +107,11 @@ void ThingsBoardClient::begin() {
     Serial.print(F(" device="));
     Serial.print(provision_mgr_.deviceName()[0] != '\0' ? provision_mgr_.deviceName() : "<unset>");
     Serial.print(F(" tls="));
-    Serial.print(thingsboard_config::kUseTls ? F("true") : F("false"));
+    Serial.print(effective_use_tls_ ? F("true") : F("false"));
     Serial.print(F(" server="));
-    Serial.print(thingsboard_config::kServer);
+    Serial.print(effective_mqtt_host_);
     Serial.print(F(":"));
-    Serial.print(thingsboard_config::kPort);
+    Serial.print(effective_mqtt_port_);
     Serial.print(F(" client_id="));
     Serial.println(client_id_);
     if (provision_mgr_.status().device_name_mismatch_cleared) {
@@ -92,7 +127,7 @@ void ThingsBoardClient::begin() {
     } else {
         Serial.println(F("false (copy device_pki_provision.h to include/)"));
     }
-    Serial.println(F("[tb_auth] commands: TB_RESET_AUTH | PKI_INFO | PKI_SIGN <nonce>"));
+    Serial.println(F("[tb_auth] commands: TB_RESET_AUTH | PKI_INFO | PKI_SIGN <nonce> | TB_SET_CONFIG <json> | TB_SHOW_CONFIG"));
 }
 
 bool ThingsBoardClient::loadPersistedThresholds(AutomationController& automation) {
@@ -126,8 +161,86 @@ void ThingsBoardClient::resetProvisionedCredentials() {
     mqtt_client_.disconnect();
     was_connected_ = false;
     provision_mgr_.resetCredentials(nvs_store_);
+    configureMqttTransport(nullptr);
+    pending_wifi_reconfig_ = false;
     Serial.print(F("[tb_auth] credentials cleared; new phase="));
     Serial.println(tb_auth::ProvisioningManager::phaseToString(provision_mgr_.phase()));
+}
+
+bool ThingsBoardClient::applyRuntimeConfigJson(const char* json, size_t json_len) {
+    tb_auth::RuntimeNetworkConfig parsed{};
+    if (!tb_auth::parseRuntimeConfigJson(json, json_len, &parsed)) {
+        return false;
+    }
+
+    const char* default_dev =
+        pki_signer_.isProvisioned() ? pki_signer_.material().serial_number : node_profile::kNodeId;
+    const char* target_dev =
+        (parsed.device_name[0] != '\0') ? parsed.device_name : default_dev;
+
+    if (!provision_mgr_.applyExternalToken(target_dev, parsed.access_token, nvs_store_)) {
+        return false;
+    }
+
+    const bool net_saved = nvs_store_.saveNetworkConfig(parsed);
+    tb_auth::RuntimeNetworkConfig merged{};
+    if (nvs_store_.loadRuntimeConfig(&merged)) {
+        configureMqttTransport(&merged);
+    } else {
+        configureMqttTransport(&parsed);
+    }
+    last_reconnect_attempt_ms_ = 0UL;
+
+    if (parsed.hasWifiSsid()) {
+        pending_runtime_cfg_ = parsed;
+        pending_wifi_reconfig_ = true;
+    }
+
+    Serial.print(F("[tb_cfg] runtime config applied: nvs_net_saved="));
+    Serial.print(net_saved ? F("true") : F("false"));
+    Serial.print(F(" server="));
+    Serial.print(effective_mqtt_host_);
+    Serial.print(F(":"));
+    Serial.print(effective_mqtt_port_);
+    Serial.print(F(" tls="));
+    Serial.print(effective_use_tls_ ? F("true") : F("false"));
+    Serial.print(F(" wifi_update="));
+    Serial.println(parsed.hasWifiSsid() ? F("true") : F("false"));
+    return true;
+}
+
+bool ThingsBoardClient::consumePendingWifiReconfig(tb_auth::RuntimeNetworkConfig* out_cfg) {
+    if (!pending_wifi_reconfig_ || out_cfg == nullptr) {
+        return false;
+    }
+    *out_cfg = pending_runtime_cfg_;
+    pending_wifi_reconfig_ = false;
+    return true;
+}
+
+void ThingsBoardClient::logCurrentConfig() const {
+    tb_auth::RuntimeNetworkConfig stored{};
+    nvs_store_.loadRuntimeConfig(&stored);
+    const char* tok = provision_mgr_.accessToken();
+    Serial.print(F("[tb_cfg] phase="));
+    Serial.print(tb_auth::ProvisioningManager::phaseToString(provision_mgr_.phase()));
+    Serial.print(F(" device="));
+    Serial.print(provision_mgr_.deviceName()[0] != '\0' ? provision_mgr_.deviceName() : "<unset>");
+    Serial.print(F(" wifi_ssid="));
+    Serial.print(stored.hasWifiSsid() ? stored.wifi_ssid : "<unset>");
+    Serial.print(F(" server="));
+    Serial.print(effective_mqtt_host_);
+    Serial.print(F(":"));
+    Serial.print(effective_mqtt_port_);
+    Serial.print(F(" tls="));
+    Serial.print(effective_use_tls_ ? F("true") : F("false"));
+    Serial.print(F(" token="));
+    if (tok != nullptr && tok[0] != '\0') {
+        Serial.print(tok[0]);
+        Serial.println(F("***"));
+    } else {
+        Serial.println(F("<unset>"));
+    }
 }
 
 void ThingsBoardClient::pollSerialAuthCommands() {
@@ -176,6 +289,13 @@ void ThingsBoardClient::pollSerialAuthCommands() {
                         Serial.print(F("[pki] sign failed, mbedtls_err="));
                         Serial.println(pki_signer_.lastMbedtlsError());
                     }
+                } else if (strcmp(serial_cmd_buf_, "TB_SHOW_CONFIG") == 0) {
+                    logCurrentConfig();
+                } else if (strncmp(serial_cmd_buf_, "TB_SET_CONFIG ", 14) == 0) {
+                    const char* json = serial_cmd_buf_ + 14;
+                    if (!applyRuntimeConfigJson(json, strlen(json))) {
+                        Serial.println(F("[tb_cfg] invalid JSON config; expected {\"access_token\":\"...\",...}"));
+                    }
                 }
                 serial_cmd_len_ = 0U;
             }
@@ -194,16 +314,17 @@ bool ThingsBoardClient::isUtcTimeSynced() const {
 }
 
 void ThingsBoardClient::logTlsErrorIfAvailable() {
-#if TB_EFFECTIVE_USE_TLS
+    if (!effective_use_tls_) {
+        return;
+    }
     char tls_err[64]{};
-    const int err_code = wifi_client_.lastError(tls_err, sizeof(tls_err));
+    const int err_code = tls_wifi_client_.lastError(tls_err, sizeof(tls_err));
     if (err_code != 0) {
         Serial.print(F("[tb_tls] lastError="));
         Serial.print(err_code);
         Serial.print(F(" msg="));
         Serial.println(tls_err);
     }
-#endif
 }
 
 void ThingsBoardClient::onMqttMessageStatic(char* topic, uint8_t* payload, unsigned int length) {
@@ -387,99 +508,6 @@ void ThingsBoardClient::handleRpcRequest(const char* request_id,
     Serial.println(resp_buf);
 }
 
-void ThingsBoardClient::handleProvisioningTick(uint32_t now_ms) {
-    const tb_auth::AuthPhase phase = provision_mgr_.phase();
-
-    if (phase == tb_auth::AuthPhase::NEED_PROVISION ||
-        phase == tb_auth::AuthPhase::PROVISION_BACKOFF) {
-        if (!provision_mgr_.canAttemptProvision(now_ms)) {
-            return;
-        }
-        if (mqtt_client_.connected()) {
-            mqtt_client_.disconnect();
-        }
-
-        Serial.print(F("[tb_prov] connecting for provisioning device="));
-        Serial.print(provision_mgr_.deviceName());
-        Serial.print(F(" server="));
-        Serial.print(thingsboard_config::kServer);
-        Serial.print(F(":"));
-        Serial.println(thingsboard_config::kPort);
-
-        if (!mqtt_client_.connect(client_id_, thingsboard_config::kProvisionUsername, nullptr)) {
-            Serial.print(F("[tb_prov] mqtt connect failed, rc="));
-            Serial.println(mqtt_client_.state());
-            logTlsErrorIfAvailable();
-            provision_mgr_.onProvisionFailure(now_ms, "provision_mqtt_connect_failed");
-            return;
-        }
-
-        if (!mqtt_client_.subscribe(thingsboard_config::kTopicProvisionResponse, 1)) {
-            Serial.println(F("[tb_prov] subscribe /provision/response failed"));
-            mqtt_client_.disconnect();
-            provision_mgr_.onProvisionFailure(now_ms, "provision_subscribe_failed");
-            return;
-        }
-
-        provision_mgr_.onProvisionConnected(now_ms);
-        Serial.println(F("[tb_prov] subscribed /provision/response (QoS 1)"));
-        return;
-    }
-
-    if (phase == tb_auth::AuthPhase::PROVISION_WAIT_SUB_DELAY) {
-        mqtt_client_.loop();
-        if (!mqtt_client_.connected()) {
-            provision_mgr_.onProvisionFailure(now_ms, "provision_dropped_before_req");
-            return;
-        }
-        if (provision_mgr_.shouldSendProvisionRequest(now_ms)) {
-            char req_buf[280]{};
-            if (provision_mgr_.buildProvisionRequestJson(req_buf, sizeof(req_buf)) &&
-                mqtt_client_.publish(thingsboard_config::kTopicProvisionRequest, req_buf)) {
-                provision_mgr_.onProvisionRequestSent(now_ms);
-                Serial.print(F("[tb_prov] /provision/request sent for device="));
-                Serial.println(provision_mgr_.deviceName());
-            } else {
-                mqtt_client_.disconnect();
-                provision_mgr_.onProvisionFailure(now_ms, "provision_publish_failed");
-            }
-        }
-        return;
-    }
-
-    if (phase == tb_auth::AuthPhase::PROVISION_WAIT_RESPONSE) {
-        mqtt_client_.loop();
-
-        const tb_auth::AuthPhase after_loop = provision_mgr_.phase();
-        if (after_loop == tb_auth::AuthPhase::READY_OPERATIONAL) {
-            mqtt_client_.disconnect();
-            Serial.print(F("[tb_prov] SUCCESS! source="));
-            Serial.print(tb_auth::ProvisioningManager::sourceToString(
-                provision_mgr_.credentialSource()));
-            Serial.print(F(" nvs_saved="));
-            Serial.println(provision_mgr_.status().nvs_save_failed ? F("false") : F("true"));
-            return;
-        }
-        if (after_loop == tb_auth::AuthPhase::PROVISION_BACKOFF) {
-            mqtt_client_.disconnect();
-            Serial.print(F("[tb_prov] rejected: "));
-            Serial.print(provision_mgr_.status().last_error);
-            Serial.print(F(" backoff_ms="));
-            Serial.println(provision_mgr_.status().current_backoff_ms);
-            return;
-        }
-        if (!mqtt_client_.connected()) {
-            provision_mgr_.onProvisionFailure(now_ms, "provision_dropped_waiting_resp");
-            return;
-        }
-        if (provision_mgr_.isProvisionTimedOut(now_ms)) {
-            mqtt_client_.disconnect();
-            provision_mgr_.onProvisionFailure(now_ms, "provision_response_timeout");
-            Serial.println(F("[tb_prov] response timeout, entering backoff"));
-        }
-    }
-}
-
 bool ThingsBoardClient::reconnect(uint32_t now_ms) {
     last_reconnect_attempt_ms_ = now_ms;
     if (!provision_mgr_.hasAccessToken()) {
@@ -488,9 +516,11 @@ bool ThingsBoardClient::reconnect(uint32_t now_ms) {
 
     const char* token = provision_mgr_.accessToken();
     Serial.print(F("[tb_mqtt] connecting to "));
-    Serial.print(thingsboard_config::kServer);
+    Serial.print(effective_mqtt_host_);
     Serial.print(F(":"));
-    Serial.print(thingsboard_config::kPort);
+    Serial.print(effective_mqtt_port_);
+    Serial.print(F(" tls="));
+    Serial.print(effective_use_tls_ ? F("true") : F("false"));
     Serial.print(F(" token="));
     Serial.print(token[0]);
     Serial.println(F("*** ..."));
@@ -534,7 +564,7 @@ void ThingsBoardClient::sendClientAttributes() {
     attr_doc["tb_device_name"] = provision_mgr_.deviceName();
     attr_doc["auth_source"] =
         tb_auth::ProvisioningManager::sourceToString(provision_mgr_.credentialSource());
-    attr_doc["tls_enabled"] = thingsboard_config::kUseTls;
+    attr_doc["tls_enabled"] = effective_use_tls_;
     if (automation_ptr_ != nullptr) {
         const AutomationThresholds& th = automation_ptr_->state().thresholds;
         attr_doc["light_on_lux"] = th.light_on_lux;
@@ -627,7 +657,7 @@ void ThingsBoardClient::tick(uint32_t now_ms,
         return;
     }
 
-    if (thingsboard_config::kUseTls) {
+    if (effective_use_tls_) {
         if (!sntp_started_) {
             configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");
             sntp_started_ = true;
@@ -654,13 +684,7 @@ void ThingsBoardClient::tick(uint32_t now_ms,
         }
     }
 
-    const tb_auth::AuthPhase phase = provision_mgr_.phase();
-    if (phase == tb_auth::AuthPhase::UNCONFIGURED) {
-        return;
-    }
-
-    if (phase != tb_auth::AuthPhase::READY_OPERATIONAL) {
-        handleProvisioningTick(now_ms);
+    if (provision_mgr_.phase() != tb_auth::AuthPhase::READY_OPERATIONAL) {
         return;
     }
 

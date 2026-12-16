@@ -283,6 +283,90 @@ void test_millis_rollover_in_sub_delay_timeout_and_backoff() {
     TEST_ASSERT_TRUE(mgr.canAttemptProvision(1872UL));
 }
 
+void test_x509_mode_skips_mqtt_provision_and_applies_external_token() {
+    InMemoryCredentialStore store;
+    ProvisioningManager mgr;
+    ProvisioningConfig cfg = makeValidProvisionConfig();
+    cfg.enable_mqtt_provisioning = false;
+    cfg.fallback_access_token = nullptr;
+
+    mgr.begin(cfg, store);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AuthPhase::UNCONFIGURED),
+                            static_cast<uint8_t>(mgr.phase()));
+    TEST_ASSERT_FALSE(mgr.hasAccessToken());
+
+    TEST_ASSERT_FALSE(mgr.applyExternalToken("node-a", "NODE_A_ACCESS_TOKEN", store));
+    TEST_ASSERT_TRUE(mgr.applyExternalToken("node-a", "real_tb_token_abc123", store));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AuthPhase::READY_OPERATIONAL),
+                            static_cast<uint8_t>(mgr.phase()));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CredentialSource::PROVISIONED_RUNTIME),
+                            static_cast<uint8_t>(mgr.credentialSource()));
+    TEST_ASSERT_EQUAL_STRING("real_tb_token_abc123", store.access_token.c_str());
+
+    ProvisioningManager reboot_mgr;
+    reboot_mgr.begin(cfg, store);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AuthPhase::READY_OPERATIONAL),
+                            static_cast<uint8_t>(reboot_mgr.phase()));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CredentialSource::NVS_PROVISIONED),
+                            static_cast<uint8_t>(reboot_mgr.credentialSource()));
+}
+
+void test_parse_runtime_config_json_supports_full_and_partial_payloads() {
+    tb_auth::RuntimeNetworkConfig cfg{};
+    const char* full_json =
+        "{\"device_name\":\"node-a\",\"wifi_ssid\":\"MyHome\",\"wifi_password\":\"secret123\","
+        "\"mqtt_host\":\"192.168.1.50\",\"mqtt_port\":1883,\"access_token\":\"tok_123456\"}";
+    TEST_ASSERT_TRUE(tb_auth::parseRuntimeConfigJson(full_json, std::strlen(full_json), &cfg));
+    TEST_ASSERT_EQUAL_STRING("node-a", cfg.device_name);
+    TEST_ASSERT_EQUAL_STRING("MyHome", cfg.wifi_ssid);
+    TEST_ASSERT_EQUAL_STRING("secret123", cfg.wifi_password);
+    TEST_ASSERT_EQUAL_STRING("192.168.1.50", cfg.mqtt_host);
+    TEST_ASSERT_EQUAL_UINT16(1883U, cfg.mqtt_port);
+    TEST_ASSERT_EQUAL_STRING("tok_123456", cfg.access_token);
+
+    const char* partial_open_wifi =
+        "{\"wifi_ssid\":\"OpenNet\",\"wifi_password\":\"\",\"mqtt_port\":\"8883\","
+        "\"access_token\":\"tok_open\"}";
+    TEST_ASSERT_TRUE(
+        tb_auth::parseRuntimeConfigJson(partial_open_wifi, std::strlen(partial_open_wifi), &cfg));
+    TEST_ASSERT_EQUAL_STRING("OpenNet", cfg.wifi_ssid);
+    TEST_ASSERT_EQUAL_STRING("", cfg.wifi_password);
+    TEST_ASSERT_EQUAL_UINT16(8883U, cfg.mqtt_port);
+    TEST_ASSERT_FALSE(cfg.hasMqttHost());
+
+    const char* bad_port = "{\"access_token\":\"tok_ok\",\"mqtt_port\":70000}";
+    TEST_ASSERT_FALSE(tb_auth::parseRuntimeConfigJson(bad_port, std::strlen(bad_port), &cfg));
+
+    const char* empty_ssid = "{\"access_token\":\"tok_ok\",\"wifi_ssid\":\"\"}";
+    TEST_ASSERT_FALSE(tb_auth::parseRuntimeConfigJson(empty_ssid, std::strlen(empty_ssid), &cfg));
+}
+
+void test_factory_reset_detector_debounce_hold_and_rollover() {
+    tb_auth::FactoryResetDetector detector(3000UL, 50UL);
+
+    // Bounce shorter than 50ms must not start hold
+    TEST_ASSERT_FALSE(detector.update(100UL, true));
+    TEST_ASSERT_FALSE(detector.update(130UL, false));
+    TEST_ASSERT_FALSE(detector.isDebouncedPressed());
+
+    // Valid press near 32-bit wrap: stable at 0xFFFFFF00 + 50ms = 0xFFFFFF32
+    TEST_ASSERT_FALSE(detector.update(0xFFFFFF00UL, true));
+    TEST_ASSERT_FALSE(detector.update(0xFFFFFF32UL, true));
+    TEST_ASSERT_TRUE(detector.isDebouncedPressed());
+
+    // 2999ms after stable press (0xFFFFFF32 + 2999 = 2793) -> not yet
+    TEST_ASSERT_FALSE(detector.update(2793UL, true));
+    // 3000ms after stable press (0xFFFFFF32 + 3000 = 2794) -> triggers once
+    TEST_ASSERT_TRUE(detector.update(2794UL, true));
+    // Staying held must not re-trigger
+    TEST_ASSERT_FALSE(detector.update(3500UL, true));
+
+    // Release resets state for next hold
+    TEST_ASSERT_FALSE(detector.update(3600UL, false));
+    TEST_ASSERT_FALSE(detector.update(3660UL, false));
+    TEST_ASSERT_FALSE(detector.isDebouncedPressed());
+}
+
 }  // namespace
 
 void setUp(void) {}
@@ -297,5 +381,8 @@ int main(int, char**) {
     RUN_TEST(test_placeholders_unconfigured_and_static_fallback_behavior);
     RUN_TEST(test_reset_credentials_and_nvs_save_failure_resilience);
     RUN_TEST(test_millis_rollover_in_sub_delay_timeout_and_backoff);
+    RUN_TEST(test_x509_mode_skips_mqtt_provision_and_applies_external_token);
+    RUN_TEST(test_parse_runtime_config_json_supports_full_and_partial_payloads);
+    RUN_TEST(test_factory_reset_detector_debounce_hold_and_rollover);
     return UNITY_END();
 }

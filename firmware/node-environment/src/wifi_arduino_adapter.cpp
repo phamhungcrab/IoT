@@ -149,4 +149,20 @@ WiFiStationConfig ArduinoWiFiAdapter::defaultConfigFromProfile() {
     return cfg;
 }
 
+WiFiStationConfig ArduinoWiFiAdapter::configFromRuntimeOrProfile(
+    const tb_auth::RuntimeNetworkConfig* runtime_cfg) {
+    WiFiStationConfig cfg = defaultConfigFromProfile();
+#if defined(NODE_ENV_REAL)
+    if (runtime_cfg != nullptr && runtime_cfg->hasWifiSsid()) {
+        cfg.enabled = true;
+        cfg.ssid = runtime_cfg->wifi_ssid;
+        cfg.password = runtime_cfg->wifi_password;
+        cfg.channel = 0;
+    }
+#else
+    (void)runtime_cfg;
+#endif
+    return cfg;
+}
+
 }  // namespace node_env

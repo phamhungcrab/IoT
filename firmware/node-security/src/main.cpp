@@ -7,9 +7,11 @@
 #include "command_guard.h"
 #include "node_profile.h"
 #include "node_security.h"
+#include "nvs_credential_store.h"
 #include "security_inputs.h"
 #include "security_outputs.h"
 #include "security_servo.h"
+#include "tb_provisioning.h"
 #include "thingsboard_client.h"
 #include "utc_time.h"
 #include "wifi_arduino_adapter.h"
@@ -40,8 +42,10 @@ node_sec_arduino::ArduinoWiFiAdapter g_wifi_adapter;
 node_sec::WiFiConnectionManager g_wifi_manager(
     node_sec_arduino::ArduinoWiFiAdapter::defaultConfigFromProfile());
 node_sec_arduino::ThingsBoardClient g_tb_client;
+tb_auth::FactoryResetDetector g_factory_reset(node_profile::kFactoryResetHoldMs);
 uint32_t g_last_heartbeat_ms = 0;
 uint32_t g_heartbeat_seq = 0;
+bool g_wifi_loaded_from_nvs = false;
 bool g_last_input_fault_logged = false;
 bool g_last_servo_fault_logged = false;
 bool g_has_logged_wifi = false;
@@ -153,7 +157,11 @@ void logBootBanner(bool inputs_initialized, bool outputs_initialized, bool servo
     const node_sec::WiFiStatusSnapshot& wifi_snap = g_wifi_manager.snapshot();
     Serial.print(F("wifi_sta: config_source="));
 #if defined(NODE_ENV_REAL)
-    Serial.print(wifi_snap.configured ? "real_secrets_h" : node_profile::kWifiConfigSource);
+    if (g_wifi_loaded_from_nvs) {
+        Serial.print(F("real_nvs"));
+    } else {
+        Serial.print(wifi_snap.configured ? "real_secrets_h" : node_profile::kWifiConfigSource);
+    }
 #else
     Serial.print(node_profile::kWifiConfigSource);
 #endif
@@ -170,9 +178,11 @@ void logBootBanner(bool inputs_initialized, bool outputs_initialized, bool servo
     Serial.print(F(".."));
     Serial.print(node_profile::kWifiBackoffMaxMs);
     Serial.print(F(" mqtt_transport=thingsboard_v1 server="));
-    Serial.print(thingsboard_config::kServer);
+    Serial.print(g_tb_client.effectiveMqttHost());
     Serial.print(F(":"));
-    Serial.println(thingsboard_config::kPort);
+    Serial.print(g_tb_client.effectiveMqttPort());
+    Serial.print(F(" tls="));
+    Serial.println(g_tb_client.effectiveUseTls() ? F("true") : F("false"));
 
     Serial.print(F("cpu_freq_mhz="));
     Serial.print(getCpuFrequencyMhz());
@@ -337,6 +347,7 @@ void logHeartbeat(uint32_t now_ms) {
 
 void setup() {
     Serial.begin(node_profile::kSerialBaudRate);
+    pinMode(node_profile::kFactoryResetButtonPin, INPUT_PULLUP);
     // 1. Configure GPIO18 buzzer and GPIO26 alarm LED to safe OFF/LOW prior to input setup/sampling.
     // Note: GPIO state before setup() during ESP32 ROM boot/reset is not controlled by firmware.
     const bool outputs_initialized = g_alarm_outputs.begin(g_output_sink);
@@ -344,7 +355,13 @@ void setup() {
     const bool servo_ready = g_servo_outputs.begin();
     // 3. Configure GPIO27 INPUT and GPIO32 INPUT_PULLUP prior to any input read.
     const bool inputs_initialized = g_input_source.begin();
-    // 4. Prepare non-blocking Wi-Fi STA manager and ThingsBoard MQTT client.
+    // 4. Prepare non-blocking Wi-Fi STA manager (from NVS or profile/secrets.h) and ThingsBoard MQTT client.
+    tb_auth::NvsCredentialStore nvs_store;
+    tb_auth::RuntimeNetworkConfig runtime_cfg{};
+    nvs_store.loadRuntimeConfig(&runtime_cfg);
+    g_wifi_loaded_from_nvs = runtime_cfg.hasWifiSsid();
+    g_wifi_manager.configure(
+        node_sec_arduino::ArduinoWiFiAdapter::configFromRuntimeOrProfile(&runtime_cfg));
     g_wifi_manager.begin(g_wifi_adapter);
     g_tb_client.begin();
     logBootBanner(inputs_initialized, outputs_initialized, servo_ready);
@@ -353,6 +370,14 @@ void setup() {
 
 void loop() {
     const uint32_t now_ms = millis();
+
+    if (g_factory_reset.update(now_ms, digitalRead(node_profile::kFactoryResetButtonPin) == LOW)) {
+        Serial.println(F("[factory_reset] BOOT held 3000ms; clearing NVS credentials and restarting..."));
+        g_tb_client.resetProvisionedCredentials();
+        g_wifi_manager.requestDisconnect(g_wifi_adapter);
+        Serial.flush();
+        ESP.restart();
+    }
     const bool prev_motion = g_security.state().motion_detected;
 
     const node_sec::SecuritySamplerStep step =
@@ -419,6 +444,16 @@ void loop() {
                      edge_state_changed,
                      event_type,
                      trigger_source);
+
+    tb_auth::RuntimeNetworkConfig new_wifi_cfg{};
+    if (g_tb_client.consumePendingWifiReconfig(&new_wifi_cfg)) {
+        g_wifi_loaded_from_nvs = true;
+        g_wifi_manager.requestDisconnect(g_wifi_adapter);
+        g_wifi_manager.configure(
+            node_sec_arduino::ArduinoWiFiAdapter::configFromRuntimeOrProfile(&new_wifi_cfg));
+        g_wifi_manager.begin(g_wifi_adapter);
+        g_wifi_log_pending = true;
+    }
 
     // If an incoming RPC command updated security state during tick(), drive outputs immediately.
     const node_sec::AlarmOutputSyncOutcome post_rpc_alarm =

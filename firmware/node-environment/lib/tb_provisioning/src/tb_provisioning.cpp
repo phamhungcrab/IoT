@@ -279,7 +279,7 @@ void ProvisioningManager::begin(const ProvisioningConfig& config, ICredentialSto
         }
     }
 
-    if (provision_config_valid_) {
+    if (config_.enable_mqtt_provisioning && provision_config_valid_) {
         status_.phase = AuthPhase::NEED_PROVISION;
         status_.credential_source = CredentialSource::NONE;
         return;
@@ -295,7 +295,8 @@ void ProvisioningManager::begin(const ProvisioningConfig& config, ICredentialSto
 
     status_.phase = AuthPhase::UNCONFIGURED;
     status_.credential_source = CredentialSource::NONE;
-    setLastError("missing_provisioning_and_token_config");
+    setLastError(config_.enable_mqtt_provisioning ? "missing_provisioning_and_token_config"
+                                                  : "awaiting_x509_pairing_config");
 }
 
 void ProvisioningManager::resetCredentials(ICredentialStore& store) {
@@ -307,7 +308,7 @@ void ProvisioningManager::resetCredentials(ICredentialStore& store) {
     status_.provision_failures = 0UL;
     state_entered_ms_ = 0UL;
 
-    if (provision_config_valid_) {
+    if (config_.enable_mqtt_provisioning && provision_config_valid_) {
         status_.phase = AuthPhase::NEED_PROVISION;
         status_.credential_source = CredentialSource::NONE;
         setLastError("credentials_reset_by_request");
@@ -322,6 +323,32 @@ void ProvisioningManager::resetCredentials(ICredentialStore& store) {
         status_.credential_source = CredentialSource::NONE;
         setLastError("credentials_reset_unconfigured");
     }
+}
+
+bool ProvisioningManager::applyExternalToken(const char* device_name,
+                                             const char* access_token,
+                                             ICredentialStore& store) {
+    if (!isConfiguredValue(access_token) || std::strlen(access_token) > kMaxAccessTokenLen) {
+        return false;
+    }
+
+    if (isConfiguredValue(device_name) && std::strlen(device_name) <= kMaxDeviceNameLen) {
+        copyBounded(device_name_, sizeof(device_name_), device_name);
+    }
+    copyBounded(access_token_, sizeof(access_token_), access_token);
+
+    if (!store.save(device_name_, access_token_)) {
+        status_.nvs_save_failed = true;
+        setLastError("nvs_save_failed_using_ram_token");
+    } else {
+        status_.nvs_save_failed = false;
+        setLastError("");
+    }
+
+    status_.current_backoff_ms = 0UL;
+    status_.phase = AuthPhase::READY_OPERATIONAL;
+    status_.credential_source = CredentialSource::PROVISIONED_RUNTIME;
+    return true;
 }
 
 void ProvisioningManager::onNetworkDisconnected(uint32_t now_ms) {
@@ -457,16 +484,22 @@ bool ProvisioningManager::buildProvisionRequestJson(char* out_buf, size_t out_si
     return true;
 }
 
-bool ProvisioningManager::extractJsonStringField(const char* json,
-                                                 size_t json_len,
-                                                 const char* target_key,
-                                                 char* out_val,
-                                                 size_t out_size) {
+namespace {
+
+bool extractJsonFieldValue(const char* json,
+                           size_t json_len,
+                           const char* target_key,
+                           bool* out_was_string,
+                           char* out_val,
+                           size_t out_size) {
     if (json == nullptr || json_len == 0U || target_key == nullptr || out_val == nullptr ||
         out_size == 0U) {
         return false;
     }
     out_val[0] = '\0';
+    if (out_was_string != nullptr) {
+        *out_was_string = false;
+    }
 
     size_t pos = 0U;
     while (pos < json_len && isWhitespace(json[pos])) {
@@ -481,13 +514,7 @@ bool ProvisioningManager::extractJsonStringField(const char* json,
         while (pos < json_len && isWhitespace(json[pos])) {
             ++pos;
         }
-        if (pos >= json_len) {
-            return false;
-        }
-        if (json[pos] == '}') {
-            return false;
-        }
-        if (json[pos] != '"') {
+        if (pos >= json_len || json[pos] == '}' || json[pos] != '"') {
             return false;
         }
 
@@ -512,10 +539,23 @@ bool ProvisioningManager::extractJsonStringField(const char* json,
         }
 
         if (std::strcmp(key_buf, target_key) == 0) {
-            if (json[pos] != '"') {
+            if (json[pos] == '"') {
+                if (out_was_string != nullptr) {
+                    *out_was_string = true;
+                }
+                return parseJsonStringToken(json, json_len, &pos, out_val, out_size);
+            }
+            const size_t start = pos;
+            if (!skipJsonValue(json, json_len, &pos)) {
                 return false;
             }
-            return parseJsonStringToken(json, json_len, &pos, out_val, out_size);
+            const size_t val_len = pos - start;
+            if (val_len == 0U || val_len >= out_size) {
+                return false;
+            }
+            std::memcpy(out_val, json + start, val_len);
+            out_val[val_len] = '\0';
+            return true;
         }
 
         if (!skipJsonValue(json, json_len, &pos)) {
@@ -527,13 +567,50 @@ bool ProvisioningManager::extractJsonStringField(const char* json,
         }
         if (pos < json_len && json[pos] == ',') {
             ++pos;
-        } else if (pos < json_len && json[pos] == '}') {
-            return false;
         } else {
             return false;
         }
     }
     return false;
+}
+
+bool parseUint16Digits(const char* text, uint16_t* out_val) {
+    if (text == nullptr || text[0] == '\0' || out_val == nullptr) {
+        return false;
+    }
+    uint32_t acc = 0UL;
+    for (size_t i = 0U; text[i] != '\0'; ++i) {
+        if (text[i] < '0' || text[i] > '9') {
+            return false;
+        }
+        acc = (acc * 10UL) + static_cast<uint32_t>(text[i] - '0');
+        if (acc > 65535UL) {
+            return false;
+        }
+    }
+    if (acc == 0UL) {
+        return false;
+    }
+    *out_val = static_cast<uint16_t>(acc);
+    return true;
+}
+
+}  // namespace
+
+bool ProvisioningManager::extractJsonStringField(const char* json,
+                                                 size_t json_len,
+                                                 const char* target_key,
+                                                 char* out_val,
+                                                 size_t out_size) {
+    bool was_string = false;
+    if (!extractJsonFieldValue(json, json_len, target_key, &was_string, out_val, out_size) ||
+        !was_string) {
+        if (out_val != nullptr && out_size > 0U) {
+            out_val[0] = '\0';
+        }
+        return false;
+    }
+    return true;
 }
 
 bool ProvisioningManager::handleProvisionResponse(const uint8_t* payload,
@@ -598,6 +675,112 @@ bool ProvisioningManager::handleProvisionResponse(const uint8_t* payload,
     status_.phase = AuthPhase::READY_OPERATIONAL;
     status_.credential_source = CredentialSource::PROVISIONED_RUNTIME;
     return true;
+}
+
+bool parseRuntimeConfigJson(const char* json, size_t json_len, RuntimeNetworkConfig* out_cfg) {
+    if (json == nullptr || json_len == 0U || out_cfg == nullptr) {
+        return false;
+    }
+    RuntimeNetworkConfig parsed{};
+
+    bool was_string = false;
+    if (!extractJsonFieldValue(json,
+                               json_len,
+                               "access_token",
+                               &was_string,
+                               parsed.access_token,
+                               sizeof(parsed.access_token)) ||
+        !was_string || !ProvisioningManager::isConfiguredValue(parsed.access_token)) {
+        return false;
+    }
+
+    if (extractJsonFieldValue(json,
+                              json_len,
+                              "device_name",
+                              &was_string,
+                              parsed.device_name,
+                              sizeof(parsed.device_name))) {
+        if (!was_string) {
+            return false;
+        }
+    }
+
+    if (extractJsonFieldValue(json,
+                              json_len,
+                              "wifi_ssid",
+                              &was_string,
+                              parsed.wifi_ssid,
+                              sizeof(parsed.wifi_ssid))) {
+        if (!was_string || parsed.wifi_ssid[0] == '\0') {
+            return false;
+        }
+    }
+
+    if (extractJsonFieldValue(json,
+                              json_len,
+                              "wifi_password",
+                              &was_string,
+                              parsed.wifi_password,
+                              sizeof(parsed.wifi_password))) {
+        if (!was_string) {
+            return false;
+        }
+    }
+
+    if (extractJsonFieldValue(json,
+                              json_len,
+                              "mqtt_host",
+                              &was_string,
+                              parsed.mqtt_host,
+                              sizeof(parsed.mqtt_host))) {
+        if (!was_string || parsed.mqtt_host[0] == '\0') {
+            return false;
+        }
+    }
+
+    char port_buf[16]{};
+    if (extractJsonFieldValue(json, json_len, "mqtt_port", &was_string, port_buf, sizeof(port_buf))) {
+        if (!parseUint16Digits(port_buf, &parsed.mqtt_port)) {
+            return false;
+        }
+    }
+
+    *out_cfg = parsed;
+    return true;
+}
+
+void FactoryResetDetector::reset() {
+    last_raw_pressed_ = false;
+    stable_pressed_ = false;
+    triggered_in_hold_ = false;
+    raw_changed_ms_ = 0UL;
+    press_started_ms_ = 0UL;
+}
+
+bool FactoryResetDetector::update(uint32_t now_ms, bool raw_pressed) {
+    if (raw_pressed != last_raw_pressed_) {
+        last_raw_pressed_ = raw_pressed;
+        raw_changed_ms_ = now_ms;
+    }
+
+    if (static_cast<uint32_t>(now_ms - raw_changed_ms_) >= debounce_ms_) {
+        if (raw_pressed != stable_pressed_) {
+            stable_pressed_ = raw_pressed;
+            if (stable_pressed_) {
+                press_started_ms_ = now_ms;
+                triggered_in_hold_ = false;
+            } else {
+                triggered_in_hold_ = false;
+            }
+        }
+    }
+
+    if (stable_pressed_ && !triggered_in_hold_ &&
+        static_cast<uint32_t>(now_ms - press_started_ms_) >= hold_ms_) {
+        triggered_in_hold_ = true;
+        return true;
+    }
+    return false;
 }
 
 }  // namespace tb_auth
