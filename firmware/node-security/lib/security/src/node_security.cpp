@@ -39,7 +39,8 @@ SecurityController::SecurityController() : SecurityController(SecurityPolicyConf
 
 SecurityController::SecurityController(const SecurityPolicyConfig& config)
     : door_debouncer_(false, config.door_debounce_ms),
-      switch_debouncer_(false, config.switch_debounce_ms) {
+      switch_debouncer_(false, config.switch_debounce_ms),
+      alarm_button_debouncer_(false, config.alarm_button_debounce_ms) {
     sanitizeConfig(config);
     state_.mode = SecurityMode::HOME;
     state_.door_open = false;
@@ -54,6 +55,7 @@ void SecurityController::sanitizeConfig(const SecurityPolicyConfig& raw_config) 
     config_.switch_arbitration = raw_config.switch_arbitration;
     config_.door_debounce_ms = raw_config.door_debounce_ms;
     config_.switch_debounce_ms = raw_config.switch_debounce_ms;
+    config_.alarm_button_debounce_ms = raw_config.alarm_button_debounce_ms;
 
     if (isValidServoConfig(raw_config.servo)) {
         config_.servo = raw_config.servo;
@@ -129,6 +131,16 @@ StepOutcome SecurityController::updatePhysicalModeSwitch(bool raw_switch_away, u
     }
 
     return outcome;
+}
+
+StepOutcome SecurityController::updateAlarmToggleButton(bool raw_button_pressed, uint32_t now_ms) {
+    StepOutcome outcome = makeOutcome(TriggerSource::PHYSICAL_SWITCH);
+    const bool changed = alarm_button_debouncer_.update(raw_button_pressed, now_ms);
+    if (!changed || !alarm_button_debouncer_.stableState()) {
+        return outcome;
+    }
+
+    return setAlarm(!state_.alarm_on, TriggerSource::PHYSICAL_SWITCH).outcome;
 }
 
 CommandResult SecurityController::setMode(SecurityMode new_mode, TriggerSource source) {

@@ -18,15 +18,6 @@
       "attrs": {}
     },
     {
-      "type": "wokwi-slide-switch",
-      "id": "reed_switch",
-      "top": 60,
-      "left": -230,
-      "attrs": {
-        "value": ""
-      }
-    },
-    {
       "type": "wokwi-resistor",
       "id": "r_alarm_led",
       "top": 165,
@@ -58,6 +49,16 @@
       "top": 110,
       "left": 220,
       "attrs": {}
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_alarm",
+      "top": 220,
+      "left": -230,
+      "attrs": {
+        "color": "red",
+        "label": "ALARM_BTN (GPIO25)"
+      }
     }
   ],
   "connections": [
@@ -66,11 +67,11 @@
     [ "pir:VCC", "esp:3V3", "red", [ "v0" ] ],
     [ "pir:GND", "esp:GND.1", "black", [ "v0" ] ],
     [ "pir:OUT", "esp:27", "green", [ "v0" ] ],
-    [ "reed_switch:2", "esp:32", "purple", [ "h0" ] ],
-    [ "reed_switch:1", "esp:GND.1", "black", [ "h0" ] ],
     [ "esp:26", "r_alarm_led:1", "orange", [ "h0" ] ],
     [ "r_alarm_led:2", "led_alarm:A", "orange", [ "h0" ] ],
     [ "led_alarm:C", "esp:GND.1", "black", [ "h0" ] ],
+    [ "btn_alarm:1.r", "esp:25", "blue", [ "h0" ] ],
+    [ "btn_alarm:2.r", "esp:GND.1", "black", [ "h0" ] ],
     [ "buzzer:2", "esp:18", "blue", [ "v0" ] ],
     [ "buzzer:1", "esp:GND.3", "black", [ "v0" ] ],
     [ "servo:PWM", "esp:19", "yellow", [ "h0" ] ],

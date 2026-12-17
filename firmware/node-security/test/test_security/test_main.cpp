@@ -276,6 +276,62 @@ void test_decoupled_switch_arbitration_policy(void) {
                             static_cast<uint8_t>(edge_ctrl.state().mode));
 }
 
+void test_alarm_toggle_button_debounce_rollover_and_dashboard_sync(void) {
+    SecurityController ctrl;
+
+    // Short glitch (< 50ms) across 32-bit millis() wraparound must NOT toggle alarm.
+    StepOutcome out = ctrl.updateAlarmToggleButton(true, 0xFFFFFFE0UL);
+    TEST_ASSERT_FALSE(out.alarm_triggered);
+    TEST_ASSERT_FALSE(ctrl.state().alarm_on);
+
+    out = ctrl.updateAlarmToggleButton(false, 0xFFFFFFF0UL);
+    TEST_ASSERT_FALSE(out.alarm_triggered);
+
+    // Valid press starting at 0xFFFFFFF8 -> at 0x00000029 (49ms) still not toggled.
+    ctrl.updateAlarmToggleButton(true, 0xFFFFFFF8UL);
+    out = ctrl.updateAlarmToggleButton(true, 0x00000029UL);
+    TEST_ASSERT_FALSE(out.alarm_triggered);
+    TEST_ASSERT_FALSE(ctrl.state().alarm_on);
+
+    // At 0x0000002A (50ms) -> toggles alarm ON once.
+    out = ctrl.updateAlarmToggleButton(true, 0x0000002AUL);
+    TEST_ASSERT_TRUE(out.alarm_triggered);
+    TEST_ASSERT_FALSE(out.alarm_cleared);
+    TEST_ASSERT_TRUE(ctrl.state().alarm_on);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(node_sec::TriggerSource::PHYSICAL_SWITCH),
+                            static_cast<uint8_t>(out.trigger_source));
+
+    // Holding button down or releasing must NOT repeat-toggle or clear alarm.
+    out = ctrl.updateAlarmToggleButton(true, 0x00000100UL);
+    TEST_ASSERT_FALSE(out.alarm_triggered);
+    TEST_ASSERT_FALSE(out.alarm_cleared);
+    TEST_ASSERT_TRUE(ctrl.state().alarm_on);
+
+    ctrl.updateAlarmToggleButton(false, 0x00000150UL);
+    out = ctrl.updateAlarmToggleButton(false, 0x000001A0UL);
+    TEST_ASSERT_FALSE(out.alarm_triggered);
+    TEST_ASSERT_FALSE(out.alarm_cleared);
+    TEST_ASSERT_TRUE(ctrl.state().alarm_on);
+
+    // Dashboard RPC can silence an alarm that was turned ON by physical button.
+    CommandResult rpc_off = ctrl.setAlarm(false, node_sec::TriggerSource::MQTT_COMMAND);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandStatus::APPLIED),
+                            static_cast<uint8_t>(rpc_off.status));
+    TEST_ASSERT_TRUE(rpc_off.outcome.alarm_cleared);
+    TEST_ASSERT_FALSE(ctrl.state().alarm_on);
+
+    // Dashboard RPC turns alarm ON -> second physical button press toggles it OFF.
+    CommandResult rpc_on = ctrl.setAlarm(true, node_sec::TriggerSource::MQTT_COMMAND);
+    TEST_ASSERT_TRUE(rpc_on.outcome.alarm_triggered);
+    TEST_ASSERT_TRUE(ctrl.state().alarm_on);
+
+    ctrl.updateAlarmToggleButton(true, 0x00000300UL);
+    out = ctrl.updateAlarmToggleButton(true, 0x00000332UL);  // +50ms
+    TEST_ASSERT_FALSE(out.alarm_triggered);
+    TEST_ASSERT_TRUE(out.alarm_cleared);
+    TEST_ASSERT_FALSE(ctrl.state().alarm_on);
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -288,5 +344,6 @@ int main(int argc, char** argv) {
     RUN_TEST(test_servo_bounds_and_configurable_limits);
     RUN_TEST(test_command_validation_and_alarm_silence);
     RUN_TEST(test_decoupled_switch_arbitration_policy);
+    RUN_TEST(test_alarm_toggle_button_debounce_rollover_and_dashboard_sync);
     return UNITY_END();
 }

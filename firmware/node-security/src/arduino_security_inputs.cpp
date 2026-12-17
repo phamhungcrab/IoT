@@ -8,14 +8,16 @@ namespace node_sec_arduino {
 
 static_assert(node_profile::kPirInputPin == 27U,
               "Node B PIR must stay on GPIO27 per firmware plan.");
-static_assert(node_profile::kReedSwitchInputPin == 32U,
-              "Node B reed switch must stay on GPIO32 per firmware plan.");
+static_assert(!node_profile::kReedSwitchEnabled,
+              "Node B reed switch on GPIO32 is disabled per project architecture.");
+static_assert(node_profile::kAlarmButtonPin == 25U,
+              "Node B alarm toggle button must stay on GPIO25.");
 static_assert(node_profile::kPirMotionActiveHigh,
               "Node B PIR polarity must be centralized as active-HIGH.");
-static_assert(node_profile::kReedDoorOpenHigh,
-              "Node B reed switch with INPUT_PULLUP must treat HIGH as OPEN and LOW as CLOSED.");
-static_assert(node_profile::kReedUseInternalPullup,
-              "Node B reed switch on GPIO32 must enable INPUT_PULLUP.");
+static_assert(!node_profile::kAlarmButtonActiveHigh,
+              "Node B alarm toggle button with INPUT_PULLUP must treat LOW as pressed.");
+static_assert(node_profile::kAlarmButtonUseInternalPullup,
+              "Node B alarm toggle button on GPIO25 must enable INPUT_PULLUP.");
 
 ArduinoSecurityInputSource::ArduinoSecurityInputSource(
     const node_sec::SecurityInputPinConfig& pins)
@@ -23,12 +25,28 @@ ArduinoSecurityInputSource::ArduinoSecurityInputSource(
 
 bool ArduinoSecurityInputSource::isValidPinConfig() const {
     if (pins_.pir_pin == node_sec::SecurityInputPinConfig::kInvalidPin ||
-        pins_.reed_pin == node_sec::SecurityInputPinConfig::kInvalidPin ||
-        pins_.pir_pin == pins_.reed_pin) {
+        pins_.alarm_button_pin == node_sec::SecurityInputPinConfig::kInvalidPin ||
+        pins_.pir_pin == pins_.alarm_button_pin) {
         return false;
     }
-    // ESP32 GPIO34-39 are input-only without internal pull-up resistors.
-    if (pins_.reed_use_internal_pullup && pins_.reed_pin >= 34U && pins_.reed_pin <= 39U) {
+    if ((pins_.pir_pin >= 6U && pins_.pir_pin <= 11U) ||
+        (pins_.alarm_button_pin >= 6U && pins_.alarm_button_pin <= 11U)) {
+        return false;
+    }
+    if (pins_.reed_enabled) {
+        if (pins_.reed_pin == node_sec::SecurityInputPinConfig::kInvalidPin ||
+            pins_.reed_pin == pins_.pir_pin ||
+            pins_.reed_pin == pins_.alarm_button_pin ||
+            (pins_.reed_pin >= 6U && pins_.reed_pin <= 11U)) {
+            return false;
+        }
+        // ESP32 GPIO34-39 are input-only without internal pull-up resistors.
+        if (pins_.reed_use_internal_pullup && pins_.reed_pin >= 34U && pins_.reed_pin <= 39U) {
+            return false;
+        }
+    }
+    if (pins_.alarm_button_use_internal_pullup &&
+        pins_.alarm_button_pin >= 34U && pins_.alarm_button_pin <= 39U) {
         return false;
     }
     return true;
@@ -40,9 +58,14 @@ bool ArduinoSecurityInputSource::begin() {
         return false;
     }
 
-    // Configure GPIO27 INPUT and GPIO32 INPUT_PULLUP strictly before any read.
+    // Configure GPIO27 INPUT and GPIO25 INPUT_PULLUP strictly before any read.
+    // GPIO32 (reed switch) is left untouched when reed_enabled is false.
     pinMode(pins_.pir_pin, INPUT);
-    pinMode(pins_.reed_pin, pins_.reed_use_internal_pullup ? INPUT_PULLUP : INPUT);
+    if (pins_.reed_enabled) {
+        pinMode(pins_.reed_pin, pins_.reed_use_internal_pullup ? INPUT_PULLUP : INPUT);
+    }
+    pinMode(pins_.alarm_button_pin,
+            pins_.alarm_button_use_internal_pullup ? INPUT_PULLUP : INPUT);
     initialized_ = true;
     return true;
 }
@@ -54,7 +77,10 @@ node_sec::RawSecurityInputSample ArduinoSecurityInputSource::readInputs() {
     }
 
     sample.pir_level_high = (digitalRead(pins_.pir_pin) == HIGH);
-    sample.reed_level_high = (digitalRead(pins_.reed_pin) == HIGH);
+    sample.has_reed_switch = pins_.reed_enabled;
+    sample.reed_level_high = pins_.reed_enabled ? (digitalRead(pins_.reed_pin) == HIGH) : false;
+    sample.alarm_button_level_high = (digitalRead(pins_.alarm_button_pin) == HIGH);
+    sample.has_alarm_button = true;
     sample.valid = true;
     return sample;
 }
@@ -62,8 +88,12 @@ node_sec::RawSecurityInputSample ArduinoSecurityInputSource::readInputs() {
 node_sec::SecurityInputPinConfig ArduinoSecurityInputSource::defaultPinConfigFromProfile() {
     node_sec::SecurityInputPinConfig cfg;
     cfg.pir_pin = node_profile::kPirInputPin;
-    cfg.reed_pin = node_profile::kReedSwitchInputPin;
+    cfg.reed_enabled = node_profile::kReedSwitchEnabled;
+    cfg.reed_pin = node_profile::kReedSwitchEnabled ? node_profile::kReedSwitchInputPin
+                                                    : node_sec::SecurityInputPinConfig::kInvalidPin;
+    cfg.alarm_button_pin = node_profile::kAlarmButtonPin;
     cfg.reed_use_internal_pullup = node_profile::kReedUseInternalPullup;
+    cfg.alarm_button_use_internal_pullup = node_profile::kAlarmButtonUseInternalPullup;
     return cfg;
 }
 
@@ -72,6 +102,7 @@ ArduinoSecurityInputSource::defaultSamplerConfigFromProfile() {
     node_sec::SecurityInputSamplerConfig cfg;
     cfg.polarity.pir_motion_active_high = node_profile::kPirMotionActiveHigh;
     cfg.polarity.reed_door_open_high = node_profile::kReedDoorOpenHigh;
+    cfg.polarity.alarm_button_active_high = node_profile::kAlarmButtonActiveHigh;
     cfg.sample_interval_ms = node_profile::kInputSampleIntervalMs;
     return cfg;
 }

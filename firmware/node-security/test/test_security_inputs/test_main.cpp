@@ -46,6 +46,19 @@ public:
         next_sample.valid = valid;
         next_sample.pir_level_high = pir_high;
         next_sample.reed_level_high = reed_high;
+        next_sample.has_alarm_button = false;
+        next_sample.alarm_button_level_high = true;
+    }
+
+    void setRawLevelsWithButton(bool pir_high,
+                                  bool reed_high,
+                                  bool button_level_high,
+                                  bool valid = true) {
+        next_sample.valid = valid;
+        next_sample.pir_level_high = pir_high;
+        next_sample.reed_level_high = reed_high;
+        next_sample.has_alarm_button = true;
+        next_sample.alarm_button_level_high = button_level_high;
     }
 
     bool begin_succeeds = true;
@@ -422,6 +435,80 @@ void test_invalid_sample_gap_aborts_pending_debounce_and_recovers_cleanly(void) 
     TEST_ASSERT_TRUE(ctrl.state().door_open);
 }
 
+void test_alarm_button_sampler_polarity_debounce_and_toggle_sync(void) {
+    SecurityInputPinConfig pin_cfg;
+    TEST_ASSERT_EQUAL_UINT8(25U, pin_cfg.alarm_button_pin);
+    TEST_ASSERT_TRUE(pin_cfg.alarm_button_use_internal_pullup);
+
+    SecurityInputPolarityConfig default_pol;
+    TEST_ASSERT_FALSE(default_pol.alarm_button_active_high);
+
+    SecurityController ctrl;
+    FakeSecurityInputSource fake;
+    TEST_ASSERT_TRUE(fake.begin());
+
+    SecurityInputSampler sampler(makeImmediateSamplerConfig());
+
+    // Idle HIGH (not pressed with INPUT_PULLUP) -> alarm stays OFF.
+    fake.setRawLevelsWithButton(false, false, true);
+    SecuritySamplerStep step = sampler.poll(fake, ctrl, 100UL);
+    TEST_ASSERT_TRUE(step.sample_valid);
+    TEST_ASSERT_TRUE(step.mapped.has_alarm_button);
+    TEST_ASSERT_FALSE(step.mapped.alarm_button_pressed);
+    TEST_ASSERT_FALSE(ctrl.state().alarm_on);
+
+    // Press LOW at t=200ms -> at t=249ms (< 50ms) still OFF.
+    fake.setRawLevelsWithButton(false, false, false);
+    step = sampler.poll(fake, ctrl, 200UL);
+    TEST_ASSERT_FALSE(step.alarm_button_outcome.alarm_triggered);
+    step = sampler.poll(fake, ctrl, 249UL);
+    TEST_ASSERT_FALSE(ctrl.state().alarm_on);
+
+    // At t=250ms (50ms) -> toggles alarm ON.
+    step = sampler.poll(fake, ctrl, 250UL);
+    TEST_ASSERT_TRUE(step.alarm_button_outcome.alarm_triggered);
+    TEST_ASSERT_TRUE(step.any_alarm_triggered);
+    TEST_ASSERT_TRUE(ctrl.state().alarm_on);
+
+    // Release back to HIGH -> alarm remains latched ON until next press.
+    fake.setRawLevelsWithButton(false, false, true);
+    sampler.poll(fake, ctrl, 300UL);
+    step = sampler.poll(fake, ctrl, 350UL);
+    TEST_ASSERT_FALSE(step.alarm_button_outcome.alarm_cleared);
+    TEST_ASSERT_TRUE(ctrl.state().alarm_on);
+
+    // Second press LOW at t=400ms -> at t=450ms toggles alarm OFF.
+    fake.setRawLevelsWithButton(false, false, false);
+    sampler.poll(fake, ctrl, 400UL);
+    step = sampler.poll(fake, ctrl, 450UL);
+    TEST_ASSERT_TRUE(step.alarm_button_outcome.alarm_cleared);
+    TEST_ASSERT_FALSE(ctrl.state().alarm_on);
+}
+
+void test_disabled_reed_switch_ignores_gpio32_and_never_triggers_door_alarm_in_away(void) {
+    SecurityController ctrl;
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(CommandStatus::APPLIED),
+                            static_cast<uint8_t>(ctrl.setMode(SecurityMode::AWAY).status));
+
+    FakeSecurityInputSource fake;
+    TEST_ASSERT_TRUE(fake.begin());
+    fake.next_sample.valid = true;
+    fake.next_sample.pir_level_high = false;
+    fake.next_sample.has_reed_switch = false;
+    fake.next_sample.reed_level_high = true;  // Floating HIGH must be ignored when disabled.
+    fake.next_sample.has_alarm_button = true;
+    fake.next_sample.alarm_button_level_high = true;
+
+    SecurityInputSampler sampler(makeImmediateSamplerConfig());
+    sampler.poll(fake, ctrl, 100UL);
+    const SecuritySamplerStep step = sampler.poll(fake, ctrl, 160UL);
+
+    TEST_ASSERT_FALSE(step.mapped.has_reed_switch);
+    TEST_ASSERT_FALSE(step.door_outcome.door_changed);
+    TEST_ASSERT_FALSE(ctrl.state().door_open);
+    TEST_ASSERT_FALSE(ctrl.state().alarm_on);
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -433,5 +520,7 @@ int main(int argc, char** argv) {
     RUN_TEST(test_away_door_open_alarm_and_recovery_preserved_while_switch_disabled);
     RUN_TEST(test_millis_rollover_in_sampler_interval_and_door_debounce);
     RUN_TEST(test_invalid_sample_gap_aborts_pending_debounce_and_recovers_cleanly);
+    RUN_TEST(test_alarm_button_sampler_polarity_debounce_and_toggle_sync);
+    RUN_TEST(test_disabled_reed_switch_ignores_gpio32_and_never_triggers_door_alarm_in_away);
     return UNITY_END();
 }

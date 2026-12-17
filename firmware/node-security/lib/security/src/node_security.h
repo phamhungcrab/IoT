@@ -72,6 +72,7 @@ struct SecurityPolicyConfig {
     SwitchArbitrationMode switch_arbitration = SwitchArbitrationMode::DISABLED_PENDING_APPROVAL;
     uint32_t door_debounce_ms = 50UL;
     uint32_t switch_debounce_ms = 50UL;
+    uint32_t alarm_button_debounce_ms = 50UL;
     ServoSafetyConfig servo{};
 };
 
@@ -153,6 +154,10 @@ public:
     // Evaluates optional physical Home/Away switch according to decoupled SwitchArbitrationMode.
     StepOutcome updatePhysicalModeSwitch(bool raw_switch_away, uint32_t now_ms);
 
+    // Samples physical momentary buzzer toggle button with non-blocking debounce;
+    // toggles alarm_on on each debounced press rising edge (release/hold do not toggle).
+    StepOutcome updateAlarmToggleButton(bool raw_button_pressed, uint32_t now_ms);
+
     // Explicit mode/alarm/servo actions with validation.
     CommandResult setMode(SecurityMode new_mode, TriggerSource source = TriggerSource::MQTT_COMMAND);
     CommandResult setModeFromString(const char* mode_str, TriggerSource source = TriggerSource::MQTT_COMMAND);
@@ -171,6 +176,7 @@ private:
     SecurityState state_{};
     DebouncedInput door_debouncer_;
     DebouncedInput switch_debouncer_;
+    DebouncedInput alarm_button_debouncer_;
 
     void sanitizeConfig(const SecurityPolicyConfig& raw_config);
     StepOutcome makeOutcome(TriggerSource source) const;
