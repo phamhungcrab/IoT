@@ -475,6 +475,108 @@ void ThingsBoardClient::handleRpcRequest(const char* request_id,
         return;
     }
 
+    // Optional CommandGuard + UtcParser check when command envelope fields are present.
+    bool has_guard_envelope = false;
+    JsonObjectConst env_obj;
+    if (params.is<JsonObjectConst>()) {
+        JsonObjectConst p_obj = params.as<JsonObjectConst>();
+        if (!p_obj["command_id"].isNull() || !p_obj["expires_at"].isNull() ||
+            !p_obj["issued_at"].isNull()) {
+            has_guard_envelope = true;
+            env_obj = p_obj;
+        }
+    }
+    if (!has_guard_envelope &&
+        (!doc["command_id"].isNull() || !doc["expires_at"].isNull() ||
+         !doc["issued_at"].isNull())) {
+        has_guard_envelope = true;
+        env_obj = doc.as<JsonObjectConst>();
+    }
+
+    const char* guarded_command_id = nullptr;
+    if (has_guard_envelope) {
+        node_sec::CommandEnvelope env{};
+        env.schema_version = env_obj["schema_version"].is<int32_t>()
+                                 ? env_obj["schema_version"].as<int32_t>()
+                                 : node_sec::CommandGuard::kExpectedSchemaVersion;
+        env.device_id = env_obj["device_id"].is<const char*>()
+                            ? env_obj["device_id"].as<const char*>()
+                            : command_guard_.expectedDeviceId();
+        env.command_id = env_obj["command_id"].is<const char*>()
+                             ? env_obj["command_id"].as<const char*>()
+                             : nullptr;
+        guarded_command_id = env.command_id;
+
+        bool invalid_issued_at = false;
+        if (!env_obj["issued_at"].isNull()) {
+            if (env_obj["issued_at"].is<const char*>() &&
+                node_sec::UtcParser::tryParseIso8601UtcMs(
+                    env_obj["issued_at"].as<const char*>(), &env.issued_at_epoch_ms)) {
+                env.has_issued_at = true;
+            } else {
+                invalid_issued_at = true;
+            }
+        }
+
+        if (env_obj["expires_at"].is<const char*>()) {
+            env.has_expires_at = node_sec::UtcParser::tryParseIso8601UtcMs(
+                env_obj["expires_at"].as<const char*>(), &env.expires_at_epoch_ms);
+        }
+
+        if (!env_obj["ttl_ms"].isNull()) {
+            env.has_ttl_ms = true;
+            env.ttl_ms = env_obj["ttl_ms"].is<int64_t>() ? env_obj["ttl_ms"].as<int64_t>() : -1LL;
+        }
+        env.require_time_sync = env_obj["require_time_sync"].is<bool>()
+                                    ? env_obj["require_time_sync"].as<bool>()
+                                    : true;
+
+        node_sec::ClockContext clock{};
+        clock.time_synced = isUtcTimeSynced();
+        clock.now_utc_epoch_ms = currentEpochMs(last_tick_ms_);
+        clock.now_uptime_ms = last_tick_ms_;
+        clock.session_online = mqtt_client_.connected();
+
+        const node_sec::AdmissionResult guard_res =
+            invalid_issued_at
+                ? node_sec::AdmissionResult{node_sec::CommandGuardDecision::REJECT,
+                                            node_sec::CommandAckStatus::REJECTED,
+                                            node_sec::CommandGuardReason::INVALID_EXPIRY}
+                : command_guard_.validate(env, clock);
+
+        if (guard_res.decision != node_sec::CommandGuardDecision::ADMIT) {
+            const char* ack_status = node_sec::CommandGuard::ackStatusToString(guard_res.ack_status);
+            const char* reject_reason = node_sec::CommandGuard::reasonToString(guard_res.reason);
+            Serial.print(F("[tb_rpc] guard rejected: status="));
+            Serial.print(ack_status);
+            Serial.print(F(" reason="));
+            Serial.println(reject_reason);
+
+            char resp_topic[64];
+            snprintf(resp_topic, sizeof(resp_topic), "%s%s",
+                     thingsboard_config::kTopicRpcResponsePrefix, request_id);
+
+            const node_sec::SecurityState& current_state = security_ptr_->state();
+            JsonDocument resp_doc;
+            resp_doc["success"] = false;
+            resp_doc["method"] = method;
+            if (guarded_command_id != nullptr) {
+                resp_doc["command_id"] = guarded_command_id;
+            }
+            resp_doc["status"] = ack_status;
+            resp_doc["reason"] = reject_reason;
+            resp_doc["security_mode"] = node_sec::SecurityController::modeToString(current_state.mode);
+            resp_doc["motion_detected"] = current_state.motion_detected;
+            resp_doc["alarm_on"] = current_state.alarm_on;
+            resp_doc["servo_angle"] = current_state.servo_angle;
+
+            char resp_buf[320];
+            serializeJson(resp_doc, resp_buf, sizeof(resp_buf));
+            mqtt_client_.publish(resp_topic, resp_buf);
+            return;
+        }
+    }
+
     node_sec::CommandResult res;
     res.status = node_sec::CommandStatus::REJECTED;
     res.reason = node_sec::CommandRejectReason::INVALID_TARGET;
@@ -533,6 +635,9 @@ void ThingsBoardClient::handleRpcRequest(const char* request_id,
     const bool applied = (res.status == node_sec::CommandStatus::APPLIED);
     if (applied) {
         ++stats_.rpc_applied_count;
+        if (has_guard_envelope && guarded_command_id != nullptr) {
+            command_guard_.recordProcessed(guarded_command_id);
+        }
     }
 
     if (!handled_query && applied) {
@@ -562,13 +667,17 @@ void ThingsBoardClient::handleRpcRequest(const char* request_id,
     JsonDocument resp_doc;
     resp_doc["success"] = applied;
     resp_doc["method"] = method;
+    if (guarded_command_id != nullptr) {
+        resp_doc["command_id"] = guarded_command_id;
+    }
+    resp_doc["status"] = applied ? "applied" : "rejected";
     resp_doc["reason"] = node_sec::SecurityController::rejectReasonToString(res.reason);
     resp_doc["security_mode"] = node_sec::SecurityController::modeToString(current_state.mode);
     resp_doc["motion_detected"] = current_state.motion_detected;
     resp_doc["alarm_on"] = current_state.alarm_on;
     resp_doc["servo_angle"] = current_state.servo_angle;
 
-    char resp_buf[256];
+    char resp_buf[320];
     serializeJson(resp_doc, resp_buf, sizeof(resp_buf));
     mqtt_client_.publish(resp_topic, resp_buf);
 
@@ -800,34 +909,32 @@ void ThingsBoardClient::tick(uint32_t now_ms,
         return;
     }
 
-    if (effective_use_tls_) {
-        if (!sntp_started_) {
-            configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");
-            sntp_started_ = true;
-            sntp_start_ms_ = now_ms;
+    if (!sntp_started_) {
+        configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");
+        sntp_started_ = true;
+        sntp_start_ms_ = now_ms;
+    }
+    if (isUtcTimeSynced()) {
+        if (!sntp_synced_logged_) {
+            Serial.println(F("[tb_sntp] UTC clock synchronized"));
+            sntp_synced_logged_ = true;
         }
-        if (isUtcTimeSynced()) {
-            if (!sntp_synced_logged_) {
-                Serial.println(F("[tb_sntp] UTC clock synchronized"));
-                sntp_synced_logged_ = true;
+    } else if (effective_use_tls_) {
+        if (!sntp_wait_logged_) {
+            Serial.println(F("[tb_sntp] waiting up to 5s for UTC sync before TLS..."));
+            sntp_wait_logged_ = true;
+        }
+        if (static_cast<uint32_t>(now_ms - sntp_start_ms_) <
+            thingsboard_config::kSntpWaitTimeoutMs) {
+            if (should_emit) {
+                enqueueOfflineEvent(now_ms, security.state(), effective_event, effective_source);
+                clearPendingFlags();
             }
-        } else {
-            if (!sntp_wait_logged_) {
-                Serial.println(F("[tb_sntp] waiting up to 5s for UTC sync before TLS..."));
-                sntp_wait_logged_ = true;
-            }
-            if (static_cast<uint32_t>(now_ms - sntp_start_ms_) <
-                thingsboard_config::kSntpWaitTimeoutMs) {
-                if (should_emit) {
-                    enqueueOfflineEvent(now_ms, security.state(), effective_event, effective_source);
-                    clearPendingFlags();
-                }
-                return;
-            }
-            if (!sntp_timeout_logged_) {
-                Serial.println(F("[tb_sntp] sync timeout, attempting TLS handshake anyway"));
-                sntp_timeout_logged_ = true;
-            }
+            return;
+        }
+        if (!sntp_timeout_logged_) {
+            Serial.println(F("[tb_sntp] sync timeout, attempting TLS handshake anyway"));
+            sntp_timeout_logged_ = true;
         }
     }
 

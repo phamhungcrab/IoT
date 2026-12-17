@@ -6,11 +6,13 @@
 #include <WiFiClientSecure.h>
 #include <stdint.h>
 
+#include "command_guard.h"
 #include "node_security.h"
 #include "nvs_credential_store.h"
 #include "offline_security_event_queue.h"
 #include "tb_provisioning.h"
 #include "thingsboard_config.h"
+#include "utc_time.h"
 #include "x509_attestation_signer.h"
 
 namespace node_sec_arduino {
@@ -66,6 +68,7 @@ private:
     tb_auth::NvsCredentialStore nvs_store_;
     tb_auth::ProvisioningManager provision_mgr_;
     pki_attestation::X509AttestationSigner pki_signer_;
+    node_sec::CommandGuard command_guard_;
     node_sec::BoundedSecurityEventQueue<node_sec::QueuedSecurityEvent, 20U> offline_queue_;
     node_sec::BackfillPacer backfill_pacer_;
 

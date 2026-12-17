@@ -6,12 +6,14 @@
 #include <WiFiClientSecure.h>
 #include <stdint.h>
 
+#include "command_guard.h"
 #include "node_automation.h"
 #include "nvs_credential_store.h"
 #include "nvs_threshold_store.h"
 #include "offline_fifo_queue.h"
 #include "tb_provisioning.h"
 #include "thingsboard_config.h"
+#include "utc_time.h"
 #include "x509_attestation_signer.h"
 
 namespace node_env {
@@ -75,6 +77,7 @@ private:
     NvsThresholdStore threshold_store_;
     tb_auth::ProvisioningManager provision_mgr_;
     pki_attestation::X509AttestationSigner pki_signer_;
+    CommandGuard command_guard_;
     BoundedFifoQueue<QueuedEnvTelemetry, 24U> offline_queue_;
     BackfillPacer backfill_pacer_;
 
