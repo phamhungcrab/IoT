@@ -9,6 +9,7 @@
 #include "node_automation.h"
 #include "nvs_credential_store.h"
 #include "nvs_threshold_store.h"
+#include "offline_fifo_queue.h"
 #include "tb_provisioning.h"
 #include "thingsboard_config.h"
 #include "x509_attestation_signer.h"
@@ -27,6 +28,8 @@ struct ThingsBoardStats {
     uint32_t connect_count = 0;
     uint32_t disconnect_count = 0;
     uint32_t telemetry_sent_count = 0;
+    uint32_t backfill_sent_count = 0;
+    uint32_t offline_enqueued_count = 0;
     uint32_t rpc_received_count = 0;
     uint32_t rpc_applied_count = 0;
 };
@@ -45,12 +48,19 @@ public:
 
     bool isConnected();
     const ThingsBoardStats& stats() const { return stats_; }
+    size_t offlineQueueSize() const { return offline_queue_.size(); }
+    uint64_t offlineQueueDropped() const { return offline_queue_.dropped_count(); }
     tb_auth::AuthPhase authPhase() const { return provision_mgr_.phase(); }
     const tb_auth::ProvisioningStatus& authStatus() const { return provision_mgr_.status(); }
     void resetProvisionedCredentials();
 
     bool applyRuntimeConfigJson(const char* json, size_t json_len);
     bool consumePendingWifiReconfig(tb_auth::RuntimeNetworkConfig* out_cfg);
+    bool loadSavedRuntimeConfig(tb_auth::RuntimeNetworkConfig* out_cfg) const {
+        return nvs_store_.loadRuntimeConfig(out_cfg);
+    }
+    const pki_attestation::X509AttestationSigner& pkiSigner() const { return pki_signer_; }
+    pki_attestation::X509AttestationSigner& mutablePkiSigner() { return pki_signer_; }
 
     const char* effectiveMqttHost() const { return effective_mqtt_host_; }
     uint16_t effectiveMqttPort() const { return effective_mqtt_port_; }
@@ -65,6 +75,8 @@ private:
     NvsThresholdStore threshold_store_;
     tb_auth::ProvisioningManager provision_mgr_;
     pki_attestation::X509AttestationSigner pki_signer_;
+    BoundedFifoQueue<QueuedEnvTelemetry, 24U> offline_queue_;
+    BackfillPacer backfill_pacer_;
 
     char client_id_[36]{};
     char effective_mqtt_host_[tb_auth::RuntimeNetworkConfig::kMaxMqttHostLen + 1]{};
@@ -97,14 +109,19 @@ private:
     void pollSerialAuthCommands();
     void logCurrentConfig() const;
     bool isUtcTimeSynced() const;
+    int64_t currentEpochMs(uint32_t now_ms) const;
     void logTlsErrorIfAvailable();
     bool reconnect(uint32_t now_ms);
     void sendClientAttributes();
     void requestSharedThresholds();
     void publishThresholdAttributes(const char* sync_status);
-    void sendTelemetry(uint32_t now_ms,
+    bool sendTelemetry(uint32_t now_ms,
                        const AutomationState& auto_state,
                        const TelemetrySnapshot& telemetry);
+    void enqueueOfflineTelemetry(uint32_t now_ms,
+                                 const AutomationState& auto_state,
+                                 const TelemetrySnapshot& telemetry);
+    void drainOneOfflineTelemetry(uint32_t now_ms);
     void handleAttributesMessage(const uint8_t* payload, unsigned int length);
     void handleRpcRequest(const char* request_id,
                           const uint8_t* payload,

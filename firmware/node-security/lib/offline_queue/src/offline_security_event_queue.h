@@ -11,10 +11,33 @@ namespace node_sec {
 // Caller-supplied retention priority for bounded buffer eviction.
 // This is strictly an internal queue retention policy; it does NOT infer priority from GPIO,
 // PIR, or HOME/AWAY state and does NOT alter FIFO delivery order of retained events.
+#ifdef LOW
+#pragma push_macro("LOW")
+#undef LOW
+#define NODE_SEC_RESTORE_LOW_MACRO 1
+#endif
+#ifdef HIGH
+#pragma push_macro("HIGH")
+#undef HIGH
+#define NODE_SEC_RESTORE_HIGH_MACRO 1
+#endif
+
 enum class SecurityEventPriority : uint8_t {
     LOW = 0,
     HIGH = 1
 };
+
+inline constexpr SecurityEventPriority kPriorityLow = SecurityEventPriority::LOW;
+inline constexpr SecurityEventPriority kPriorityHigh = SecurityEventPriority::HIGH;
+
+#ifdef NODE_SEC_RESTORE_HIGH_MACRO
+#pragma pop_macro("HIGH")
+#undef NODE_SEC_RESTORE_HIGH_MACRO
+#endif
+#ifdef NODE_SEC_RESTORE_LOW_MACRO
+#pragma pop_macro("LOW")
+#undef NODE_SEC_RESTORE_LOW_MACRO
+#endif
 
 enum class SecurityQueuePushStatus : uint8_t {
     STORED = 0,
@@ -148,7 +171,7 @@ public:
     // When full, rejects incoming if `priority < lowest_stored_priority`; otherwise evicts the
     // oldest stored event at the lowest stored priority and appends incoming at the FIFO tail.
     PushResult push(const T& payload,
-                    SecurityEventPriority priority = SecurityEventPriority::LOW) {
+                    SecurityEventPriority priority = kPriorityLow) {
         // Copy first so self-referential push e.g. queue.push(*queue.peek(), prio) stays valid.
         const T value_copy(payload);
         const SecurityEventPriority norm_prio = normalizePriority(priority);
@@ -178,7 +201,7 @@ public:
             if (priorityRank(p) < priorityRank(lowest_prio)) {
                 lowest_prio = p;
                 victim_logical = logical;
-                if (lowest_prio == SecurityEventPriority::LOW) {
+                if (lowest_prio == kPriorityLow) {
                     break;  // Earliest LOW is strictly the oldest lowest-priority victim.
                 }
             }
@@ -253,7 +276,7 @@ public:
             return false;
         }
         slots_[head_].payload = default_payload_;
-        slots_[head_].priority = SecurityEventPriority::LOW;
+        slots_[head_].priority = kPriorityLow;
         head_ = nextIndex(head_);
         --count_;
         return true;
@@ -269,7 +292,7 @@ public:
             *out_priority = slots_[head_].priority;
         }
         slots_[head_].payload = default_payload_;
-        slots_[head_].priority = SecurityEventPriority::LOW;
+        slots_[head_].priority = kPriorityLow;
         head_ = nextIndex(head_);
         --count_;
         return true;
@@ -279,7 +302,7 @@ public:
     void clear() {
         for (std::size_t i = 0U; i < Capacity; ++i) {
             slots_[i].payload = default_payload_;
-            slots_[i].priority = SecurityEventPriority::LOW;
+            slots_[i].priority = kPriorityLow;
         }
         head_ = 0U;
         tail_ = 0U;
@@ -295,7 +318,7 @@ public:
 private:
     struct Slot {
         T payload{};
-        SecurityEventPriority priority = SecurityEventPriority::LOW;
+        SecurityEventPriority priority = kPriorityLow;
     };
 
     T default_payload_{};
@@ -308,12 +331,11 @@ private:
 
     static constexpr SecurityEventPriority normalizePriority(
         SecurityEventPriority priority) noexcept {
-        return (priority == SecurityEventPriority::HIGH) ? SecurityEventPriority::HIGH
-                                                         : SecurityEventPriority::LOW;
+        return (priority == kPriorityHigh) ? kPriorityHigh : kPriorityLow;
     }
 
     static constexpr uint8_t priorityRank(SecurityEventPriority priority) noexcept {
-        return (priority == SecurityEventPriority::HIGH) ? 1U : 0U;
+        return (priority == kPriorityHigh) ? 1U : 0U;
     }
 
     static constexpr std::size_t nextIndex(std::size_t idx) noexcept {
@@ -330,6 +352,48 @@ private:
             ++counter;
         }
     }
+};
+
+struct QueuedSecurityEvent {
+    int64_t ts_ms = 0LL;
+    int32_t servo_angle = 0;
+    uint32_t uptime_ms = 0UL;
+    uint8_t mode = 0U;
+    bool motion_detected = false;
+    bool alarm_on = false;
+    bool has_ts = false;
+    char event_type[32]{};
+    char trigger_source[24]{};
+};
+
+// Rollover-safe non-blocking pacer and exponential backoff for draining offline_queue.
+class BackfillPacer {
+public:
+    static constexpr uint32_t kDefaultDrainIntervalMs = 250UL;
+    static constexpr uint32_t kDefaultBackoffInitialMs = 1000UL;
+    static constexpr uint32_t kDefaultBackoffMaxMs = 30000UL;
+
+    BackfillPacer(uint32_t drain_interval_ms = kDefaultDrainIntervalMs,
+                  uint32_t backoff_initial_ms = kDefaultBackoffInitialMs,
+                  uint32_t backoff_max_ms = kDefaultBackoffMaxMs) noexcept
+        : drain_interval_ms_(drain_interval_ms),
+          backoff_initial_ms_(backoff_initial_ms),
+          backoff_max_ms_(backoff_max_ms >= backoff_initial_ms ? backoff_max_ms
+                                                               : backoff_initial_ms) {}
+
+    bool canAttemptDrain(uint32_t now_ms) const noexcept;
+    void onSuccess(uint32_t now_ms) noexcept;
+    void onFailure(uint32_t now_ms) noexcept;
+    void reset() noexcept;
+    uint32_t currentBackoffMs() const noexcept { return current_backoff_ms_; }
+
+private:
+    uint32_t drain_interval_ms_ = kDefaultDrainIntervalMs;
+    uint32_t backoff_initial_ms_ = kDefaultBackoffInitialMs;
+    uint32_t backoff_max_ms_ = kDefaultBackoffMaxMs;
+    uint32_t last_attempt_ms_ = 0UL;
+    uint32_t current_backoff_ms_ = 0UL;
+    bool has_attempted_ = false;
 };
 
 }  // namespace node_sec

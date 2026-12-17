@@ -313,6 +313,14 @@ bool ThingsBoardClient::isUtcTimeSynced() const {
     return static_cast<int64_t>(time(nullptr)) >= thingsboard_config::kMinValidEpochSec;
 }
 
+int64_t ThingsBoardClient::currentEpochMs(uint32_t now_ms) const {
+    const int64_t epoch_sec = static_cast<int64_t>(time(nullptr));
+    if (epoch_sec < thingsboard_config::kMinValidEpochSec) {
+        return 0LL;
+    }
+    return (epoch_sec * 1000LL) + static_cast<int64_t>(now_ms % 1000UL);
+}
+
 void ThingsBoardClient::logTlsErrorIfAvailable() {
     if (!effective_use_tls_) {
         return;
@@ -530,6 +538,7 @@ bool ThingsBoardClient::reconnect(uint32_t now_ms) {
         Serial.println(F("[tb_mqtt] connected successfully!"));
         ++stats_.connect_count;
         was_connected_ = true;
+        backfill_pacer_.reset();
 
         // Subscribe to RPC commands and Shared Attributes (QoS 1)
         mqtt_client_.subscribe(thingsboard_config::kTopicRpcRequestPattern, 1);
@@ -610,7 +619,7 @@ void ThingsBoardClient::publishThresholdAttributes(const char* sync_status) {
     mqtt_client_.publish(thingsboard_config::kTopicAttributes, buf);
 }
 
-void ThingsBoardClient::sendTelemetry(uint32_t now_ms,
+bool ThingsBoardClient::sendTelemetry(uint32_t now_ms,
                                       const AutomationState& auto_state,
                                       const TelemetrySnapshot& telemetry) {
     JsonDocument doc;
@@ -629,13 +638,88 @@ void ThingsBoardClient::sendTelemetry(uint32_t now_ms,
 
     char buf[256];
     serializeJson(doc, buf, sizeof(buf));
-    mqtt_client_.publish(thingsboard_config::kTopicTelemetry, buf);
+    if (!mqtt_client_.publish(thingsboard_config::kTopicTelemetry, buf)) {
+        Serial.println(F("[tb_mqtt] live telemetry publish failed; buffering"));
+        return false;
+    }
 
     last_telemetry_ms_ = now_ms;
     ++stats_.telemetry_sent_count;
 
     Serial.print(F("[tb_mqtt] telemetry published: "));
     Serial.println(buf);
+    return true;
+}
+
+void ThingsBoardClient::enqueueOfflineTelemetry(uint32_t now_ms,
+                                                const AutomationState& auto_state,
+                                                const TelemetrySnapshot& telemetry) {
+    QueuedEnvTelemetry item{};
+    item.temperature_c = telemetry.temperature_c;
+    item.humidity_pct = telemetry.humidity_pct;
+    item.temp_hum_valid = telemetry.temp_hum_valid;
+    item.light_lux = telemetry.light_lux;
+    item.light_valid = telemetry.light_valid;
+    item.lamp_on = auto_state.lamp_on;
+    item.fan_on = auto_state.fan_on;
+    item.mode = static_cast<uint8_t>(auto_state.mode);
+    item.sensor_health = static_cast<uint8_t>(auto_state.sensor_health);
+    item.uptime_ms = now_ms;
+    item.ts_ms = currentEpochMs(now_ms);
+    item.has_ts = (item.ts_ms > 0LL);
+
+    const auto res = offline_queue_.push(item);
+    ++stats_.offline_enqueued_count;
+    Serial.print(F("[tb_offline] queued env telemetry size="));
+    Serial.print(static_cast<unsigned long>(res.size_after));
+    Serial.print(F("/"));
+    Serial.print(static_cast<unsigned long>(offline_queue_.capacity()));
+    if (res.dropped_oldest) {
+        Serial.print(F(" dropped_total="));
+        Serial.print(static_cast<unsigned long>(res.dropped_count_after));
+    }
+    Serial.println();
+}
+
+void ThingsBoardClient::drainOneOfflineTelemetry(uint32_t now_ms) {
+    QueuedEnvTelemetry item{};
+    if (!offline_queue_.peek(&item)) {
+        return;
+    }
+
+    JsonDocument doc;
+    JsonObject values = item.has_ts ? doc[0]["values"].to<JsonObject>() : doc.to<JsonObject>();
+    if (item.has_ts) {
+        doc[0]["ts"] = item.ts_ms;
+    }
+    if (item.temp_hum_valid) {
+        values["temperature_c"] = serialized(String(item.temperature_c, 1));
+        values["humidity_pct"] = serialized(String(item.humidity_pct, 1));
+    }
+    if (item.light_valid) {
+        values["light_lux"] = serialized(String(item.light_lux, 1));
+    }
+    values["lamp_on"] = item.lamp_on;
+    values["fan_on"] = item.fan_on;
+    values["mode"] = AutomationController::modeToString(static_cast<DeviceMode>(item.mode));
+    values["sensor_health"] =
+        AutomationController::healthToString(static_cast<SensorHealth>(item.sensor_health));
+    values["uptime_ms"] = item.uptime_ms;
+    values["buffered"] = true;
+
+    char buf[384];
+    const size_t len = serializeJson(doc, buf, sizeof(buf));
+    if (len > 0U && mqtt_client_.publish(thingsboard_config::kTopicTelemetry, buf)) {
+        offline_queue_.pop();
+        backfill_pacer_.onSuccess(now_ms);
+        ++stats_.backfill_sent_count;
+        Serial.print(F("[tb_backfill] drained 1 item, remaining="));
+        Serial.println(static_cast<unsigned long>(offline_queue_.size()));
+    } else {
+        backfill_pacer_.onFailure(now_ms);
+        Serial.print(F("[tb_backfill] publish failed; backoff_ms="));
+        Serial.println(static_cast<unsigned long>(backfill_pacer_.currentBackoffMs()));
+    }
 }
 
 void ThingsBoardClient::tick(uint32_t now_ms,
@@ -647,6 +731,12 @@ void ThingsBoardClient::tick(uint32_t now_ms,
     automation_ptr_ = &automation;
     pollSerialAuthCommands();
 
+    const bool ready_operational = (provision_mgr_.phase() == tb_auth::AuthPhase::READY_OPERATIONAL);
+    const bool interval_elapsed =
+        (static_cast<uint32_t>(now_ms - last_telemetry_ms_) >=
+         thingsboard_config::kTelemetryIntervalMs);
+    const bool should_sample = ready_operational && (interval_elapsed || state_changed);
+
     if (!wifi_connected) {
         if (was_connected_) {
             Serial.println(F("[tb_mqtt] wifi disconnected, dropping mqtt state"));
@@ -654,6 +744,10 @@ void ThingsBoardClient::tick(uint32_t now_ms,
             was_connected_ = false;
         }
         provision_mgr_.onNetworkDisconnected(now_ms);
+        if (should_sample) {
+            enqueueOfflineTelemetry(now_ms, automation.state(), telemetry);
+            last_telemetry_ms_ = now_ms;
+        }
         return;
     }
 
@@ -675,6 +769,10 @@ void ThingsBoardClient::tick(uint32_t now_ms,
             }
             if (static_cast<uint32_t>(now_ms - sntp_start_ms_) <
                 thingsboard_config::kSntpWaitTimeoutMs) {
+                if (should_sample) {
+                    enqueueOfflineTelemetry(now_ms, automation.state(), telemetry);
+                    last_telemetry_ms_ = now_ms;
+                }
                 return;
             }
             if (!sntp_timeout_logged_) {
@@ -684,7 +782,7 @@ void ThingsBoardClient::tick(uint32_t now_ms,
         }
     }
 
-    if (provision_mgr_.phase() != tb_auth::AuthPhase::READY_OPERATIONAL) {
+    if (!ready_operational) {
         return;
     }
 
@@ -693,6 +791,11 @@ void ThingsBoardClient::tick(uint32_t now_ms,
             Serial.println(F("[tb_mqtt] connection lost"));
             ++stats_.disconnect_count;
             was_connected_ = false;
+        }
+
+        if (should_sample) {
+            enqueueOfflineTelemetry(now_ms, automation.state(), telemetry);
+            last_telemetry_ms_ = now_ms;
         }
 
         if (static_cast<uint32_t>(now_ms - last_reconnect_attempt_ms_) >=
@@ -705,11 +808,13 @@ void ThingsBoardClient::tick(uint32_t now_ms,
     // MQTT is connected
     mqtt_client_.loop();
 
-    const bool interval_elapsed =
-        (static_cast<uint32_t>(now_ms - last_telemetry_ms_) >=
-         thingsboard_config::kTelemetryIntervalMs);
-    if (interval_elapsed || state_changed) {
-        sendTelemetry(now_ms, automation.state(), telemetry);
+    if (should_sample) {
+        if (!sendTelemetry(now_ms, automation.state(), telemetry)) {
+            enqueueOfflineTelemetry(now_ms, automation.state(), telemetry);
+        }
+        last_telemetry_ms_ = now_ms;
+    } else if (!offline_queue_.empty() && backfill_pacer_.canAttemptDrain(now_ms)) {
+        drainOneOfflineTelemetry(now_ms);
     }
 }
 

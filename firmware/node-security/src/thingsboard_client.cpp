@@ -406,6 +406,14 @@ bool ThingsBoardClient::isUtcTimeSynced() const {
     return static_cast<int64_t>(time(nullptr)) >= thingsboard_config::kMinValidEpochSec;
 }
 
+int64_t ThingsBoardClient::currentEpochMs(uint32_t now_ms) const {
+    const int64_t epoch_sec = static_cast<int64_t>(time(nullptr));
+    if (epoch_sec < thingsboard_config::kMinValidEpochSec) {
+        return 0LL;
+    }
+    return (epoch_sec * 1000LL) + static_cast<int64_t>(now_ms % 1000UL);
+}
+
 void ThingsBoardClient::logTlsErrorIfAvailable() {
     if (!effective_use_tls_) {
         return;
@@ -508,7 +516,8 @@ void ThingsBoardClient::handleRpcRequest(const char* request_id,
         } else {
             res.reason = node_sec::CommandRejectReason::INVALID_VALUE;
         }
-    } else if (strcmp(method, "dispatch_command") == 0) {
+    } else if (strcmp(method, "dispatch_command") == 0 ||
+               strcmp(method, "dispatchCommand") == 0) {
         res = executeDispatchCommand(*security_ptr_, params);
     } else if (strcmp(method, "getState") == 0 ||
                strcmp(method, "getTelemetry") == 0 ||
@@ -590,6 +599,7 @@ bool ThingsBoardClient::reconnect(uint32_t now_ms, const node_sec::SecurityState
         ++stats_.connect_count;
         was_connected_ = true;
         force_telemetry_ = true;
+        backfill_pacer_.reset();
 
         mqtt_client_.subscribe(thingsboard_config::kTopicRpcRequestPattern, 1);
         sendClientAttributes(state);
@@ -633,7 +643,7 @@ void ThingsBoardClient::sendClientAttributes(const node_sec::SecurityState& stat
     Serial.println(attr_buf);
 }
 
-void ThingsBoardClient::sendTelemetry(uint32_t now_ms,
+bool ThingsBoardClient::sendTelemetry(uint32_t now_ms,
                                       const node_sec::SecurityState& state,
                                       const char* event_type,
                                       const char* trigger_source) {
@@ -652,13 +662,101 @@ void ThingsBoardClient::sendTelemetry(uint32_t now_ms,
 
     char buf[320];
     serializeJson(doc, buf, sizeof(buf));
-    mqtt_client_.publish(thingsboard_config::kTopicTelemetry, buf);
+    if (!mqtt_client_.publish(thingsboard_config::kTopicTelemetry, buf)) {
+        Serial.println(F("[tb_mqtt] live security telemetry publish failed; buffering"));
+        return false;
+    }
 
     last_telemetry_ms_ = now_ms;
     ++stats_.telemetry_sent_count;
 
     Serial.print(F("[tb_mqtt] telemetry published: "));
     Serial.println(buf);
+    return true;
+}
+
+void ThingsBoardClient::enqueueOfflineEvent(uint32_t now_ms,
+                                            const node_sec::SecurityState& state,
+                                            const char* event_type,
+                                            const char* trigger_source) {
+    node_sec::QueuedSecurityEvent item{};
+    item.mode = static_cast<uint8_t>(state.mode);
+    item.motion_detected = state.motion_detected;
+    item.alarm_on = state.alarm_on;
+    item.servo_angle = state.servo_angle;
+    item.uptime_ms = now_ms;
+    item.ts_ms = currentEpochMs(now_ms);
+    item.has_ts = (item.ts_ms > 0LL);
+
+    if (event_type != nullptr && event_type[0] != '\0') {
+        snprintf(item.event_type, sizeof(item.event_type), "%s", event_type);
+    }
+    if (trigger_source != nullptr && trigger_source[0] != '\0') {
+        snprintf(item.trigger_source, sizeof(item.trigger_source), "%s", trigger_source);
+    }
+
+    const bool is_high_priority =
+        (event_type != nullptr &&
+         (strcmp(event_type, "alarm_triggered") == 0 ||
+          strcmp(event_type, "alarm_cleared") == 0 ||
+          strcmp(event_type, "security_mode_changed") == 0 ||
+          strcmp(event_type, "servo_moved") == 0));
+    const node_sec::SecurityEventPriority prio =
+        is_high_priority ? node_sec::kPriorityHigh
+                         : node_sec::kPriorityLow;
+
+    const auto res = offline_queue_.push(item, prio);
+    if (res.stored) {
+        ++stats_.offline_enqueued_count;
+    }
+    Serial.print(F("[tb_offline] security event prio="));
+    Serial.print(node_sec::securityEventPriorityToString(prio));
+    Serial.print(F(" status="));
+    Serial.print(node_sec::securityQueuePushStatusToString(res.status));
+    Serial.print(F(" size="));
+    Serial.print(static_cast<unsigned long>(res.size_after));
+    Serial.print(F("/"));
+    Serial.println(static_cast<unsigned long>(offline_queue_.capacity()));
+}
+
+void ThingsBoardClient::drainOneOfflineEvent(uint32_t now_ms) {
+    node_sec::QueuedSecurityEvent item{};
+    if (!offline_queue_.peek(&item)) {
+        return;
+    }
+
+    JsonDocument doc;
+    JsonObject values = item.has_ts ? doc[0]["values"].to<JsonObject>() : doc.to<JsonObject>();
+    if (item.has_ts) {
+        doc[0]["ts"] = item.ts_ms;
+    }
+    values["security_mode"] =
+        node_sec::SecurityController::modeToString(static_cast<node_sec::SecurityMode>(item.mode));
+    values["motion_detected"] = item.motion_detected;
+    values["alarm_on"] = item.alarm_on;
+    values["servo_angle"] = item.servo_angle;
+    values["uptime_ms"] = item.uptime_ms;
+    if (item.event_type[0] != '\0') {
+        values["event_type"] = item.event_type;
+    }
+    if (item.trigger_source[0] != '\0') {
+        values["trigger_source"] = item.trigger_source;
+    }
+    values["buffered"] = true;
+
+    char buf[448];
+    const size_t len = serializeJson(doc, buf, sizeof(buf));
+    if (len > 0U && mqtt_client_.publish(thingsboard_config::kTopicTelemetry, buf)) {
+        offline_queue_.pop();
+        backfill_pacer_.onSuccess(now_ms);
+        ++stats_.backfill_sent_count;
+        Serial.print(F("[tb_backfill] drained 1 security event, remaining="));
+        Serial.println(static_cast<unsigned long>(offline_queue_.size()));
+    } else {
+        backfill_pacer_.onFailure(now_ms);
+        Serial.print(F("[tb_backfill] publish failed; backoff_ms="));
+        Serial.println(static_cast<unsigned long>(backfill_pacer_.currentBackoffMs()));
+    }
 }
 
 void ThingsBoardClient::tick(uint32_t now_ms,
@@ -671,6 +769,23 @@ void ThingsBoardClient::tick(uint32_t now_ms,
     security_ptr_ = &security;
     pollSerialAuthCommands();
 
+    const bool ready_operational = (provision_mgr_.phase() == tb_auth::AuthPhase::READY_OPERATIONAL);
+    const bool interval_elapsed =
+        (static_cast<uint32_t>(now_ms - last_telemetry_ms_) >=
+         thingsboard_config::kTelemetryIntervalMs);
+    const bool should_emit =
+        ready_operational && (force_telemetry_ || interval_elapsed || state_changed || rpc_state_dirty_);
+    const char* effective_event = (event_type != nullptr) ? event_type : rpc_event_type_;
+    const char* effective_source = (trigger_source != nullptr) ? trigger_source : rpc_trigger_source_;
+
+    auto clearPendingFlags = [&]() {
+        last_telemetry_ms_ = now_ms;
+        force_telemetry_ = false;
+        rpc_state_dirty_ = false;
+        rpc_event_type_ = nullptr;
+        rpc_trigger_source_ = nullptr;
+    };
+
     if (!wifi_connected) {
         if (was_connected_) {
             Serial.println(F("[tb_mqtt] wifi disconnected, dropping mqtt state"));
@@ -678,6 +793,10 @@ void ThingsBoardClient::tick(uint32_t now_ms,
             was_connected_ = false;
         }
         provision_mgr_.onNetworkDisconnected(now_ms);
+        if (should_emit) {
+            enqueueOfflineEvent(now_ms, security.state(), effective_event, effective_source);
+            clearPendingFlags();
+        }
         return;
     }
 
@@ -699,6 +818,10 @@ void ThingsBoardClient::tick(uint32_t now_ms,
             }
             if (static_cast<uint32_t>(now_ms - sntp_start_ms_) <
                 thingsboard_config::kSntpWaitTimeoutMs) {
+                if (should_emit) {
+                    enqueueOfflineEvent(now_ms, security.state(), effective_event, effective_source);
+                    clearPendingFlags();
+                }
                 return;
             }
             if (!sntp_timeout_logged_) {
@@ -708,7 +831,7 @@ void ThingsBoardClient::tick(uint32_t now_ms,
         }
     }
 
-    if (provision_mgr_.phase() != tb_auth::AuthPhase::READY_OPERATIONAL) {
+    if (!ready_operational) {
         return;
     }
 
@@ -717,6 +840,11 @@ void ThingsBoardClient::tick(uint32_t now_ms,
             Serial.println(F("[tb_mqtt] connection lost"));
             ++stats_.disconnect_count;
             was_connected_ = false;
+        }
+
+        if (should_emit) {
+            enqueueOfflineEvent(now_ms, security.state(), effective_event, effective_source);
+            clearPendingFlags();
         }
 
         if (static_cast<uint32_t>(now_ms - last_reconnect_attempt_ms_) >=
@@ -729,23 +857,16 @@ void ThingsBoardClient::tick(uint32_t now_ms,
     // MQTT is connected; process incoming RPCs first so state updates reflect immediately.
     mqtt_client_.loop();
 
-    const bool interval_elapsed =
-        (static_cast<uint32_t>(now_ms - last_telemetry_ms_) >=
-         thingsboard_config::kTelemetryIntervalMs);
-    if (force_telemetry_ || interval_elapsed || state_changed || rpc_state_dirty_) {
-        const char* effective_event =
-            (event_type != nullptr) ? event_type : rpc_event_type_;
-        const char* effective_source =
-            (trigger_source != nullptr) ? trigger_source : rpc_trigger_source_;
-
-        sendTelemetry(now_ms, security.state(), effective_event, effective_source);
+    if (should_emit) {
+        if (!sendTelemetry(now_ms, security.state(), effective_event, effective_source)) {
+            enqueueOfflineEvent(now_ms, security.state(), effective_event, effective_source);
+        }
         if (state_changed || rpc_state_dirty_) {
             sendClientAttributes(security.state());
         }
-        force_telemetry_ = false;
-        rpc_state_dirty_ = false;
-        rpc_event_type_ = nullptr;
-        rpc_trigger_source_ = nullptr;
+        clearPendingFlags();
+    } else if (!offline_queue_.empty() && backfill_pacer_.canAttemptDrain(now_ms)) {
+        drainOneOfflineEvent(now_ms);
     }
 }
 

@@ -592,6 +592,40 @@ void test_preserves_invalid_nan_and_sim_ldr_fields_without_mutation(void) {
     TEST_ASSERT_EQUAL_STRING("LDR_SIM_RAW", out_sim.payload);
 }
 
+void test_backfill_pacer_and_queued_env_telemetry_pod() {
+    BoundedFifoQueue<node_env::QueuedEnvTelemetry, 24U> q;
+    node_env::QueuedEnvTelemetry item{};
+    item.temperature_c = 29.5f;
+    item.humidity_pct = 65.0f;
+    item.temp_hum_valid = true;
+    item.lamp_on = true;
+    item.ts_ms = 1735689605000LL;
+    item.has_ts = true;
+    TEST_ASSERT_TRUE(q.push(item).size_after == 1U);
+
+    node_env::QueuedEnvTelemetry out{};
+    TEST_ASSERT_TRUE(q.pop(&out));
+    TEST_ASSERT_TRUE(out.has_ts);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 29.5f, out.temperature_c);
+
+    node_env::BackfillPacer pacer(250UL, 1000UL, 4000UL);
+    TEST_ASSERT_TRUE(pacer.canAttemptDrain(100UL));
+    pacer.onSuccess(100UL);
+    TEST_ASSERT_FALSE(pacer.canAttemptDrain(349UL));
+    TEST_ASSERT_TRUE(pacer.canAttemptDrain(350UL));
+
+    const uint32_t near_wrap = 0xFFFFFF00UL;
+    pacer.onFailure(near_wrap);
+    TEST_ASSERT_EQUAL_UINT32(1000UL, pacer.currentBackoffMs());
+    TEST_ASSERT_FALSE(pacer.canAttemptDrain(743UL));
+    TEST_ASSERT_TRUE(pacer.canAttemptDrain(744UL));
+
+    pacer.onFailure(744UL);
+    TEST_ASSERT_EQUAL_UINT32(2000UL, pacer.currentBackoffMs());
+    pacer.onSuccess(3000UL);
+    TEST_ASSERT_EQUAL_UINT32(0UL, pacer.currentBackoffMs());
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -605,5 +639,6 @@ int main(int argc, char** argv) {
     RUN_TEST(test_value_copy_ownership_and_self_push_safety);
     RUN_TEST(test_preserves_invalid_nan_and_sim_ldr_fields_without_mutation);
     RUN_TEST(test_payload_trait_and_trivial_pod_sensor_reading_acceptance);
+    RUN_TEST(test_backfill_pacer_and_queued_env_telemetry_pod);
     return UNITY_END();
 }

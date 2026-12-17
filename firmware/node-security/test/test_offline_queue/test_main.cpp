@@ -544,6 +544,33 @@ void test_payload_traits_accept_trivial_pod_and_security_state(void) {
     TEST_ASSERT_TRUE(s_out.alarm_on);
 }
 
+void test_backfill_pacer_and_queued_security_event_priority() {
+    BoundedSecurityEventQueue<node_sec::QueuedSecurityEvent, 2U> q;
+    node_sec::QueuedSecurityEvent low_ev{};
+    std::snprintf(low_ev.event_type, sizeof(low_ev.event_type), "%s", "motion_detected");
+    node_sec::QueuedSecurityEvent high_ev{};
+    high_ev.alarm_on = true;
+    std::snprintf(high_ev.event_type, sizeof(high_ev.event_type), "%s", "alarm_triggered");
+
+    TEST_ASSERT_TRUE(q.push(low_ev, SecurityEventPriority::LOW).stored);
+    TEST_ASSERT_TRUE(q.push(high_ev, SecurityEventPriority::HIGH).stored);
+    const auto third = q.push(low_ev, SecurityEventPriority::LOW);
+    TEST_ASSERT_TRUE(third.evicted_old);
+
+    node_sec::QueuedSecurityEvent first_out{};
+    TEST_ASSERT_TRUE(q.pop(&first_out));
+    TEST_ASSERT_EQUAL_STRING("alarm_triggered", first_out.event_type);
+
+    node_sec::BackfillPacer pacer(250UL, 1000UL, 4000UL);
+    TEST_ASSERT_TRUE(pacer.canAttemptDrain(100UL));
+    pacer.onFailure(0xFFFFFF00UL);
+    TEST_ASSERT_EQUAL_UINT32(1000UL, pacer.currentBackoffMs());
+    TEST_ASSERT_FALSE(pacer.canAttemptDrain(743UL));
+    TEST_ASSERT_TRUE(pacer.canAttemptDrain(744UL));
+    pacer.onSuccess(800UL);
+    TEST_ASSERT_EQUAL_UINT32(0UL, pacer.currentBackoffMs());
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -557,5 +584,6 @@ int main(int argc, char** argv) {
     RUN_TEST(test_peek_non_consuming_failed_send_retains_and_ack_pops_one);
     RUN_TEST(test_value_ownership_self_push_and_nan_invalid_preservation);
     RUN_TEST(test_payload_traits_accept_trivial_pod_and_security_state);
+    RUN_TEST(test_backfill_pacer_and_queued_security_event_priority);
     return UNITY_END();
 }
