@@ -2,6 +2,7 @@
 #include <DHT.h>
 #include <stdint.h>
 
+#include "ble_provisioning_server.h"
 #include "command_guard.h"
 #include "dht_arduino_driver.h"
 #include "gpio_arduino_sink.h"
@@ -71,6 +72,28 @@ node_env::WiFiConnectionManager g_wifi_manager(
     node_env::ArduinoWiFiAdapter::defaultConfigFromProfile());
 node_env::ThingsBoardClient g_tb_client;
 tb_auth::FactoryResetDetector g_factory_reset(node_profile::kFactoryResetHoldMs);
+ble_prov::BleProvisioningServer g_ble_server;
+
+bool applyBleConfigCallback(const char* json, size_t len, void* ctx) {
+    auto* tb = static_cast<node_env::ThingsBoardClient*>(ctx);
+    if (tb == nullptr) {
+        return false;
+    }
+    tb_auth::RuntimeNetworkConfig parsed{};
+    if (!tb_auth::parseRuntimeConfigJson(json, len, &parsed)) {
+        return false;
+    }
+#if defined(NODE_ENV_REAL)
+    if (!parsed.hasWifiSsid()) {
+        tb_auth::RuntimeNetworkConfig existing{};
+        tb->loadSavedRuntimeConfig(&existing);
+        if (!existing.hasWifiSsid()) {
+            return false;
+        }
+    }
+#endif
+    return tb->applyRuntimeConfigJson(json, len);
+}
 
 bool g_light_begin_ok = false;
 bool g_wifi_loaded_from_nvs = false;
@@ -360,6 +383,12 @@ void setup() {
 
     g_tb_client.begin();
     g_tb_client.loadPersistedThresholds(g_automation);
+#if defined(NODE_ENV_REAL)
+    if (!g_wifi_manager.isConfigured() ||
+        g_tb_client.authPhase() != tb_auth::AuthPhase::READY_OPERATIONAL) {
+        g_ble_server.begin(g_tb_client.pkiSigner());
+    }
+#endif
     logBootBanner();
     g_last_heartbeat_ms = millis();
 }
@@ -369,6 +398,7 @@ void loop() {
 
     if (g_factory_reset.update(now_ms, digitalRead(node_profile::kFactoryResetButtonPin) == LOW)) {
         Serial.println(F("[factory_reset] BOOT held 3000ms; clearing NVS credentials and restarting..."));
+        g_ble_server.stopAndDeinit();
         g_tb_client.resetProvisionedCredentials();
         g_wifi_manager.requestDisconnect(g_wifi_adapter);
         Serial.flush();
@@ -438,8 +468,14 @@ void loop() {
     const bool wifi_online = wifi_outcome.snapshot.connected && wifi_outcome.snapshot.has_valid_ip;
     g_tb_client.tick(now_ms, wifi_online, g_automation, telemetry_snap, act_outcome.changed);
 
+    if (g_ble_server.isActive()) {
+        g_ble_server.tick(
+            now_ms, g_tb_client.mutablePkiSigner(), applyBleConfigCallback, &g_tb_client);
+    }
+
     tb_auth::RuntimeNetworkConfig new_wifi_cfg{};
     if (g_tb_client.consumePendingWifiReconfig(&new_wifi_cfg)) {
+        g_ble_server.stopAndDeinit();
         g_wifi_loaded_from_nvs = true;
         g_wifi_manager.requestDisconnect(g_wifi_adapter);
         g_wifi_manager.configure(

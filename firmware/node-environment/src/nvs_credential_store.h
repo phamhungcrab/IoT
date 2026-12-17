@@ -23,7 +23,7 @@ public:
 
     bool clear() override;
 
-    bool loadRuntimeConfig(RuntimeNetworkConfig* out_cfg);
+    bool loadRuntimeConfig(RuntimeNetworkConfig* out_cfg) const;
     bool saveNetworkConfig(const RuntimeNetworkConfig& cfg);
 };
 

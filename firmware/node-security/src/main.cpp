@@ -4,6 +4,7 @@
 #include "arduino_security_inputs.h"
 #include "arduino_security_outputs.h"
 #include "arduino_servo_output.h"
+#include "ble_provisioning_server.h"
 #include "command_guard.h"
 #include "node_profile.h"
 #include "node_security.h"
@@ -43,6 +44,28 @@ node_sec::WiFiConnectionManager g_wifi_manager(
     node_sec_arduino::ArduinoWiFiAdapter::defaultConfigFromProfile());
 node_sec_arduino::ThingsBoardClient g_tb_client;
 tb_auth::FactoryResetDetector g_factory_reset(node_profile::kFactoryResetHoldMs);
+ble_prov::BleProvisioningServer g_ble_server;
+
+bool applyBleConfigCallback(const char* json, size_t len, void* ctx) {
+    auto* tb = static_cast<node_sec_arduino::ThingsBoardClient*>(ctx);
+    if (tb == nullptr) {
+        return false;
+    }
+    tb_auth::RuntimeNetworkConfig parsed{};
+    if (!tb_auth::parseRuntimeConfigJson(json, len, &parsed)) {
+        return false;
+    }
+#if defined(NODE_ENV_REAL)
+    if (!parsed.hasWifiSsid()) {
+        tb_auth::RuntimeNetworkConfig existing{};
+        tb->loadSavedRuntimeConfig(&existing);
+        if (!existing.hasWifiSsid()) {
+            return false;
+        }
+    }
+#endif
+    return tb->applyRuntimeConfigJson(json, len);
+}
 uint32_t g_last_heartbeat_ms = 0;
 uint32_t g_heartbeat_seq = 0;
 bool g_wifi_loaded_from_nvs = false;
@@ -82,16 +105,28 @@ void logBootBanner(bool inputs_initialized, bool outputs_initialized, bool servo
     Serial.print(pin_cfg.pir_pin);
     Serial.print(F(" pir_mode=INPUT pir_active="));
     Serial.print(sampler_cfg.polarity.pir_motion_active_high ? F("HIGH") : F("LOW"));
-    Serial.print(F(" reed_pin="));
-    Serial.print(pin_cfg.reed_pin);
-    Serial.print(F(" reed_mode="));
-    Serial.print(pin_cfg.reed_use_internal_pullup ? F("INPUT_PULLUP") : F("INPUT"));
-    Serial.print(F(" reed_open="));
-    Serial.print(sampler_cfg.polarity.reed_door_open_high ? F("HIGH") : F("LOW"));
-    Serial.print(F(" reed_closed="));
-    Serial.print(sampler_cfg.polarity.reed_door_open_high ? F("LOW") : F("HIGH"));
-    Serial.print(F(" door_debounce_ms="));
-    Serial.print(g_security.config().door_debounce_ms);
+    if (pin_cfg.reed_enabled) {
+        Serial.print(F(" reed_pin="));
+        Serial.print(pin_cfg.reed_pin);
+        Serial.print(F(" reed_mode="));
+        Serial.print(pin_cfg.reed_use_internal_pullup ? F("INPUT_PULLUP") : F("INPUT"));
+        Serial.print(F(" reed_open="));
+        Serial.print(sampler_cfg.polarity.reed_door_open_high ? F("HIGH") : F("LOW"));
+        Serial.print(F(" reed_closed="));
+        Serial.print(sampler_cfg.polarity.reed_door_open_high ? F("LOW") : F("HIGH"));
+        Serial.print(F(" door_debounce_ms="));
+        Serial.print(g_security.config().door_debounce_ms);
+    } else {
+        Serial.print(F(" reed_gpio32=disabled"));
+    }
+    Serial.print(F(" alarm_btn_pin="));
+    Serial.print(pin_cfg.alarm_button_pin);
+    Serial.print(F(" alarm_btn_mode="));
+    Serial.print(pin_cfg.alarm_button_use_internal_pullup ? F("INPUT_PULLUP") : F("INPUT"));
+    Serial.print(F(" alarm_btn_active="));
+    Serial.print(sampler_cfg.polarity.alarm_button_active_high ? F("HIGH") : F("LOW"));
+    Serial.print(F(" alarm_btn_debounce_ms="));
+    Serial.print(g_security.config().alarm_button_debounce_ms);
     Serial.print(F(" sample_interval_ms="));
     Serial.print(sampler_cfg.sample_interval_ms);
     Serial.println(F(" switch_gpio33=disabled_pending_approval"));
@@ -271,7 +306,19 @@ void logInputEvents(const node_sec::SecuritySamplerStep& step, uint32_t now_ms) 
         Serial.println(now_ms);
     }
 
-    if (step.any_alarm_triggered) {
+    if (step.alarm_button_outcome.alarm_triggered || step.alarm_button_outcome.alarm_cleared) {
+        Serial.print(F("[input_event] event_type="));
+        Serial.print(step.alarm_button_outcome.alarm_triggered ? F("alarm_triggered")
+                                                               : F("alarm_cleared"));
+        Serial.print(F(" alarm_on="));
+        Serial.print(step.state.alarm_on ? F("true") : F("false"));
+        Serial.print(F(" mode="));
+        Serial.print(node_sec::SecurityController::modeToString(step.state.mode));
+        Serial.print(F(" source=switch uptime_ms="));
+        Serial.println(now_ms);
+    }
+
+    if (step.door_outcome.alarm_triggered || step.motion_outcome.alarm_triggered) {
         Serial.print(F("[security_event] event_type=alarm_triggered door_open="));
         Serial.print(step.state.door_open ? F("true") : F("false"));
         Serial.print(F(" motion_detected="));
@@ -353,7 +400,8 @@ void setup() {
     const bool outputs_initialized = g_alarm_outputs.begin(g_output_sink);
     // 2. Validate servo config WITHOUT attaching GPIO19 or emitting PWM until a valid move request.
     const bool servo_ready = g_servo_outputs.begin();
-    // 3. Configure GPIO27 INPUT and GPIO32 INPUT_PULLUP prior to any input read.
+    // 3. Configure GPIO27 INPUT (PIR) and GPIO25 INPUT_PULLUP (alarm button) prior to any input read.
+    // GPIO32 (reed switch) remains disabled per project architecture.
     const bool inputs_initialized = g_input_source.begin();
     // 4. Prepare non-blocking Wi-Fi STA manager (from NVS or profile/secrets.h) and ThingsBoard MQTT client.
     tb_auth::NvsCredentialStore nvs_store;
@@ -364,6 +412,12 @@ void setup() {
         node_sec_arduino::ArduinoWiFiAdapter::configFromRuntimeOrProfile(&runtime_cfg));
     g_wifi_manager.begin(g_wifi_adapter);
     g_tb_client.begin();
+#if defined(NODE_ENV_REAL)
+    if (!g_wifi_manager.isConfigured() ||
+        g_tb_client.authPhase() != tb_auth::AuthPhase::READY_OPERATIONAL) {
+        g_ble_server.begin(g_tb_client.pkiSigner());
+    }
+#endif
     logBootBanner(inputs_initialized, outputs_initialized, servo_ready);
     g_last_heartbeat_ms = millis();
 }
@@ -373,6 +427,7 @@ void loop() {
 
     if (g_factory_reset.update(now_ms, digitalRead(node_profile::kFactoryResetButtonPin) == LOW)) {
         Serial.println(F("[factory_reset] BOOT held 3000ms; clearing NVS credentials and restarting..."));
+        g_ble_server.stopAndDeinit();
         g_tb_client.resetProvisionedCredentials();
         g_wifi_manager.requestDisconnect(g_wifi_adapter);
         Serial.flush();
@@ -390,7 +445,15 @@ void loop() {
     const char* event_type = nullptr;
     const char* trigger_source = nullptr;
     if (step.polled && step.sample_valid) {
-        if (step.any_alarm_triggered) {
+        if (step.alarm_button_outcome.alarm_triggered) {
+            edge_state_changed = true;
+            event_type = "alarm_triggered";
+            trigger_source = "switch";
+        } else if (step.alarm_button_outcome.alarm_cleared) {
+            edge_state_changed = true;
+            event_type = "alarm_cleared";
+            trigger_source = "switch";
+        } else if (step.door_outcome.alarm_triggered || step.motion_outcome.alarm_triggered) {
             edge_state_changed = true;
             event_type = "alarm_triggered";
             trigger_source = "edge_rule";
@@ -445,8 +508,14 @@ void loop() {
                      event_type,
                      trigger_source);
 
+    if (g_ble_server.isActive()) {
+        g_ble_server.tick(
+            now_ms, g_tb_client.mutablePkiSigner(), applyBleConfigCallback, &g_tb_client);
+    }
+
     tb_auth::RuntimeNetworkConfig new_wifi_cfg{};
     if (g_tb_client.consumePendingWifiReconfig(&new_wifi_cfg)) {
+        g_ble_server.stopAndDeinit();
         g_wifi_loaded_from_nvs = true;
         g_wifi_manager.requestDisconnect(g_wifi_adapter);
         g_wifi_manager.configure(

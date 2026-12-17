@@ -71,7 +71,7 @@ bool NvsCredentialStore::clear() {
     return ok;
 }
 
-bool NvsCredentialStore::loadRuntimeConfig(RuntimeNetworkConfig* out_cfg) {
+bool NvsCredentialStore::loadRuntimeConfig(RuntimeNetworkConfig* out_cfg) const {
     if (out_cfg == nullptr) {
         return false;
     }

@@ -262,15 +262,16 @@ void ProvisioningManager::begin(const ProvisioningConfig& config, ICredentialSto
     char stored_token[kMaxAccessTokenLen + 1]{};
     if (store.load(stored_device, sizeof(stored_device), stored_token, sizeof(stored_token)) &&
         isConfiguredValue(stored_token)) {
-        // If firmware config specifies a new device_name that differs from NVS, invalidate stale token.
-        if (has_device_name && stored_device[0] != '\0' &&
+        // In legacy MQTT provisioning mode, invalidate NVS if firmware config specifies a different device_name.
+        // In X.509/runtime mode (enable_mqtt_provisioning == false), runtime config owns device_name and NVS Wi-Fi/MQTT settings.
+        if (config_.enable_mqtt_provisioning && has_device_name && stored_device[0] != '\0' &&
             std::strcmp(stored_device, device_name_) != 0) {
             store.clear();
             status_.device_name_mismatch_cleared = true;
             setLastError("nvs_device_name_mismatch_cleared");
         } else {
             copyBounded(access_token_, sizeof(access_token_), stored_token);
-            if (!has_device_name && stored_device[0] != '\0') {
+            if (stored_device[0] != '\0') {
                 copyBounded(device_name_, sizeof(device_name_), stored_device);
             }
             status_.phase = AuthPhase::READY_OPERATIONAL;
