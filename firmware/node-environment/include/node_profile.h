@@ -12,6 +12,12 @@ namespace node_profile {
 
 constexpr const char* kNodeId = "node-a";
 constexpr const char* kNodeRole = "environment";
+constexpr const char* kFirmwareTitle = "smarthome-node-a";
+#if defined(FIRMWARE_VERSION)
+constexpr const char* kFirmwareVersion = FIRMWARE_VERSION;
+#else
+constexpr const char* kFirmwareVersion = "1.0.0";
+#endif
 constexpr uint32_t kSerialBaudRate = 115200UL;
 constexpr uint32_t kHeartbeatIntervalMs = 5000UL;
 constexpr uint8_t kDhtDataPin = 16U;

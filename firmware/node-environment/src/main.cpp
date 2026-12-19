@@ -12,6 +12,7 @@
 #include "node_automation.h"
 #include "node_profile.h"
 #include "nvs_credential_store.h"
+#include "ota_esp32.h"
 #include "tb_provisioning.h"
 #include "temp_humidity_sensor.h"
 #include "thingsboard_client.h"
@@ -71,8 +72,13 @@ node_env::ArduinoWiFiAdapter g_wifi_adapter;
 node_env::WiFiConnectionManager g_wifi_manager(
     node_env::ArduinoWiFiAdapter::defaultConfigFromProfile());
 node_env::ThingsBoardClient g_tb_client;
+ota_esp32::EspBootGuard g_boot_guard;
 tb_auth::FactoryResetDetector g_factory_reset(node_profile::kFactoryResetHoldMs);
 ble_prov::BleProvisioningServer g_ble_server;
+
+void preOtaRebootSafeOff(void* /*ctx*/) {
+    g_actuator_sync.beginSafeOff(g_gpio_sink);
+}
 
 bool applyBleConfigCallback(const char* json, size_t len, void* ctx) {
     auto* tb = static_cast<node_env::ThingsBoardClient*>(ctx);
@@ -106,6 +112,10 @@ uint32_t g_last_light_log_ms = 0;
 bool g_has_logged_wifi = false;
 bool g_wifi_log_pending = false;
 uint32_t g_last_wifi_log_ms = 0;
+constexpr uint8_t kStatusLedPin = 2U;  // Onboard LED2 (GPIO 2) for OTA visual verification
+constexpr uint32_t kStatusLedBlinkIntervalMs = 500UL;
+uint32_t g_last_status_led_ms = 0;
+bool g_status_led_on = false;
 
 void logBootBanner() {
     const node_env::AutomationState& auto_state = g_automation.state();
@@ -118,7 +128,11 @@ void logBootBanner() {
     Serial.print(F(" role="));
     Serial.print(node_profile::kNodeRole);
     Serial.print(F(" env="));
-    Serial.println(node_profile::kBuildEnvName);
+    Serial.print(node_profile::kBuildEnvName);
+    Serial.print(F(" fw="));
+    Serial.print(node_profile::kFirmwareTitle);
+    Serial.print(F("@"));
+    Serial.println(node_profile::kFirmwareVersion);
 
     Serial.print(F("planned_sensors: temp_hum="));
     Serial.print(node_profile::kExpectedTempHumSensor);
@@ -369,6 +383,10 @@ void logHeartbeat(uint32_t now_ms) {
 void setup() {
     g_actuator_sync.beginSafeOff(g_gpio_sink);
     Serial.begin(node_profile::kSerialBaudRate);
+    g_boot_guard.begin(node_profile::kFirmwareVersion);
+    ota_esp32::EspOtaWatchdog::begin();
+    pinMode(kStatusLedPin, OUTPUT);
+    digitalWrite(kStatusLedPin, LOW);
     pinMode(node_profile::kFactoryResetButtonPin, INPUT_PULLUP);
     g_dht_driver.begin();
     g_light_begin_ok = g_light_driver.begin();
@@ -381,6 +399,8 @@ void setup() {
         node_env::ArduinoWiFiAdapter::configFromRuntimeOrProfile(&runtime_cfg));
     g_wifi_manager.begin(g_wifi_adapter);
 
+    g_tb_client.setBootGuard(&g_boot_guard);
+    g_tb_client.setPreRebootCallback(preOtaRebootSafeOff, nullptr);
     g_tb_client.begin();
     g_tb_client.loadPersistedThresholds(g_automation);
 #if defined(NODE_ENV_REAL)
@@ -496,4 +516,12 @@ void loop() {
         g_last_heartbeat_ms = now_ms;
         logHeartbeat(now_ms);
     }
+
+    if (now_ms - g_last_status_led_ms >= kStatusLedBlinkIntervalMs) {
+        g_last_status_led_ms = now_ms;
+        g_status_led_on = !g_status_led_on;
+        digitalWrite(kStatusLedPin, g_status_led_on ? HIGH : LOW);
+    }
+
+    ota_esp32::EspOtaWatchdog::feed();
 }

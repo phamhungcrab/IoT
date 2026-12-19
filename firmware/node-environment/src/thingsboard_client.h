@@ -11,6 +11,8 @@
 #include "nvs_credential_store.h"
 #include "nvs_threshold_store.h"
 #include "offline_fifo_queue.h"
+#include "ota_core.h"
+#include "ota_esp32.h"
 #include "tb_provisioning.h"
 #include "thingsboard_config.h"
 #include "utc_time.h"
@@ -41,6 +43,12 @@ public:
     ThingsBoardClient();
 
     void begin();
+    void setBootGuard(ota_esp32::EspBootGuard* boot_guard) { boot_guard_ptr_ = boot_guard; }
+    using PreRebootCallback = void (*)(void*);
+    void setPreRebootCallback(PreRebootCallback cb, void* ctx) {
+        pre_reboot_cb_ = cb;
+        pre_reboot_ctx_ = ctx;
+    }
     bool loadPersistedThresholds(AutomationController& automation);
     void tick(uint32_t now_ms,
               bool wifi_connected,
@@ -103,6 +111,16 @@ private:
     uint32_t last_telemetry_ms_ = 0UL;
     ThingsBoardStats stats_{};
 
+    ota_esp32::EspBootGuard* boot_guard_ptr_ = nullptr;
+    PreRebootCallback pre_reboot_cb_ = nullptr;
+    void* pre_reboot_ctx_ = nullptr;
+    ota_core::OtaSessionTracker ota_tracker_;
+    bool pending_ota_exec_ = false;
+    bool ota_sntp_wait_logged_ = false;
+    ota_core::OtaMetadata pending_ota_meta_{};
+    bool pending_ota_fail_report_ = false;
+    char last_ota_error_[64]{};
+
     static ThingsBoardClient* instance_;
 
     static void onMqttMessageStatic(char* topic, uint8_t* payload, unsigned int length);
@@ -118,6 +136,12 @@ private:
     void sendClientAttributes();
     void requestSharedThresholds();
     void publishThresholdAttributes(const char* sync_status);
+    void publishOtaStatus(ota_core::OtaState state, const char* fw_error = nullptr);
+    void resolveOtaHttpTarget(char* out_host,
+                              size_t out_host_size,
+                              uint16_t* out_port,
+                              bool* out_use_tls) const;
+    void executePendingOta();
     bool sendTelemetry(uint32_t now_ms,
                        const AutomationState& auto_state,
                        const TelemetrySnapshot& telemetry);
