@@ -448,6 +448,70 @@ void ThingsBoardClient::onMqttMessage(char* topic, uint8_t* payload, unsigned in
     if (strncmp(topic, thingsboard_config::kTopicRpcRequestPrefix, prefix_len) == 0) {
         const char* request_id = topic + prefix_len;
         handleRpcRequest(request_id, payload, length);
+        return;
+    }
+
+    const size_t attr_resp_prefix_len = strlen(thingsboard_config::kTopicAttributesResponsePrefix);
+    if (strcmp(topic, thingsboard_config::kTopicAttributes) == 0 ||
+        strncmp(topic, thingsboard_config::kTopicAttributesResponsePrefix, attr_resp_prefix_len) == 0) {
+        handleAttributesMessage(payload, length);
+    }
+}
+
+void ThingsBoardClient::handleAttributesMessage(const uint8_t* payload, unsigned int length) {
+    JsonDocument doc;
+    const DeserializationError error = deserializeJson(doc, payload, length);
+    if (error) {
+        Serial.print(F("[tb_cfg] attributes json parse error: "));
+        Serial.println(error.c_str());
+        return;
+    }
+
+    JsonObjectConst attr_obj = doc["shared"].is<JsonObjectConst>()
+                                   ? doc["shared"].as<JsonObjectConst>()
+                                   : doc.as<JsonObjectConst>();
+    if (attr_obj.isNull()) {
+        return;
+    }
+
+    ota_core::OtaMetadata ota_meta{};
+    if (ota_esp32::extractOtaMetadata(attr_obj, &ota_meta)) {
+        evaluateOtaMetadata(ota_meta);
+    }
+}
+
+void ThingsBoardClient::evaluateOtaMetadata(const ota_core::OtaMetadata& ota_meta) {
+    ota_core::OtaPolicyConfig policy_cfg{};
+    policy_cfg.expected_fw_title = node_profile::kFirmwareTitle;
+    policy_cfg.current_fw_version = node_profile::kFirmwareVersion;
+    policy_cfg.max_sketch_bytes = static_cast<uint32_t>(ESP.getFreeSketchSpace());
+    policy_cfg.require_tls_for_external_url = effective_use_tls_;
+
+    const bool device_safe = (security_ptr_ != nullptr) ? !security_ptr_->state().alarm_on : true;
+    const ota_core::OtaEvaluateResult eval =
+        ota_tracker_.evaluateUpdate(ota_meta, policy_cfg, device_safe);
+
+    if (eval.shouldExecute()) {
+        pending_ota_meta_ = ota_meta;
+        pending_ota_exec_ = true;
+        has_deferred_ota_ = false;
+        Serial.print(F("[ota] update queued title="));
+        Serial.print(ota_meta.fw_title);
+        Serial.print(F(" version="));
+        Serial.print(ota_meta.fw_version);
+        Serial.print(F(" size="));
+        Serial.println(ota_meta.fw_size);
+    } else if (eval.decision == ota_core::OtaDecision::DEFER_UNSAFE_DEVICE_STATE) {
+        deferred_ota_meta_ = ota_meta;
+        has_deferred_ota_ = true;
+        Serial.println(F("[ota] update deferred while security alarm is active"));
+        publishOtaStatus(ota_core::OtaState::FAILED, eval.reason);
+    } else if (eval.shouldReportFailure()) {
+        has_deferred_ota_ = false;
+        Serial.print(F("[ota] update rejected reason="));
+        Serial.println(eval.reason);
+        ota_tracker_.markFailed(ota_meta);
+        publishOtaStatus(ota_core::OtaState::FAILED, eval.reason);
     }
 }
 
@@ -711,7 +775,10 @@ bool ThingsBoardClient::reconnect(uint32_t now_ms, const node_sec::SecurityState
         backfill_pacer_.reset();
 
         mqtt_client_.subscribe(thingsboard_config::kTopicRpcRequestPattern, 1);
+        mqtt_client_.subscribe(thingsboard_config::kTopicAttributes, 1);
+        mqtt_client_.subscribe(thingsboard_config::kTopicAttributesResponsePattern, 1);
         sendClientAttributes(state);
+        requestSharedAttributes();
         return true;
     }
 
@@ -733,7 +800,9 @@ void ThingsBoardClient::sendClientAttributes(const node_sec::SecurityState& stat
     attr_doc["motion_sensor"] = node_profile::kExpectedMotionSensor;
     attr_doc["buzzer"] = node_profile::kExpectedBuzzer;
     attr_doc["servo"] = node_profile::kExpectedServo;
-    attr_doc["firmware_version"] = "1.0.0";
+    attr_doc["firmware_version"] = node_profile::kFirmwareVersion;
+    attr_doc["current_fw_title"] = node_profile::kFirmwareTitle;
+    attr_doc["current_fw_version"] = node_profile::kFirmwareVersion;
     attr_doc["mqtt_transport"] = "thingsboard_v1";
     attr_doc["tb_device_name"] = provision_mgr_.deviceName();
     attr_doc["auth_source"] =
@@ -750,6 +819,112 @@ void ThingsBoardClient::sendClientAttributes(const node_sec::SecurityState& stat
 
     Serial.print(F("[tb_mqtt] client attributes sent: "));
     Serial.println(attr_buf);
+}
+
+void ThingsBoardClient::requestSharedAttributes() {
+    char req_topic[64];
+    snprintf(req_topic, sizeof(req_topic), "%s1", thingsboard_config::kTopicAttributesRequestPrefix);
+    if (mqtt_client_.publish(req_topic, thingsboard_config::kSharedAttrRequestPayload)) {
+        Serial.println(F("[tb_cfg] requested shared OTA attributes from ThingsBoard"));
+    }
+}
+
+void ThingsBoardClient::publishOtaStatus(ota_core::OtaState state, const char* fw_error) {
+    if (!mqtt_client_.connected()) {
+        return;
+    }
+    JsonDocument doc;
+    doc["current_fw_title"] = node_profile::kFirmwareTitle;
+    doc["current_fw_version"] = node_profile::kFirmwareVersion;
+    doc["fw_state"] = ota_core::otaStateToString(state);
+    if (fw_error != nullptr && fw_error[0] != '\0') {
+        doc["fw_error"] = fw_error;
+    }
+
+    char buf[256];
+    serializeJson(doc, buf, sizeof(buf));
+    mqtt_client_.publish(thingsboard_config::kTopicTelemetry, buf);
+    Serial.print(F("[ota] status published: "));
+    Serial.println(buf);
+}
+
+void ThingsBoardClient::executePendingOta() {
+    pending_ota_exec_ = false;
+
+    if (security_ptr_ != nullptr && security_ptr_->state().alarm_on) {
+        deferred_ota_meta_ = pending_ota_meta_;
+        has_deferred_ota_ = true;
+        publishOtaStatus(ota_core::OtaState::FAILED, "deferred_alarm_active");
+        return;
+    }
+
+    bool preserve_away = false;
+    if (security_ptr_ != nullptr) {
+        preserve_away = (security_ptr_->state().mode == node_sec::SecurityMode::AWAY);
+        security_ptr_->setServoAngle(node_profile::kServoInitialAngleDeg);
+        if (safe_sync_cb_ != nullptr) {
+            safe_sync_cb_(safe_sync_ctx_);
+        }
+    }
+
+    publishOtaStatus(ota_core::OtaState::DOWNLOADING);
+    for (int i = 0; i < 10; ++i) {
+        mqtt_client_.loop();
+        delay(15);
+    }
+    ota_esp32::EspOtaWatchdog::feed();
+
+    // Free the MQTTS WiFiClientSecure session (~45KB heap) before opening HTTPS OTA download.
+    mqtt_client_.disconnect();
+    was_connected_ = false;
+
+    char derived_host[tb_auth::RuntimeNetworkConfig::kMaxMqttHostLen + 1]{};
+    if (thingsboard_config::kHttpServer[0] != '\0') {
+        strncpy(derived_host, thingsboard_config::kHttpServer, sizeof(derived_host) - 1U);
+        derived_host[sizeof(derived_host) - 1U] = '\0';
+    } else {
+        ota_core::deriveHttpHostFromMqttHost(
+            effective_mqtt_host_, derived_host, sizeof(derived_host));
+    }
+
+    const bool is_tb_cloud = (strcmp(derived_host, "thingsboard.cloud") == 0);
+    ota_esp32::DownloadConfig dl_cfg{};
+    dl_cfg.http_host = derived_host;
+    dl_cfg.http_port = is_tb_cloud ? 443U : thingsboard_config::kHttpPort;
+    dl_cfg.use_tls = is_tb_cloud ? true : ((dl_cfg.http_port == 443U) || effective_use_tls_);
+    dl_cfg.root_ca_pem = thingsboard_config::kHttpsRootCaPem;
+    dl_cfg.access_token = provision_mgr_.accessToken();
+    dl_cfg.current_fw_version = node_profile::kFirmwareVersion;
+    dl_cfg.preserve_sec_away = preserve_away;
+
+    Serial.print(F("[ota] starting HTTPS stream host="));
+    Serial.print(dl_cfg.http_host);
+    Serial.print(F(":"));
+    Serial.print(dl_cfg.http_port);
+    Serial.print(F(" free_heap="));
+    Serial.println(ESP.getFreeHeap());
+
+    const ota_esp32::DownloadResult dl_res =
+        ota_esp32::EspOtaDownloader::downloadAndFlash(pending_ota_meta_, dl_cfg);
+    if (dl_res.success) {
+        Serial.print(F("[ota] flash verified bytes="));
+        Serial.print(dl_res.bytes_written);
+        Serial.print(F(" elapsed_ms="));
+        Serial.println(dl_res.elapsed_ms);
+        if (safe_sync_cb_ != nullptr) {
+            safe_sync_cb_(safe_sync_ctx_);
+        }
+        Serial.println(F("[ota] rebooting into updated partition..."));
+        Serial.flush();
+        ESP.restart();
+    }
+
+    Serial.print(F("[ota] download/flash failed reason="));
+    Serial.println(dl_res.error_reason);
+    ota_tracker_.markFailed(pending_ota_meta_);
+    strncpy(last_ota_error_, dl_res.error_reason, sizeof(last_ota_error_) - 1U);
+    last_ota_error_[sizeof(last_ota_error_) - 1U] = '\0';
+    pending_ota_fail_report_ = true;
 }
 
 bool ThingsBoardClient::sendTelemetry(uint32_t now_ms,
@@ -963,6 +1138,27 @@ void ThingsBoardClient::tick(uint32_t now_ms,
 
     // MQTT is connected; process incoming RPCs first so state updates reflect immediately.
     mqtt_client_.loop();
+
+    if (boot_guard_ptr_ != nullptr) {
+        if (boot_guard_ptr_->confirmSelfTestPassed()) {
+            publishOtaStatus(ota_core::OtaState::UPDATED);
+        } else if (boot_guard_ptr_->hasPendingRollbackReport()) {
+            publishOtaStatus(ota_core::OtaState::FAILED, "boot_self_test_rollback");
+            boot_guard_ptr_->clearRollbackReport();
+        }
+    }
+    if (pending_ota_fail_report_) {
+        pending_ota_fail_report_ = false;
+        publishOtaStatus(ota_core::OtaState::FAILED, last_ota_error_);
+    }
+    if (has_deferred_ota_ && !security.state().alarm_on) {
+        has_deferred_ota_ = false;
+        evaluateOtaMetadata(deferred_ota_meta_);
+    }
+    if (pending_ota_exec_) {
+        executePendingOta();
+        return;
+    }
 
     if (should_emit) {
         if (!sendTelemetry(now_ms, security.state(), effective_event, effective_source)) {

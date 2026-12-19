@@ -36,6 +36,18 @@ constexpr uint16_t kPort = static_cast<uint16_t>(TB_PORT);
 constexpr uint16_t kPort = kUseTls ? 8883U : 1883U;
 #endif
 
+#if defined(TB_HTTP_SERVER)
+constexpr const char* kHttpServer = TB_HTTP_SERVER;
+#else
+constexpr const char* kHttpServer = "";
+#endif
+
+#if defined(TB_HTTP_PORT)
+constexpr uint16_t kHttpPort = static_cast<uint16_t>(TB_HTTP_PORT);
+#else
+constexpr uint16_t kHttpPort = kUseTls ? 443U : 8080U;
+#endif
+
 #if defined(TB_DEVICE_NAME)
 constexpr const char* kDeviceName = TB_DEVICE_NAME;
 #else
@@ -90,8 +102,15 @@ constexpr int64_t kMinValidEpochSec = 1735689600LL;  // 2025-01-01T00:00:00Z
 // Topic chuan ThingsBoard Device MQTT API
 constexpr const char* kTopicTelemetry = "v1/devices/me/telemetry";
 constexpr const char* kTopicAttributes = "v1/devices/me/attributes";
+constexpr const char* kTopicAttributesRequestPrefix = "v1/devices/me/attributes/request/";
+constexpr const char* kTopicAttributesResponsePattern = "v1/devices/me/attributes/response/+";
+constexpr const char* kTopicAttributesResponsePrefix = "v1/devices/me/attributes/response/";
 constexpr const char* kTopicRpcRequestPattern = "v1/devices/me/rpc/request/+";
 constexpr const char* kTopicRpcRequestPrefix = "v1/devices/me/rpc/request/";
 constexpr const char* kTopicRpcResponsePrefix = "v1/devices/me/rpc/response/";
+
+// Shared Attribute keys requested on connect (ThingsBoard OTA metadata)
+constexpr const char* kSharedAttrRequestPayload =
+    "{\"sharedKeys\":\"fw_title,fw_version,fw_size,fw_checksum,fw_checksum_algorithm,fw_url,fw_tag\"}";
 
 }  // namespace thingsboard_config

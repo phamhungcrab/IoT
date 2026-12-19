@@ -9,6 +9,7 @@
 #include "node_profile.h"
 #include "node_security.h"
 #include "nvs_credential_store.h"
+#include "ota_esp32.h"
 #include "security_inputs.h"
 #include "security_outputs.h"
 #include "security_servo.h"
@@ -43,8 +44,14 @@ node_sec_arduino::ArduinoWiFiAdapter g_wifi_adapter;
 node_sec::WiFiConnectionManager g_wifi_manager(
     node_sec_arduino::ArduinoWiFiAdapter::defaultConfigFromProfile());
 node_sec_arduino::ThingsBoardClient g_tb_client;
+ota_esp32::EspBootGuard g_boot_guard;
 tb_auth::FactoryResetDetector g_factory_reset(node_profile::kFactoryResetHoldMs);
 ble_prov::BleProvisioningServer g_ble_server;
+
+void preOtaSafeSync(void* /*ctx*/) {
+    g_alarm_outputs.sync(g_output_sink, g_security);
+    g_servo_outputs.sync(g_servo_sink, g_security);
+}
 
 bool applyBleConfigCallback(const char* json, size_t len, void* ctx) {
     auto* tb = static_cast<node_sec_arduino::ThingsBoardClient*>(ctx);
@@ -74,6 +81,10 @@ bool g_last_servo_fault_logged = false;
 bool g_has_logged_wifi = false;
 bool g_wifi_log_pending = false;
 uint32_t g_last_wifi_log_ms = 0;
+constexpr uint8_t kStatusLedPin = 2U;  // Onboard LED2 (GPIO 2) for OTA visual verification
+constexpr uint32_t kStatusLedBlinkIntervalMs = 500UL;
+uint32_t g_last_status_led_ms = 0;
+bool g_status_led_on = false;
 
 void logBootBanner(bool inputs_initialized, bool outputs_initialized, bool servo_ready) {
     const node_sec::SecurityState& sec_state = g_security.state();
@@ -90,7 +101,11 @@ void logBootBanner(bool inputs_initialized, bool outputs_initialized, bool servo
     Serial.print(F(" role="));
     Serial.print(node_profile::kNodeRole);
     Serial.print(F(" env="));
-    Serial.println(node_profile::kBuildEnvName);
+    Serial.print(node_profile::kBuildEnvName);
+    Serial.print(F(" fw="));
+    Serial.print(node_profile::kFirmwareTitle);
+    Serial.print(F("@"));
+    Serial.println(node_profile::kFirmwareVersion);
 
     Serial.print(F("planned_inputs: motion="));
     Serial.print(node_profile::kExpectedMotionSensor);
@@ -394,6 +409,8 @@ void logHeartbeat(uint32_t now_ms) {
 
 void setup() {
     Serial.begin(node_profile::kSerialBaudRate);
+    pinMode(kStatusLedPin, OUTPUT);
+    digitalWrite(kStatusLedPin, LOW);
     pinMode(node_profile::kFactoryResetButtonPin, INPUT_PULLUP);
     // 1. Configure GPIO18 buzzer and GPIO26 alarm LED to safe OFF/LOW prior to input setup/sampling.
     // Note: GPIO state before setup() during ESP32 ROM boot/reset is not controlled by firmware.
@@ -403,6 +420,12 @@ void setup() {
     // 3. Configure GPIO27 INPUT (PIR) and GPIO25 INPUT_PULLUP (alarm button) prior to any input read.
     // GPIO32 (reed switch) remains disabled per project architecture.
     const bool inputs_initialized = g_input_source.begin();
+    g_boot_guard.begin(node_profile::kFirmwareVersion);
+    if (g_boot_guard.shouldRestoreSecAway()) {
+        g_security.setMode(node_sec::SecurityMode::AWAY, node_sec::TriggerSource::SYSTEM_BOOT);
+        Serial.println(F("[ota_boot] restored security_mode=AWAY across planned OTA reboot"));
+    }
+    ota_esp32::EspOtaWatchdog::begin();
     // 4. Prepare non-blocking Wi-Fi STA manager (from NVS or profile/secrets.h) and ThingsBoard MQTT client.
     tb_auth::NvsCredentialStore nvs_store;
     tb_auth::RuntimeNetworkConfig runtime_cfg{};
@@ -411,6 +434,8 @@ void setup() {
     g_wifi_manager.configure(
         node_sec_arduino::ArduinoWiFiAdapter::configFromRuntimeOrProfile(&runtime_cfg));
     g_wifi_manager.begin(g_wifi_adapter);
+    g_tb_client.setBootGuard(&g_boot_guard);
+    g_tb_client.setSafeSyncCallback(preOtaSafeSync, nullptr);
     g_tb_client.begin();
 #if defined(NODE_ENV_REAL)
     if (!g_wifi_manager.isConfigured() ||
@@ -542,4 +567,12 @@ void loop() {
         g_last_heartbeat_ms = now_ms;
         logHeartbeat(now_ms);
     }
+
+    if (now_ms - g_last_status_led_ms >= kStatusLedBlinkIntervalMs) {
+        g_last_status_led_ms = now_ms;
+        g_status_led_on = !g_status_led_on;
+        digitalWrite(kStatusLedPin, g_status_led_on ? HIGH : LOW);
+    }
+
+    ota_esp32::EspOtaWatchdog::feed();
 }

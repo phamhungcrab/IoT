@@ -10,6 +10,8 @@
 #include "node_security.h"
 #include "nvs_credential_store.h"
 #include "offline_security_event_queue.h"
+#include "ota_core.h"
+#include "ota_esp32.h"
 #include "tb_provisioning.h"
 #include "thingsboard_config.h"
 #include "utc_time.h"
@@ -32,6 +34,12 @@ public:
     ThingsBoardClient();
 
     void begin();
+    void setBootGuard(ota_esp32::EspBootGuard* boot_guard) { boot_guard_ptr_ = boot_guard; }
+    using SafeSyncCallback = void (*)(void*);
+    void setSafeSyncCallback(SafeSyncCallback cb, void* ctx) {
+        safe_sync_cb_ = cb;
+        safe_sync_ctx_ = ctx;
+    }
     void tick(uint32_t now_ms,
               bool wifi_connected,
               node_sec::SecurityController& security,
@@ -99,6 +107,17 @@ private:
     uint32_t last_telemetry_ms_ = 0;
     ThingsBoardStats stats_{};
 
+    ota_esp32::EspBootGuard* boot_guard_ptr_ = nullptr;
+    SafeSyncCallback safe_sync_cb_ = nullptr;
+    void* safe_sync_ctx_ = nullptr;
+    ota_core::OtaSessionTracker ota_tracker_;
+    bool pending_ota_exec_ = false;
+    ota_core::OtaMetadata pending_ota_meta_{};
+    bool has_deferred_ota_ = false;
+    ota_core::OtaMetadata deferred_ota_meta_{};
+    bool pending_ota_fail_report_ = false;
+    char last_ota_error_[64]{};
+
     static ThingsBoardClient* instance_;
 
     static void onMqttMessageStatic(char* topic, uint8_t* payload, unsigned int length);
@@ -112,6 +131,11 @@ private:
     void logTlsErrorIfAvailable();
     bool reconnect(uint32_t now_ms, const node_sec::SecurityState& state);
     void sendClientAttributes(const node_sec::SecurityState& state);
+    void requestSharedAttributes();
+    void publishOtaStatus(ota_core::OtaState state, const char* fw_error = nullptr);
+    void evaluateOtaMetadata(const ota_core::OtaMetadata& ota_meta);
+    void executePendingOta();
+    void handleAttributesMessage(const uint8_t* payload, unsigned int length);
     bool sendTelemetry(uint32_t now_ms,
                        const node_sec::SecurityState& state,
                        const char* event_type,
