@@ -80,6 +80,36 @@ void preOtaRebootSafeOff(void* /*ctx*/) {
     g_actuator_sync.beginSafeOff(g_gpio_sink);
 }
 
+/// Non-blocking active-LOW push-button debouncer using unsigned millis() delta.
+struct DebouncedButton {
+    uint8_t pin;
+    bool last_raw_pressed = false;
+    bool stable_pressed = false;
+    uint32_t last_change_ms = 0;
+
+    void begin() const {
+        pinMode(pin, INPUT_PULLUP);
+    }
+
+    bool pollPressedEdge(uint32_t now_ms, uint32_t debounce_ms) {
+        const bool raw_pressed = (digitalRead(pin) == LOW);
+        if (raw_pressed != last_raw_pressed) {
+            last_raw_pressed = raw_pressed;
+            last_change_ms = now_ms;
+        }
+        if ((now_ms - last_change_ms) >= debounce_ms && raw_pressed != stable_pressed) {
+            stable_pressed = raw_pressed;
+            if (stable_pressed) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+DebouncedButton g_lamp_button{node_profile::kLampButtonPin};
+DebouncedButton g_fan_button{node_profile::kFanButtonPin};
+
 bool applyBleConfigCallback(const char* json, size_t len, void* ctx) {
     auto* tb = static_cast<node_env::ThingsBoardClient*>(ctx);
     if (tb == nullptr) {
@@ -112,10 +142,7 @@ uint32_t g_last_light_log_ms = 0;
 bool g_has_logged_wifi = false;
 bool g_wifi_log_pending = false;
 uint32_t g_last_wifi_log_ms = 0;
-constexpr uint8_t kStatusLedPin = 2U;  // Onboard LED2 (GPIO 2) for OTA visual verification
-constexpr uint32_t kStatusLedBlinkIntervalMs = 500UL;
-uint32_t g_last_status_led_ms = 0;
-bool g_status_led_on = false;
+constexpr uint8_t kStatusLedPin = 2U;  // Onboard LED2 (GPIO 2), kept OFF during normal operation
 
 void logBootBanner() {
     const node_env::AutomationState& auto_state = g_automation.state();
@@ -388,6 +415,8 @@ void setup() {
     pinMode(kStatusLedPin, OUTPUT);
     digitalWrite(kStatusLedPin, LOW);
     pinMode(node_profile::kFactoryResetButtonPin, INPUT_PULLUP);
+    g_lamp_button.begin();
+    g_fan_button.begin();
     g_dht_driver.begin();
     g_light_begin_ok = g_light_driver.begin();
 
@@ -471,6 +500,20 @@ void loop() {
         }
     }
 
+    if (g_lamp_button.pollPressedEdge(now_ms, node_profile::kButtonDebounceMs)) {
+        const bool next_lamp = !g_automation.state().lamp_on;
+        g_automation.setLampManual(next_lamp);
+        Serial.print(F("[button] lamp_toggle -> lamp="));
+        Serial.println(next_lamp ? 1 : 0);
+    }
+
+    if (g_fan_button.pollPressedEdge(now_ms, node_profile::kButtonDebounceMs)) {
+        const bool next_fan = !g_automation.state().fan_on;
+        g_automation.setFanManual(next_fan);
+        Serial.print(F("[button] fan_toggle -> fan="));
+        Serial.println(next_fan ? 1 : 0);
+    }
+
     const node_env::ActuatorSyncOutcome act_outcome =
         g_actuator_sync.sync(g_automation.state(), g_gpio_sink);
     if (act_outcome.changed) {
@@ -515,12 +558,6 @@ void loop() {
     if (now_ms - g_last_heartbeat_ms >= node_profile::kHeartbeatIntervalMs) {
         g_last_heartbeat_ms = now_ms;
         logHeartbeat(now_ms);
-    }
-
-    if (now_ms - g_last_status_led_ms >= kStatusLedBlinkIntervalMs) {
-        g_last_status_led_ms = now_ms;
-        g_status_led_on = !g_status_led_on;
-        digitalWrite(kStatusLedPin, g_status_led_on ? HIGH : LOW);
     }
 
     ota_esp32::EspOtaWatchdog::feed();
