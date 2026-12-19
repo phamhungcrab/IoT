@@ -1,22 +1,15 @@
 services:
-  mqtt-ws-proxy:
-    image: python:3.11-alpine
-    container_name: mqtt_ws_proxy
-    restart: unless-stopped
-    working_dir: /app
-    volumes:
-      - ./ws_mqtt_bridge.py:/app/ws_mqtt_bridge.py:ro
-    environment:
-      - MQTT_HOST=thingsboard-ce
-      - MQTT_PORT=1883
-      - LISTEN_PORT=8081
-    command: sh -c "pip install --no-cache-dir websockets && python /app/ws_mqtt_bridge.py"
-    expose:
-      - "8081"
-    depends_on:
-      - thingsboard-ce
+  mqtt-websocket-proxy:
+    image: python:3.12-slim
+    container_name: mqtt-websocket-proxy
+    command: >
+      sh -c "pip install websockify &&
+            websockify 0.0.0.0:8081 thingsboard-ce:1883"
+    ports:
+      - "8081:8081"
     networks:
-      - smarthome-net
+      - thingsboard-net
+    restart: unless-stopped
 
   cloudflared:
     profiles: ["tunnel"]
@@ -26,6 +19,7 @@ services:
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
     networks:
       - smarthome-net
+      - thingsboard-net
     logging:
       driver: "json-file"
       options:

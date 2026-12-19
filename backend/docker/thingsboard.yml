@@ -26,7 +26,7 @@ services:
     hostname: thingsboard-ce
     restart: always
     ports:
-      - "9090:9090"
+      - "8080:8080"
     expose:
       - "1883"
       - "443"
@@ -43,6 +43,7 @@ services:
         condition: service_healthy
     networks:
       - smarthome-net
+      - thingsboard-net
 
 volumes:
   tb-postgres-data:

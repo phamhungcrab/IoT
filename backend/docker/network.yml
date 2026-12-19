@@ -2,3 +2,7 @@ networks:
   smarthome-net:
     name: smarthome-net
     driver: bridge
+
+  thingsboard-net:
+    name: thingsboard-net
+    driver: bridge
