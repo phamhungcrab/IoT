@@ -44,11 +44,6 @@ services:
     networks:
       - smarthome-net
 
-networks:
-  smarthome-net:
-    name: smarthome-net
-    driver: bridge
-
 volumes:
   tb-postgres-data:
     name: smarthome-tb-postgres-data

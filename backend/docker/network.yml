@@ -1,0 +1,4 @@
+networks:
+  smarthome-net:
+    name: smarthome-net
+    driver: bridge

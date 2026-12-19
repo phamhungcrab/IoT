@@ -1,6 +1,7 @@
 name: smarthome-backend
 
 include:
+  - path: ./docker/network.yml
   - path: ./docker/infra.yml
   - path: ./docker/thingsboard.yml
   - path: ./docker/backend-entry.yml
