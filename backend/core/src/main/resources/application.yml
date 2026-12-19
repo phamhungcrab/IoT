@@ -75,8 +75,8 @@ smarthome:
     username: ${TB_CLOUD_USERNAME}
     password: ${TB_CLOUD_PASSWORD}
     webhook-secret: ${TB_WEBHOOK_SECRET}
-    mqtt-host: ${TB_MQTT_HOST:mqtt.thingsboard.cloud}
-    mqtt-port: ${TB_MQTT_PORT:1883}
+    mqtt-host: ${TB_MQTT_HOST}
+    mqtt-port: ${TB_MQTT_PORT}
     rpc-timeout-ms: 1800
   pki:
     root-ca-cert-path: ${PKI_ROOT_CA_CERT_PATH}

@@ -1,0 +1,61 @@
+services:
+  tb-postgres:
+    image: postgres:18
+    container_name: smarthome-tb-postgres
+    hostname: tb-postgres
+    restart: always
+    ports:
+      - "5432"
+    environment:
+      POSTGRES_DB: thingsboard
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - tb-postgres-data:/var/lib/postgresql
+    networks:
+      - smarthome-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d thingsboard"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+
+  thingsboard-ce:
+    image: thingsboard/tb-node:4.3.1.9
+    container_name: thingsboard-ce
+    hostname: thingsboard-ce
+    restart: always
+    ports:
+      - "9090:9090"
+    expose:
+      - "1883"
+      - "443"
+    environment:
+      DATABASE_TS_TYPE: sql
+      SPRING_DATASOURCE_URL: jdbc:postgresql://tb-postgres:5432/thingsboard
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+    volumes:
+      - tb-data:/data
+      - tb-logs:/var/log/thingsboard
+    depends_on:
+      tb-postgres:
+        condition: service_healthy
+    networks:
+      - smarthome-net
+
+networks:
+  smarthome-net:
+    name: smarthome-net
+    driver: bridge
+
+volumes:
+  tb-postgres-data:
+    name: smarthome-tb-postgres-data
+    driver: local
+  tb-data:
+    name: smarthome-tb-data
+    driver: local
+  tb-logs:
+    name: smarthome-tb-logs
+    driver: local
