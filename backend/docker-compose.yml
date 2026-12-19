@@ -1,7 +1,7 @@
 name: smarthome-backend
 
 include:
-  - path: ./compose/infra.yml
-  - path: ./compose/thingsboard.yml
-  - path: ./compose/backend-entry.yml
-  - path: ./compose/deploy.yml
+  - path: ./docker/infra.yml
+  - path: ./docker/thingsboard.yml
+  - path: ./docker/backend-entry.yml
+  - path: ./docker/deploy.yml
