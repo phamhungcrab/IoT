@@ -62,3 +62,5 @@ Thumbs.db
 # Local AI Team controller metadata and instructions
 /.ai-team/
 /AGENTS.md
+.gradle/
+**/build/

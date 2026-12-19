@@ -69,14 +69,26 @@ smarthome:
       tb-telemetry: smarthome.tb.telemetry
       tb-lifecycle: smarthome.tb.lifecycle
       security-alerts: smarthome.security.alerts
+    consumer:
+      ws-broadcaster-group-id: smarthome-ws-broadcaster
+      state-updater-group-id: smarthome-state-updater
+  websocket:
+    endpoint: /smarthome/ws
+    sockjs-endpoint: /smarthome/ws-sockjs
+    heartbeat-ms: 10000
+    max-live-event-age-ms: 60000
+  telemetry:
+    history-cache-ttl-seconds: 15
+    history-max-limit: 1000
+    attributes-cache-ttl-seconds: 30
   thingsboard:
-    base-url: ${TB_CLOUD_BASE_URL}
-    api-key: ${TB_CLOUD_API_KEY:}
-    username: ${TB_CLOUD_USERNAME}
-    password: ${TB_CLOUD_PASSWORD}
-    webhook-secret: ${TB_WEBHOOK_SECRET}
+    base-url: ${TB_BASE_URL}
+    api-key: ${TB_API_KEY:}
+    username: ${TB_USERNAME}
+    password: ${TB_PASSWORD}
     mqtt-host: ${TB_MQTT_HOST}
     mqtt-port: ${TB_MQTT_PORT}
+    mqtt-scheme: ${TB_MQTT_SCHEME}
     rpc-timeout-ms: 1800
   pki:
     root-ca-cert-path: ${PKI_ROOT_CA_CERT_PATH}

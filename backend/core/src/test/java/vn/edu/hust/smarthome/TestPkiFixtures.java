@@ -319,6 +319,29 @@ public final class TestPkiFixtures {
             }
         }
 
+        @Override
+        public Map<String, List<TbTimeseriesPoint>> getTimeseriesHistory(
+                String tbDeviceId,
+                List<String> keys,
+                Instant startTs,
+                Instant endTs,
+                Long intervalMs,
+                String agg,
+                Integer limit
+        ) {
+            return Map.of();
+        }
+
+        @Override
+        public Map<String, TbTimeseriesPoint> getLatestTimeseries(String tbDeviceId, List<String> keys) {
+            return Map.of();
+        }
+
+        @Override
+        public Map<String, Object> getAttributesByScope(String tbDeviceId, String scope, List<String> keys) {
+            return Map.of();
+        }
+
         public void reset() {
             provisionedCommands.clear();
             activeTokens.clear();

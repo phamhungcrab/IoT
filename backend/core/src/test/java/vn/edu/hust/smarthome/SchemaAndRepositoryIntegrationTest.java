@@ -17,6 +17,7 @@ import vn.edu.hust.smarthome.entity.DeviceLatestStateEntity;
 import vn.edu.hust.smarthome.entity.HomeEntity;
 import vn.edu.hust.smarthome.entity.RevokedCertificateEntity;
 import vn.edu.hust.smarthome.entity.SecurityAlertEntity;
+import vn.edu.hust.smarthome.entity.TelemetryRecordEntity;
 import vn.edu.hust.smarthome.entity.UserEntity;
 import vn.edu.hust.smarthome.entity.enums.AlertSeverity;
 import vn.edu.hust.smarthome.entity.enums.AlertType;
@@ -35,7 +36,6 @@ import vn.edu.hust.smarthome.repository.HomeMemberRepository;
 import vn.edu.hust.smarthome.repository.HomeRepository;
 import vn.edu.hust.smarthome.repository.RevokedCertificateRepository;
 import vn.edu.hust.smarthome.repository.SecurityAlertRepository;
-import vn.edu.hust.smarthome.repository.TelemetryJdbcBatchRepository;
 import vn.edu.hust.smarthome.repository.TelemetryRecordRepository;
 import vn.edu.hust.smarthome.repository.UserRepository;
 
@@ -73,9 +73,6 @@ class SchemaAndRepositoryIntegrationTest {
 
     @Autowired
     private TelemetryRecordRepository telemetryRecordRepository;
-
-    @Autowired
-    private TelemetryJdbcBatchRepository telemetryJdbcBatchRepository;
 
     @Autowired
     private ControlLogRepository controlLogRepository;
@@ -173,9 +170,10 @@ class SchemaAndRepositoryIntegrationTest {
                 .build());
 
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-        telemetryJdbcBatchRepository.upsertLatestState(
+        deviceLatestStateRepository.upsertLatestState(
                 nodeA.getId(),
                 "{\"temperature_c\":29.5,\"humidity_pct\":64.0,\"lamp_on\":true}",
+                now,
                 now
         );
         entityManager.clear();
@@ -184,10 +182,25 @@ class SchemaAndRepositoryIntegrationTest {
         assertEquals(29.5, ((Number) latest.getTelemetryJson().get("temperature_c")).doubleValue(), 0.001);
         assertEquals(Boolean.TRUE, latest.getTelemetryJson().get("lamp_on"));
 
-        telemetryJdbcBatchRepository.batchInsert(List.of(
-                new TelemetryJdbcBatchRepository.TelemetryPoint(nodeA.getId(), "temperature_c", 28.0, null, null, now.minusSeconds(120)),
-                new TelemetryJdbcBatchRepository.TelemetryPoint(nodeA.getId(), "temperature_c", 30.0, null, null, now.minusSeconds(60)),
-                new TelemetryJdbcBatchRepository.TelemetryPoint(nodeA.getId(), "lamp_on", null, true, null, now)
+        telemetryRecordRepository.saveAllAndFlush(List.of(
+                TelemetryRecordEntity.builder()
+                        .device(nodeA)
+                        .metricKey("temperature_c")
+                        .valueNum(28.0)
+                        .ts(now.minusSeconds(120))
+                        .build(),
+                TelemetryRecordEntity.builder()
+                        .device(nodeA)
+                        .metricKey("temperature_c")
+                        .valueNum(30.0)
+                        .ts(now.minusSeconds(60))
+                        .build(),
+                TelemetryRecordEntity.builder()
+                        .device(nodeA)
+                        .metricKey("lamp_on")
+                        .valueBool(true)
+                        .ts(now)
+                        .build()
         ));
 
         var rawRecords = telemetryRecordRepository.findByDeviceIdAndMetricKeyAndTsBetweenOrderByTsAsc(
@@ -195,11 +208,11 @@ class SchemaAndRepositoryIntegrationTest {
         );
         assertEquals(2, rawRecords.size());
 
-        var buckets = telemetryJdbcBatchRepository.queryAggregatedHistory(
+        var buckets = telemetryRecordRepository.queryAggregatedHistory(
                 nodeA.getId(), "temperature_c", now.minusSeconds(300), now.plusSeconds(10), 300
         );
         assertFalse(buckets.isEmpty());
-        assertEquals(29.0, buckets.get(0).avgValue(), 0.01);
+        assertEquals(29.0, buckets.get(0).getAvgValue(), 0.01);
 
         ControlLogEntity log = controlLogRepository.saveAndFlush(ControlLogEntity.builder()
                 .device(nodeA)

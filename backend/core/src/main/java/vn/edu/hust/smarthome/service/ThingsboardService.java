@@ -6,15 +6,20 @@ import org.springframework.stereotype.Service;
 import org.thingsboard.client.ApiException;
 import org.thingsboard.client.ThingsboardClient;
 import org.thingsboard.client.api.ThingsboardApi;
+import org.thingsboard.client.model.AttributeData;
 import org.thingsboard.client.model.CustomerId;
 import org.thingsboard.client.model.Device;
 import org.thingsboard.client.model.DeviceCredentials;
 import org.thingsboard.client.model.DeviceCredentialsType;
+import org.thingsboard.client.model.TsData;
 import tools.jackson.databind.json.JsonMapper;
 import vn.edu.hust.smarthome.config.SmarthomeProperties;
 
 import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -36,15 +41,6 @@ public class ThingsboardService implements ThingsboardGateway {
         device.setName(command.serialNumber());
         device.setType(command.tbProfileType());
         device.setLabel(command.deviceName());
-        if (command.tbCustomerId() != null && !command.tbCustomerId().isBlank()) {
-            try {
-                CustomerId customerId = new CustomerId();
-                customerId.id(UUID.fromString(command.tbCustomerId().trim()));
-                device.setCustomerId(customerId);
-            } catch (IllegalArgumentException ex) {
-                log.warn("Ignoring invalid tbCustomerId '{}': {}", command.tbCustomerId(), ex.getMessage());
-            }
-        }
 
         Device created;
         try {
@@ -141,6 +137,118 @@ public class ThingsboardService implements ThingsboardGateway {
             log.warn("Failed to delete ThingsBoard device {} (HTTP {}): {}", tbDeviceId, ex.getCode(), ex.getMessage());
         } catch (Exception ex) {
             log.warn("Unexpected error deleting ThingsBoard device {}: {}", tbDeviceId, ex.getMessage());
+        }
+    }
+
+    @Override
+    public Map<String, List<TbTimeseriesPoint>> getTimeseriesHistory(
+            String tbDeviceId,
+            List<String> keys,
+            Instant startTs,
+            Instant endTs,
+            Long intervalMs,
+            String agg,
+            Integer limit
+    ) {
+        try {
+            String normalizedAgg = (agg == null || agg.isBlank()) ? "NONE" : agg.trim().toUpperCase();
+            ThingsboardApi.GetTimeseriesHistoryArgs.Builder builder =
+                    ThingsboardApi.GetTimeseriesHistoryArgs.builder()
+                            .entityType("DEVICE")
+                            .entityId(tbDeviceId)
+                            .startTs(startTs.toEpochMilli())
+                            .endTs(endTs.toEpochMilli())
+                            .agg(normalizedAgg)
+                            .orderBy("ASC")
+                            .useStrictDataTypes(true);
+
+            if (keys != null && !keys.isEmpty()) {
+                builder.keys(String.join(",", keys));
+            }
+            if (intervalMs != null && intervalMs > 0 && !"NONE".equals(normalizedAgg)) {
+                builder.interval(intervalMs);
+            }
+            if (limit != null && limit > 0 && "NONE".equals(normalizedAgg)) {
+                builder.limit(String.valueOf(limit));
+            }
+
+            Map<String, List<TsData>> raw = tbClient.getTimeseriesHistory(builder.build());
+            Map<String, List<TbTimeseriesPoint>> result = new LinkedHashMap<>();
+            if (raw == null) {
+                return result;
+            }
+            for (Map.Entry<String, List<TsData>> entry : raw.entrySet()) {
+                List<TbTimeseriesPoint> points = new ArrayList<>();
+                if (entry.getValue() != null) {
+                    for (TsData data : entry.getValue()) {
+                        Instant ts = data.getTs() != null ? Instant.ofEpochMilli(data.getTs()) : null;
+                        points.add(new TbTimeseriesPoint(ts, data.getValue()));
+                    }
+                }
+                result.put(entry.getKey(), points);
+            }
+            return result;
+        } catch (ApiException ex) {
+            throw new IllegalStateException("ThingsBoard getTimeseriesHistory failed (HTTP " + ex.getCode() + ")", ex);
+        }
+    }
+
+    @Override
+    public Map<String, TbTimeseriesPoint> getLatestTimeseries(String tbDeviceId, List<String> keys) {
+        try {
+            ThingsboardApi.GetLatestTimeseriesArgs.Builder builder =
+                    ThingsboardApi.GetLatestTimeseriesArgs.builder()
+                            .entityType("DEVICE")
+                            .entityId(tbDeviceId)
+                            .useStrictDataTypes(true);
+            if (keys != null && !keys.isEmpty()) {
+                builder.keys(String.join(",", keys));
+            }
+
+            Map<String, List<TsData>> raw = tbClient.getLatestTimeseries(builder.build());
+            Map<String, TbTimeseriesPoint> result = new LinkedHashMap<>();
+            if (raw == null) {
+                return result;
+            }
+            for (Map.Entry<String, List<TsData>> entry : raw.entrySet()) {
+                List<TsData> values = entry.getValue();
+                if (values != null && !values.isEmpty()) {
+                    TsData latest = values.getFirst();
+                    Instant ts = latest.getTs() != null ? Instant.ofEpochMilli(latest.getTs()) : null;
+                    result.put(entry.getKey(), new TbTimeseriesPoint(ts, latest.getValue()));
+                }
+            }
+            return result;
+        } catch (ApiException ex) {
+            throw new IllegalStateException("ThingsBoard getLatestTimeseries failed (HTTP " + ex.getCode() + ")", ex);
+        }
+    }
+
+    @Override
+    public Map<String, Object> getAttributesByScope(String tbDeviceId, String scope, List<String> keys) {
+        try {
+            ThingsboardApi.GetAttributesByScopeArgs.Builder builder =
+                    ThingsboardApi.GetAttributesByScopeArgs.builder()
+                            .entityType("DEVICE")
+                            .entityId(tbDeviceId)
+                            .scope(scope);
+            if (keys != null && !keys.isEmpty()) {
+                builder.keys(String.join(",", keys));
+            }
+
+            List<AttributeData> raw = tbClient.getAttributesByScope(builder.build());
+            Map<String, Object> result = new LinkedHashMap<>();
+            if (raw == null) {
+                return result;
+            }
+            for (AttributeData attr : raw) {
+                if (attr.getKey() != null) {
+                    result.put(attr.getKey(), attr.getValue());
+                }
+            }
+            return result;
+        } catch (ApiException ex) {
+            throw new IllegalStateException("ThingsBoard getAttributesByScope failed (HTTP " + ex.getCode() + ")", ex);
         }
     }
 

@@ -65,7 +65,11 @@ public class SecurityConfig {
                                 "/actuator/info",
                                 "/swagger-ui.html",
                                 "/swagger-ui/**",
-                                "/v3/api-docs/**"
+                                "/v3/api-docs/**",
+                                "/smarthome/ws",
+                                "/smarthome/ws/**",
+                                "/smarthome/ws-sockjs",
+                                "/smarthome/ws-sockjs/**"
                         ).permitAll()
                         .anyRequest().authenticated()
                 )

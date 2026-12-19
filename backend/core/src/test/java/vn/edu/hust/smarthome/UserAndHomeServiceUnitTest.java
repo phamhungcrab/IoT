@@ -46,6 +46,7 @@ import vn.edu.hust.smarthome.security.UserPrincipal;
 import vn.edu.hust.smarthome.service.DeviceService;
 import vn.edu.hust.smarthome.service.HomeService;
 import vn.edu.hust.smarthome.service.ThingsboardGateway;
+import vn.edu.hust.smarthome.service.DeviceMetaCacheService;
 import vn.edu.hust.smarthome.service.UserService;
 
 import java.time.Instant;
@@ -82,6 +83,8 @@ class UserAndHomeServiceUnitTest {
     private PasswordEncoder passwordEncoder;
     @Mock
     private ThingsboardGateway thingsboardGateway;
+    @Mock
+    private DeviceMetaCacheService deviceMetaCacheService;
 
     private HomePermissionService homePermissionService;
     private HomeService homeService;
@@ -125,7 +128,8 @@ class UserAndHomeServiceUnitTest {
                 deviceLatestStateRepository,
                 roomRepository,
                 homePermissionService,
-                thingsboardGateway
+                thingsboardGateway,
+                deviceMetaCacheService
         );
 
         sysAdminEntity = UserEntity.builder()

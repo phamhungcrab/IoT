@@ -76,6 +76,7 @@ import vn.edu.hust.smarthome.service.DeviceProvisioningService;
 import vn.edu.hust.smarthome.service.DeviceService;
 import vn.edu.hust.smarthome.service.HomeService;
 import vn.edu.hust.smarthome.service.RoomService;
+import vn.edu.hust.smarthome.service.TelemetryQueryService;
 import vn.edu.hust.smarthome.service.ThingsboardService;
 import vn.edu.hust.smarthome.service.UserService;
 
@@ -624,7 +625,7 @@ class SnakeCaseJsonContractTest {
         MockMvc mockMvc = MockMvcBuilders
                 .standaloneSetup(
                         new AuthController(authService),
-                        new DeviceController(deviceService, deviceProvisioningService),
+                        new DeviceController(deviceService, deviceProvisioningService, mock(TelemetryQueryService.class)),
                         new DeviceProvisioningController(deviceProvisioningService),
                         new PkiAdminController(deviceProvisioningService, mock(ThingsboardService.class)),
                         new UserController(userService, homeService),

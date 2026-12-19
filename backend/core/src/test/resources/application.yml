@@ -46,14 +46,26 @@ smarthome:
       tb-telemetry: smarthome.tb.telemetry
       tb-lifecycle: smarthome.tb.lifecycle
       security-alerts: smarthome.security.alerts
+    consumer:
+      ws-broadcaster-group-id: smarthome-ws-broadcaster-test
+      state-updater-group-id: smarthome-state-updater-test
+  websocket:
+    endpoint: /smarthome/ws
+    sockjs-endpoint: /smarthome/ws-sockjs
+    heartbeat-ms: 10000
+    max-live-event-age-ms: 60000
+  telemetry:
+    history-cache-ttl-seconds: 15
+    history-max-limit: 1000
+    attributes-cache-ttl-seconds: 30
   thingsboard:
-    base-url: https://thingsboard.cloud
+    base-url: http://localhost:8080
     api-key: test-api-key
     username: test@example.com
     password: test-password
-    webhook-secret: test-webhook-secret-32chars-minimum
     mqtt-host: mqtt.smarthome.test
     mqtt-port: 1883
+    mqtt-scheme: tcp
     rpc-timeout-ms: 1800
   pki:
     challenge-ttl-seconds: 180
@@ -64,7 +76,3 @@ smarthome:
   cors:
     allowed-origins:
       - http://localhost:3000
-  iot-platform:
-    thingboard:
-      url: https://thingsboard.cloud
-      api-key: test-api-key

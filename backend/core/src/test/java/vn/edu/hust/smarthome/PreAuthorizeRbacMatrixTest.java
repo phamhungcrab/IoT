@@ -69,6 +69,7 @@ import vn.edu.hust.smarthome.service.DeviceProvisioningService;
 import vn.edu.hust.smarthome.service.DeviceService;
 import vn.edu.hust.smarthome.service.HomeService;
 import vn.edu.hust.smarthome.service.RoomService;
+import vn.edu.hust.smarthome.service.TelemetryQueryService;
 import vn.edu.hust.smarthome.service.ThingsboardService;
 import vn.edu.hust.smarthome.service.UserService;
 
@@ -194,7 +195,7 @@ class PreAuthorizeRbacMatrixTest {
                 DeviceService deviceService,
                 DeviceProvisioningService deviceProvisioningService
         ) {
-            return new DeviceController(deviceService, deviceProvisioningService);
+            return new DeviceController(deviceService, deviceProvisioningService, Mockito.mock(TelemetryQueryService.class));
         }
 
         @Bean

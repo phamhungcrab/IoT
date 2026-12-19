@@ -91,7 +91,6 @@ public class HomeService {
         HomeEntity home = homeRepository.saveAndFlush(HomeEntity.builder()
                 .name(request.getName().trim())
                 .address(trimToNull(request.getAddress()))
-                .tbCustomerId(trimToNull(request.getTbCustomerId()))
                 .owner(adminUser)
                 .inviteCode(inviteCode)
                 .build());
@@ -222,9 +221,6 @@ public class HomeService {
             home.setAddress(trimToNull(request.getAddress()));
         }
 
-        if (isSystemAdmin && request.getTbCustomerId() != null) {
-            home.setTbCustomerId(trimToNull(request.getTbCustomerId()));
-        }
 
         if (isSystemAdmin && request.getAdminUserId() != null) {
             UserEntity newAdmin = findUserOrThrow(request.getAdminUserId());

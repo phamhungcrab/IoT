@@ -18,6 +18,8 @@ import java.util.Map;
 public class SmarthomeProperties {
 
     private Kafka kafka = new Kafka();
+    private WebSocket websocket = new WebSocket();
+    private Telemetry telemetry = new Telemetry();
     private Thingsboard thingsboard = new Thingsboard();
     private Pki pki = new Pki();
     private Jwt jwt = new Jwt();
@@ -27,6 +29,7 @@ public class SmarthomeProperties {
     @Setter
     public static class Kafka {
         private Topics topics = new Topics();
+        private Consumer consumer = new Consumer();
 
         @Getter
         @Setter
@@ -35,18 +38,42 @@ public class SmarthomeProperties {
             private String tbLifecycle = "smarthome.tb.lifecycle";
             private String securityAlerts = "smarthome.security.alerts";
         }
+
+        @Getter
+        @Setter
+        public static class Consumer {
+            private String wsBroadcasterGroupId = "smarthome-ws-broadcaster";
+            private String stateUpdaterGroupId = "smarthome-state-updater";
+        }
+    }
+
+    @Getter
+    @Setter
+    public static class WebSocket {
+        private String endpoint = "/smarthome/ws";
+        private String sockjsEndpoint = "/smarthome/ws-sockjs";
+        private long heartbeatMs = 10_000L;
+        private long maxLiveEventAgeMs = 60_000L;
+    }
+
+    @Getter
+    @Setter
+    public static class Telemetry {
+        private long historyCacheTtlSeconds = 15L;
+        private int historyMaxLimit = 1000;
+        private long attributesCacheTtlSeconds = 30L;
     }
 
     @Getter
     @Setter
     public static class Thingsboard {
-        private String baseUrl = "https://thingsboard.cloud";
+        private String baseUrl;
         private String apiKey = "";
         private String username = "";
         private String password = "";
-        private String webhookSecret = "";
-        private String mqttHost = "mqtt.thingsboard.cloud";
+        private String mqttHost;
         private int mqttPort = 1883;
+        private String mqttScheme;
         private int rpcTimeoutMs = 1800;
     }
 
