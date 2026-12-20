@@ -342,15 +342,41 @@ void deriveHttpHostFromMqttHost(const char* mqtt_host,
         copyBounded(out_http_host, out_size, "thingsboard.cloud");
         return;
     }
-    if (equalsIgnoreCase(mqtt_host, "mqtt.thingsboard.cloud")) {
+
+    const char* host_start = mqtt_host;
+    if (startsWithIgnoreCase(host_start, "wss://")) {
+        host_start += 6U;
+    } else if (startsWithIgnoreCase(host_start, "ws://")) {
+        host_start += 5U;
+    } else if (startsWithIgnoreCase(host_start, "mqtts://")) {
+        host_start += 8U;
+    } else if (startsWithIgnoreCase(host_start, "mqtt://")) {
+        host_start += 7U;
+    }
+
+    char clean_host[129]{};
+    size_t len = 0U;
+    while (host_start[len] != '\0' && host_start[len] != ':' && host_start[len] != '/' &&
+           len + 1U < sizeof(clean_host)) {
+        clean_host[len] = host_start[len];
+        ++len;
+    }
+    clean_host[len] = '\0';
+
+    if (clean_host[0] == '\0') {
         copyBounded(out_http_host, out_size, "thingsboard.cloud");
         return;
     }
-    if (equalsIgnoreCase(mqtt_host, "tb.thingsboard.cloud")) {
+    if (equalsIgnoreCase(clean_host, "mqtt.thingsboard.cloud") ||
+        equalsIgnoreCase(clean_host, "tb.thingsboard.cloud")) {
         copyBounded(out_http_host, out_size, "thingsboard.cloud");
         return;
     }
-    copyBounded(out_http_host, out_size, mqtt_host);
+    if (equalsIgnoreCase(clean_host, "broker.taika.id.vn")) {
+        copyBounded(out_http_host, out_size, "thingsboard.taika.id.vn");
+        return;
+    }
+    copyBounded(out_http_host, out_size, clean_host);
 }
 
 OtaEvaluateResult OtaSessionTracker::evaluateUpdate(const OtaMetadata& meta,

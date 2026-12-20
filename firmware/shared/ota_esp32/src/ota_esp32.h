@@ -50,6 +50,7 @@ struct DownloadConfig {
     const char* http_host = nullptr;
     uint16_t http_port = 443U;
     bool use_tls = true;
+    bool use_builtin_ca_bundle = false;
     const char* root_ca_pem = nullptr;
     const char* access_token = nullptr;
     const char* current_fw_version = nullptr;

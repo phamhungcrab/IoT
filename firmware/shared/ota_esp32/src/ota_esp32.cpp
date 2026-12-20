@@ -281,7 +281,8 @@ DownloadResult EspOtaDownloader::downloadAndFlash(const ota_core::OtaMetadata& m
         return result;
     }
 
-    if (cfg.use_tls && (cfg.root_ca_pem == nullptr || cfg.root_ca_pem[0] == '\0')) {
+    if (cfg.use_tls && !cfg.use_builtin_ca_bundle &&
+        (cfg.root_ca_pem == nullptr || cfg.root_ca_pem[0] == '\0')) {
         copyBounded(result.error_reason, sizeof(result.error_reason), "missing_root_ca");
         return result;
     }
@@ -323,14 +324,22 @@ DownloadResult EspOtaDownloader::downloadAndFlash(const ota_core::OtaMetadata& m
         bool begun = false;
         if (meta.has_fw_url && meta.fw_url[0] != '\0') {
             if (cfg.use_tls) {
-                tls_client->setCACert(cfg.root_ca_pem);
+                if (cfg.use_builtin_ca_bundle) {
+                    tls_client->useBuiltinCACertBundle();
+                } else {
+                    tls_client->setCACert(cfg.root_ca_pem);
+                }
                 begun = http->begin(*tls_client, meta.fw_url);
             } else {
                 begun = http->begin(*plain_client, meta.fw_url);
             }
         } else {
             if (cfg.use_tls) {
-                tls_client->setCACert(cfg.root_ca_pem);
+                if (cfg.use_builtin_ca_bundle) {
+                    tls_client->useBuiltinCACertBundle();
+                } else {
+                    tls_client->setCACert(cfg.root_ca_pem);
+                }
                 begun = http->begin(*tls_client, cfg.http_host, cfg.http_port, path, true);
             } else {
                 begun = http->begin(*plain_client, cfg.http_host, cfg.http_port, path, false);
