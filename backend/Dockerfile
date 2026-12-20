@@ -8,6 +8,8 @@ COPY common ./common
 COPY core ./core
 COPY pki-cli ./pki-cli
 
+RUN ./gradlew :services:user-service:dependencies --no-daemon --no-watch-fs
+
 RUN chmod +x gradlew && ./gradlew :core:bootJar --no-daemon
 
 FROM eclipse-temurin:21-jre

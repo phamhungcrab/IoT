@@ -294,6 +294,7 @@ public final class TestPkiFixtures {
         public final Map<String, TbProvisionCommand> provisionedCommands = new ConcurrentHashMap<>();
         public final Map<String, String> activeTokens = new ConcurrentHashMap<>();
         public final List<String> deletedTbDeviceIds = new CopyOnWriteArrayList<>();
+        public final List<TbOtaUploadCommand> uploadedOtaPackages = new CopyOnWriteArrayList<>();
 
         @Override
         public TbProvisionResult provisionDevice(TbProvisionCommand command) {
@@ -342,10 +343,30 @@ public final class TestPkiFixtures {
             return Map.of();
         }
 
+        @Override
+        public TbOtaUploadResult uploadOtaPackage(TbOtaUploadCommand command) {
+            uploadedOtaPackages.add(command);
+            String otaId = UUID.randomUUID().toString();
+            String profileId = UUID.randomUUID().toString();
+            return new TbOtaUploadResult(
+                    otaId,
+                    profileId,
+                    command.title(),
+                    command.version(),
+                    command.title() + " " + command.version(),
+                    command.fileName(),
+                    command.firmwareBytes().length,
+                    "SHA256",
+                    command.checksumSha256(),
+                    Instant.now()
+            );
+        }
+
         public void reset() {
             provisionedCommands.clear();
             activeTokens.clear();
             deletedTbDeviceIds.clear();
+            uploadedOtaPackages.clear();
         }
     }
 }

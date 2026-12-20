@@ -20,6 +20,7 @@ public class SmarthomeProperties {
     private Kafka kafka = new Kafka();
     private WebSocket websocket = new WebSocket();
     private Telemetry telemetry = new Telemetry();
+    private Ota ota = new Ota();
     private Thingsboard thingsboard = new Thingsboard();
     private Pki pki = new Pki();
     private Jwt jwt = new Jwt();
@@ -62,6 +63,13 @@ public class SmarthomeProperties {
         private long historyCacheTtlSeconds = 15L;
         private int historyMaxLimit = 1000;
         private long attributesCacheTtlSeconds = 30L;
+    }
+
+    @Getter
+    @Setter
+    public static class Ota {
+        private long maxFirmwareSizeBytes = 4_194_304L;
+        private long maxManifestSizeBytes = 262_144L;
     }
 
     @Getter

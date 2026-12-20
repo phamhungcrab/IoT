@@ -30,6 +30,35 @@ public interface ThingsboardGateway {
     ) {
     }
 
+    record TbOtaUploadCommand(
+            String tbProfileType,
+            String modelCode,
+            String title,
+            String version,
+            String tag,
+            String releaseNotes,
+            String fileName,
+            byte[] firmwareBytes,
+            String checksumSha256,
+            Map<String, Object> rpcSchema,
+            String manifestHash
+    ) {
+    }
+
+    record TbOtaUploadResult(
+            String otaPackageId,
+            String deviceProfileId,
+            String title,
+            String version,
+            String tag,
+            String fileName,
+            long dataSize,
+            String checksumAlgorithm,
+            String checksumSha256,
+            Instant createdAt
+    ) {
+    }
+
     TbProvisionResult provisionDevice(TbProvisionCommand command);
 
     String rotateAccessToken(String tbDeviceId);
@@ -49,4 +78,6 @@ public interface ThingsboardGateway {
     Map<String, TbTimeseriesPoint> getLatestTimeseries(String tbDeviceId, List<String> keys);
 
     Map<String, Object> getAttributesByScope(String tbDeviceId, String scope, List<String> keys);
+
+    TbOtaUploadResult uploadOtaPackage(TbOtaUploadCommand command);
 }

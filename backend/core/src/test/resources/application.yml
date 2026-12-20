@@ -57,6 +57,9 @@ smarthome:
     history-cache-ttl-seconds: 15
     history-max-limit: 1000
     attributes-cache-ttl-seconds: 30
+  ota:
+    max-firmware-size-bytes: 4194304
+    max-manifest-size-bytes: 262144
   thingsboard:
     base-url: http://localhost:8080
     api-key: test-api-key

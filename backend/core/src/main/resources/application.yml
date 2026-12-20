@@ -2,6 +2,11 @@ spring:
   application:
     name: smarthome-core
 
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
     username: ${POSTGRES_USER}
@@ -80,6 +85,9 @@ smarthome:
     history-cache-ttl-seconds: 15
     history-max-limit: 1000
     attributes-cache-ttl-seconds: 30
+  ota:
+    max-firmware-size-bytes: 4194304
+    max-manifest-size-bytes: 262144
   thingsboard:
     base-url: ${TB_BASE_URL}
     api-key: ${TB_API_KEY:}
