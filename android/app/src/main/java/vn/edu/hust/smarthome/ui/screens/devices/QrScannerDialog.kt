@@ -53,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -236,6 +237,7 @@ internal fun QrScannerDialog(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .clipToBounds()
                 ) {
                     when {
                         hasCameraPermission && cameraError == null -> {
@@ -387,6 +389,9 @@ private fun QrCameraPreview(
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FILL_CENTER
+            clipChildren = true
+            clipToPadding = true
+            clipToOutline = true
         }
     }
     val liveScanner = remember {
@@ -474,8 +479,24 @@ private fun QrCameraPreview(
     }
 
     AndroidView(
-        factory = { previewView },
-        modifier = Modifier.fillMaxSize()
+        factory = { ctx ->
+            android.widget.FrameLayout(ctx).apply {
+                clipChildren = true
+                clipToPadding = true
+                clipToOutline = true
+                (previewView.parent as? android.view.ViewGroup)?.removeView(previewView)
+                addView(
+                    previewView,
+                    android.widget.FrameLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
     )
 }
 

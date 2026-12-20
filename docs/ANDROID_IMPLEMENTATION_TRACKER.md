@@ -416,3 +416,20 @@ $adb = "C:\Users\HUNG PHAM\AppData\Local\Android\Sdk\platform-tools\adb.exe"
   - Debug APK: `E:\IoT\android\app\build\outputs\apk\debug\app-debug.apk` (**`45,228,637` bytes**, includes bundled ML Kit `libbarhopper_v3.so`).
   - Emulator `Pixel5_API30_Play` (`emulator-5560`): cold install & launch **`Status: ok` (`TotalTime: 6772ms`)**, graceful expired-refresh redirect (`401 Refresh token không hợp lệ`), `dumpsys package` verified `MlKitInitProvider` & declared permissions, **`0` crashes / `0` ANRs / `0` secret leaks in Logcat**.
   - **NOT_VERIFIED (awaiting test account & USB debugging):** Authenticated live `wss://` STOMP frames, `/telemetry/history` & `/attributes` live data rendering, CameraX QR scan on real hardware, and physical ESP32 BLE GATT handshake (no Android USB device visible in `adb devices -l` / `Get-PnpDevice` during this session; off-limits MuMu `emulator-5554` / `127.0.0.1:16384` untouched).
+
+### 8.1. Real-Device E2E Verification (`OPPO CPH2109`, Android 12 / SDK 31 / `arm64-v8a`) & Live Fixes (`2026-12-20`)
+
+- **Physical Test Target:** `ec33abab` (`OPPO CPH2109`, Android `12` / SDK `31`, `arm64-v8a`, `BLE=true`, `Camera=true`).
+- **SDK 31 Permission Audit (`dumpsys package`):** Strictly requests `CAMERA`, `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT`, `INTERNET`, `ACCESS_NETWORK_STATE` — **zero** `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` requested on Android 12+.
+- **3 Real-Device Bugs Caught & Fixed:**
+  1. `QrScannerDialog.kt`: Added `.clipToBounds()` + clipped `FrameLayout` wrapper around `PreviewView` (`clipChildren/clipToPadding/clipToOutline = true`) so `FILL_CENTER` `TextureView` cannot bleed over top/bottom bars in portrait or landscape.
+  2. `DeviceDetailViewModel.kt`: Pass explicit `keys` (`resolveHistoryKeysForDevice`) to `GET /devices/{deviceId}/telemetry/history` to work around a live Backend/ThingsBoard bug where omitting `keys` returns `series: {}`.
+  3. `DashboardViewModel.kt` / `DevicesViewModel.kt`: Automatically subscribe WebSocket STOMP when `ROLE_ADMIN` has `selectedHomeId == null` and a single home exists in `availableHomes`, eliminating misleading `"Chờ kết nối"` on initial load.
+- **Real-Device & Live Backend E2E Receipts (`PASS`):**
+  - Cold launch on `OPPO CPH2109`: `2086ms` (`PID 10379`), automatic **`Trực tiếp • WS`** (`WS OPEN (101) -> STOMP CONNECTED; resubscribing 4 topic(s)`).
+  - Live Kafka → STOMP stream verified receiving real `TELEMETRY` messages from `Node B An Ninh` (`3` live events in `12s` on `/topic/homes/1/telemetry`).
+  - Live `Node A Moi Truong` Detail: rendered **46 real server data points** (`12:26–13:25`, `Min: 5 lux / Max: 298 lux`) on `TelemetryHistoryChartCard` + all 18 `CLIENT_SCOPE` attributes (`BH1750`, `DHT11`, `firmware_version=1.2.0`, `mqtt_protocol=wss`, etc.).
+  - Live CameraX + bundled offline ML Kit (`Selected local version of com.google.mlkit.dynamite.barcode`, `CameraState{type=OPEN, error=null}`): crisp clipped top/bottom bars, flash button detected, viewfinder overlay verified visually.
+  - Live Android 12 BLE Scanner (`BluetoothLeScanner: onScannerRegistered() - status=0 scannerId=7`): starts & updates UI cleanly (`Đang tìm thiết bị SmartHome ESP32 gần đây…`).
+  - **`41 / 41` unit tests `PASS`**, **`0` crashes / `0` ANRs / `0` secret leaks** in real-device Logcat.
+  - **Still NOT_VERIFIED (awaiting physical ESP32 in BLE pairing mode + printed QR):** physical ESP32 GATT attestation/config push & physical QR scan recognition on actual hardware enclosure.

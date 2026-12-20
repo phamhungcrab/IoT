@@ -405,6 +405,7 @@ class DevicesViewModel(
                                 error = null
                             )
                         }
+                        syncRealtimeSubscription(activeHomeId)
                     }
                     is NetworkResult.Error -> {
                         _uiState.update {

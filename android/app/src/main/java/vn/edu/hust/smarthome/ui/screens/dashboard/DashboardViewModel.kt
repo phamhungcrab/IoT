@@ -427,6 +427,8 @@ class DashboardViewModel(
                                 lastSyncedLabel = currentTimeLabel()
                             )
                         }
+                        val wsTargetHomeId = selectedHome ?: effectiveAvailableHomes.singleOrNull()?.homeId
+                        syncRealtimeSubscription(wsTargetHomeId)
                     }
                     is NetworkResult.Error -> {
                         _uiState.update {

@@ -231,10 +231,12 @@ class DeviceDetailViewModel(
             _uiState.update { it.copy(isLoadingHistory = true, historyError = null) }
             val end = Instant.now()
             val start = end.minusMillis(range.durationMs)
+            val keysParam = resolveHistoryKeysForDevice(rawDevice ?: _uiState.value.device)
             try {
                 when (
                     val res = deviceRepository.getTelemetryHistory(
                         deviceId = deviceId,
+                        keys = keysParam,
                         startTsIso = start.toString(),
                         endTsIso = end.toString(),
                         intervalMs = range.intervalMs,
@@ -314,6 +316,7 @@ class DeviceDetailViewModel(
             try {
                 when (val res = deviceRepository.getDeviceDetail(deviceId)) {
                     is NetworkResult.Success -> {
+                        val hadDeviceBefore = rawDevice != null
                         rawDevice = res.data
                         val rooms = if (!silent || _uiState.value.availableRooms.isEmpty()) {
                             when (val rRes = homeRepository.getRooms(homeId = res.data.homeId, page = 0, size = 50)) {
@@ -332,6 +335,9 @@ class DeviceDetailViewModel(
                             )
                         }
                         syncRealtimeSubscription(res.data.homeId)
+                        if (!hadDeviceBefore && _uiState.value.telemetryHistory?.series.isNullOrEmpty()) {
+                            loadTelemetryHistory(_uiState.value.selectedHistoryRange)
+                        }
                     }
                     is NetworkResult.Error -> {
                         _uiState.update {
@@ -560,5 +566,24 @@ class DeviceDetailViewModel(
         historyJob?.cancel()
         attributesJob?.cancel()
         super.onCleared()
+    }
+
+    companion object {
+        internal fun resolveHistoryKeysForDevice(device: SmartDevice?): String {
+            val preferredNumeric = when (device?.deviceType) {
+                vn.edu.hust.smarthome.domain.model.DeviceType.ENVIRONMENT ->
+                    listOf("temperature_c", "humidity_pct", "light_lux", "light_raw")
+                vn.edu.hust.smarthome.domain.model.DeviceType.SECURITY ->
+                    listOf("servo_angle", "motion_detected", "alarm_on")
+                else ->
+                    listOf("temperature_c", "humidity_pct", "light_lux", "light_raw", "servo_angle")
+            }
+            val observedNumeric = device?.rawTelemetry?.entries.orEmpty()
+                .filter { (k, v) ->
+                    k != "uptime_ms" && (v.toDoubleOrNull() != null || v == "true" || v == "false")
+                }
+                .map { it.key }
+            return (preferredNumeric + observedNumeric).distinct().joinToString(",")
+        }
     }
 }

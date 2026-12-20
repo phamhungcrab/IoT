@@ -162,5 +162,10 @@ class TelemetryAndAttributesApiTest {
         )
         assertTrue(!scrubbed.contains("my-wifi-secret"))
         assertTrue(scrubbed.contains("\"<REDACTED>\""))
+
+        val defaultKeys = vn.edu.hust.smarthome.ui.screens.devicedetail.DeviceDetailViewModel
+            .resolveHistoryKeysForDevice(null)
+        assertTrue(defaultKeys.contains("temperature_c"))
+        assertTrue(defaultKeys.contains("light_lux"))
     }
 }
