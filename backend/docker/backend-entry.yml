@@ -24,6 +24,7 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       SERVER_PORT: ${SERVER_PORT}
+      TZ: Asia/Ho_Chi_Minh
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       TB_BASE_URL: ${TB_BASE_URL:-http://thingsboard-ce:8080}
       TB_API_KEY: ${TB_API_KEY}

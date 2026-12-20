@@ -20,7 +20,6 @@ spring:
   jackson:
     property-naming-strategy: SNAKE_CASE
     time-zone: Asia/Ho_Chi_Minh
-    date-format: yyyy-MM-dd'T'HH:mm:ss
 
   flyway:
     enabled: true

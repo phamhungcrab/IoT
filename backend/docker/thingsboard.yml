@@ -9,6 +9,8 @@ services:
     environment:
       POSTGRES_DB: thingsboard
       POSTGRES_PASSWORD: postgres
+      TZ: Asia/Ho_Chi_Minh
+      PGTZ: Asia/Ho_Chi_Minh
     volumes:
       - tb-postgres-data:/var/lib/postgresql
     networks:
@@ -35,6 +37,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://tb-postgres:5432/thingsboard
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: postgres
+      TZ: Asia/Ho_Chi_Minh
+      JAVA_OPTS: "-Duser.timezone=Asia/Ho_Chi_Minh"
     volumes:
       - tb-data:/data
       - tb-logs:/var/log/thingsboard

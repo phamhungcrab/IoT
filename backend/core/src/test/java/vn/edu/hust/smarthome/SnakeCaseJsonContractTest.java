@@ -304,28 +304,26 @@ class SnakeCaseJsonContractTest {
                     {
                       "name": "Villa",
                       "address": "Hanoi",
-                      "tb_customer_id": "tb-cust-1",
                       "admin_user_id": 2,
                       "member_user_ids": [3, 4]
                     }
                     """, CreateHomeRequest.class);
-            assertEquals("tb-cust-1", createHome.getTbCustomerId());
+            assertEquals("Villa", createHome.getName());
             assertEquals(2L, createHome.getAdminUserId());
             assertEquals(List.of(3L, 4L), createHome.getMemberUserIds());
             CreateHomeRequest createHomeCamel = mapper.readValue("""
-                    {"name":"Villa","tbCustomerId":"tb-cust-1","adminUserId":2,"memberUserIds":[3]}
+                    {"name":"Villa","adminUserId":2,"memberUserIds":[3]}
                     """, CreateHomeRequest.class);
-            assertNull(createHomeCamel.getTbCustomerId());
             assertNull(createHomeCamel.getAdminUserId());
             assertNull(createHomeCamel.getMemberUserIds());
 
             UpdateHomeRequest updateHome = mapper.readValue("""
-                    {"name":"Villa 2","tb_customer_id":"tb-2","admin_user_id":5}
+                    {"name":"Villa 2","admin_user_id":5}
                     """, UpdateHomeRequest.class);
-            assertEquals("tb-2", updateHome.getTbCustomerId());
+            assertEquals("Villa 2", updateHome.getName());
             assertEquals(5L, updateHome.getAdminUserId());
             assertNull(mapper.readValue("""
-                    {"tbCustomerId":"tb-2","adminUserId":5}
+                    {"adminUserId":5}
                     """, UpdateHomeRequest.class).getAdminUserId());
 
             AddHomeMemberRequest addMember = mapper.readValue("""
