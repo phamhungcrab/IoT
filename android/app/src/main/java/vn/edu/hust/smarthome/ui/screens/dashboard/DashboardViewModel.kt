@@ -26,13 +26,20 @@ import vn.edu.hust.smarthome.domain.model.HomeJoinRequest
 import vn.edu.hust.smarthome.domain.model.HomeMembership
 import vn.edu.hust.smarthome.domain.model.HomeRole
 import vn.edu.hust.smarthome.domain.model.JoinRequestStatus
+import vn.edu.hust.smarthome.domain.model.LiveLifecycleEvent
+import vn.edu.hust.smarthome.domain.model.LiveSecurityAlertEvent
+import vn.edu.hust.smarthome.domain.model.LiveTelemetryEvent
+import vn.edu.hust.smarthome.domain.model.RealtimeConnectionState
 import vn.edu.hust.smarthome.domain.model.RoomInfo
 import vn.edu.hust.smarthome.domain.model.SessionState
 import vn.edu.hust.smarthome.domain.model.SmartDevice
 import vn.edu.hust.smarthome.domain.model.UserProfile
+import vn.edu.hust.smarthome.domain.model.applyLiveLifecycle
+import vn.edu.hust.smarthome.domain.model.applyLiveTelemetry
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.DeviceRepository
 import vn.edu.hust.smarthome.domain.repository.HomeRepository
+import vn.edu.hust.smarthome.domain.repository.RealtimeRepository
 
 data class DashboardLiveSummary(
     val totalDevices: Int = 0,
@@ -59,6 +66,8 @@ data class DashboardUiState(
     val error: AppError? = null,
     val canRetry: Boolean = true,
     val lastSyncedLabel: String? = null,
+    val wsConnectionState: RealtimeConnectionState = RealtimeConnectionState.DISCONNECTED,
+    val liveAlerts: List<LiveSecurityAlertEvent> = emptyList(),
     val snackbarMessage: String? = null
 )
 
@@ -66,6 +75,7 @@ class DashboardViewModel(
     private val authRepository: AuthRepository,
     private val homeRepository: HomeRepository,
     private val deviceRepository: DeviceRepository,
+    private val realtimeRepository: RealtimeRepository? = null,
     initialMutationVersion: Int = 0
 ) : ViewModel() {
 
@@ -74,12 +84,16 @@ class DashboardViewModel(
 
     private var rawDevices: List<SmartDevice> = emptyList()
     private var rawTotalElements: Int = 0
+    private var apiRoomsCache: List<RoomInfo> = emptyList()
     private var liveTickerJob: Job? = null
     private var loadJob: Job? = null
+    private var wsSubscriptionJob: Job? = null
+    private var observedHomeId: Long? = null
     private var lastSyncedMutationVersion: Int = initialMutationVersion
 
     init {
         observeSession()
+        observeRealtimeStreams()
         startLiveTicker()
     }
 
@@ -96,6 +110,7 @@ class DashboardViewModel(
                 .collect { authPair ->
                     if (authPair == null) {
                         stopLiveTicker()
+                        stopRealtimeSubscription()
                         loadJob?.cancel()
                         return@collect
                     }
@@ -123,17 +138,115 @@ class DashboardViewModel(
                         (activeHome != null && activeHome.homeRole.isHomeAdmin) ||
                         (effectiveHomeId != null && user.canControlDevice(effectiveHomeId))
 
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { prev ->
+                        prev.copy(
                             user = user,
-                            availableHomes = if (user.isSystemAdmin) it.availableHomes else user.homes,
+                            availableHomes = if (user.isSystemAdmin) prev.availableHomes else user.homes,
                             selectedHomeId = effectiveHomeId,
                             activeHomeName = homeName,
-                            isHomeownerRole = isHomeowner
+                            isHomeownerRole = isHomeowner,
+                            liveAlerts = if (prev.selectedHomeId == effectiveHomeId) prev.liveAlerts else emptyList()
                         )
                     }
+                    syncRealtimeSubscription(effectiveHomeId)
                     loadDashboardDevices(silent = false)
                 }
+        }
+    }
+
+    private fun observeRealtimeStreams() {
+        val rt = realtimeRepository ?: return
+        viewModelScope.launch {
+            rt.connectionState.collect { connState ->
+                _uiState.update { it.copy(wsConnectionState = connState) }
+            }
+        }
+        viewModelScope.launch {
+            rt.telemetryEvents.collect(::applyLiveTelemetryEvent)
+        }
+        viewModelScope.launch {
+            rt.lifecycleEvents.collect(::applyLiveLifecycleEvent)
+        }
+        viewModelScope.launch {
+            rt.alertEvents.collect(::appendLiveAlertEvent)
+        }
+    }
+
+    private fun syncRealtimeSubscription(homeId: Long?) {
+        val rt = realtimeRepository ?: return
+        if (!_uiState.value.autoRefreshEnabled || homeId == null) {
+            stopRealtimeSubscription()
+            return
+        }
+        if (observedHomeId == homeId && wsSubscriptionJob?.isActive == true) {
+            return
+        }
+        wsSubscriptionJob?.cancel()
+        observedHomeId = homeId
+        wsSubscriptionJob = viewModelScope.launch {
+            rt.observeHome(homeId).collect {}
+        }
+    }
+
+    private fun stopRealtimeSubscription() {
+        wsSubscriptionJob?.cancel()
+        wsSubscriptionJob = null
+        observedHomeId = null
+    }
+
+    private fun applyLiveTelemetryEvent(event: LiveTelemetryEvent) {
+        val activeHome = _uiState.value.selectedHomeId
+        if (activeHome != null && event.homeId != activeHome) return
+        val index = rawDevices.indexOfFirst { it.id == event.deviceId }
+        if (index < 0) return
+        val updatedList = rawDevices.toMutableList()
+        updatedList[index] = updatedList[index].applyLiveTelemetry(event)
+        rawDevices = updatedList
+        val projected = deviceRepository.effectiveDevices(rawDevices)
+        _uiState.update {
+            it.copy(
+                devices = projected,
+                summary = computeLiveSummary(projected, rawTotalElements),
+                rooms = mergeRoomsWithDevices(apiRoomsCache, projected),
+                lastSyncedLabel = currentTimeLabel()
+            )
+        }
+    }
+
+    private fun applyLiveLifecycleEvent(event: LiveLifecycleEvent) {
+        val activeHome = _uiState.value.selectedHomeId
+        if (activeHome != null && event.homeId != activeHome) return
+        val index = rawDevices.indexOfFirst { it.id == event.deviceId }
+        if (index < 0) return
+        val updatedList = rawDevices.toMutableList()
+        updatedList[index] = updatedList[index].applyLiveLifecycle(event)
+        rawDevices = updatedList
+        val projected = deviceRepository.effectiveDevices(rawDevices)
+        _uiState.update {
+            it.copy(
+                devices = projected,
+                summary = computeLiveSummary(projected, rawTotalElements),
+                rooms = mergeRoomsWithDevices(apiRoomsCache, projected),
+                lastSyncedLabel = currentTimeLabel()
+            )
+        }
+    }
+
+    private fun appendLiveAlertEvent(event: LiveSecurityAlertEvent) {
+        val activeHome = _uiState.value.selectedHomeId
+        if (activeHome != null && event.homeId != activeHome) return
+        _uiState.update { state ->
+            val deduped = state.liveAlerts.filterNot { it.localId == event.localId }
+            state.copy(
+                liveAlerts = (listOf(event) + deduped).take(MAX_SESSION_ALERTS),
+                snackbarMessage = "Cảnh báo an ninh: ${event.message}"
+            )
+        }
+    }
+
+    fun dismissAlert(localId: String) {
+        _uiState.update { state ->
+            state.copy(liveAlerts = state.liveAlerts.filterNot { it.localId == localId })
         }
     }
 
@@ -144,6 +257,10 @@ class DashboardViewModel(
                 delay(5_000L)
                 val state = _uiState.value
                 if (!state.autoRefreshEnabled || state.user == null) continue
+                // Skip HTTP polling when WebSocket STOMP is actively connected
+                if (realtimeRepository != null && state.wsConnectionState == RealtimeConnectionState.CONNECTED) {
+                    continue
+                }
                 loadDashboardDevices(silent = true)
             }
         }
@@ -171,6 +288,7 @@ class DashboardViewModel(
 
     fun toggleAutoRefresh(enabled: Boolean) {
         _uiState.update { it.copy(autoRefreshEnabled = enabled) }
+        syncRealtimeSubscription(if (enabled) _uiState.value.selectedHomeId else null)
     }
 
     fun refreshProfileAndDevices() {
@@ -281,6 +399,7 @@ class DashboardViewModel(
                     is NetworkResult.Success -> {
                         rawDevices = res.data.items.distinctBy { it.id }
                         rawTotalElements = res.data.totalElements.toInt()
+                        apiRoomsCache = apiRooms
                         val projected = deviceRepository.effectiveDevices(rawDevices)
                         val canCtrlAny = user.isSystemAdmin ||
                             projected.any { user.canControlHomeownerSecurity(it.homeId) } ||
@@ -389,7 +508,12 @@ class DashboardViewModel(
 
     override fun onCleared() {
         stopLiveTicker()
+        stopRealtimeSubscription()
         loadJob?.cancel()
         super.onCleared()
+    }
+
+    companion object {
+        private const val MAX_SESSION_ALERTS = 20
     }
 }

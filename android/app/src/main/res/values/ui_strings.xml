@@ -37,7 +37,7 @@
     <!-- Device Detail Deferred Notices -->
     <string name="ui_device_offline_banner">Thiết bị đang ngoại tuyến. Số liệu mới sẽ hiển thị ngay khi thiết bị kết nối lại.</string>
     <string name="ui_control_pending_backend">Đang chờ máy chủ mở API điều khiển thiết bị</string>
-    <string name="ui_history_7d_pending_backend">Biểu đồ lịch sử 7 ngày sẽ hiển thị khi máy chủ mở API lịch sử.</string>
+    <string name="ui_history_7d_pending_backend">Chưa có dữ liệu lịch sử cho khoảng thời gian này.</string>
     <string name="ui_security_member_view_only">Chỉ Chủ nhà mới có quyền thay đổi chế độ bảo vệ và điều khiển cửa.</string>
 
     <!-- Common Actions -->

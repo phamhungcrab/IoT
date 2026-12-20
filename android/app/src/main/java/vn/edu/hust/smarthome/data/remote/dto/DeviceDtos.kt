@@ -103,6 +103,8 @@ data class ProvisionedDeviceCredentialsResponseDto(
     val mqttHost: String = "",
     @SerialName("mqtt_port")
     val mqttPort: Int = 8883,
+    @SerialName("mqtt_scheme")
+    val mqttScheme: String? = null,
     @SerialName("access_token")
     val accessToken: String = ""
 )
@@ -121,4 +123,44 @@ data class RotateDeviceTokenResponseDto(
     val accessToken: String = "",
     @SerialName("rotated_at")
     val rotatedAt: String? = null
+)
+
+@Serializable
+data class TelemetryPointResponseDto(
+    val ts: String,
+    val value: kotlinx.serialization.json.JsonElement? = null
+)
+
+@Serializable
+data class TelemetryHistoryResponseDto(
+    @SerialName("device_id")
+    val deviceId: String = "",
+    @SerialName("tb_device_id")
+    val tbDeviceId: String = "",
+    @SerialName("start_ts")
+    val startTs: String = "",
+    @SerialName("end_ts")
+    val endTs: String = "",
+    val agg: String = "NONE",
+    @SerialName("interval_ms")
+    val intervalMs: Long? = null,
+    val series: Map<String, List<TelemetryPointResponseDto>> = emptyMap()
+)
+
+@Serializable
+data class DeviceLatestTelemetryResponseDto(
+    @SerialName("device_id")
+    val deviceId: String = "",
+    val source: String = "",
+    @SerialName("last_telemetry_ts")
+    val lastTelemetryTs: String? = null,
+    val values: JsonObject? = null
+)
+
+@Serializable
+data class DeviceAttributesResponseDto(
+    @SerialName("device_id")
+    val deviceId: String = "",
+    val scope: String = "CLIENT_SCOPE",
+    val attributes: JsonObject? = null
 )

@@ -13,29 +13,47 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import vn.edu.hust.smarthome.core.ble.BleProvisionSession
+import vn.edu.hust.smarthome.core.ble.BleProvisioningClient
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.core.result.NetworkResult
+import vn.edu.hust.smarthome.domain.model.BleDiscoveredDevice
+import vn.edu.hust.smarthome.domain.model.BleProvisionConfigPayload
+import vn.edu.hust.smarthome.domain.model.BleProvisionPhase
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
 import vn.edu.hust.smarthome.domain.model.DerivedRoomSummary
+import vn.edu.hust.smarthome.domain.model.DeviceQrPayload
 import vn.edu.hust.smarthome.domain.model.DeviceQueryFilter
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.HomeMembership
 import vn.edu.hust.smarthome.domain.model.HomeRole
+import vn.edu.hust.smarthome.domain.model.LiveLifecycleEvent
+import vn.edu.hust.smarthome.domain.model.LiveTelemetryEvent
 import vn.edu.hust.smarthome.domain.model.ProvisionedDeviceCredentials
+import vn.edu.hust.smarthome.domain.model.RealtimeConnectionState
 import vn.edu.hust.smarthome.domain.model.RegisterX509DeviceInput
 import vn.edu.hust.smarthome.domain.model.RoomInfo
 import vn.edu.hust.smarthome.domain.model.SessionState
 import vn.edu.hust.smarthome.domain.model.SmartDevice
 import vn.edu.hust.smarthome.domain.model.UserProfile
+import vn.edu.hust.smarthome.domain.model.applyLiveLifecycle
+import vn.edu.hust.smarthome.domain.model.applyLiveTelemetry
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.DeviceRepository
 import vn.edu.hust.smarthome.domain.repository.HomeRepository
+import vn.edu.hust.smarthome.domain.repository.RealtimeRepository
+
+enum class ProvisionMode { BLE, MANUAL }
 
 data class ProvisionWizardState(
     val isOpen: Boolean = false,
+    val mode: ProvisionMode = ProvisionMode.BLE,
     val step: Int = 1,
     val targetHomeId: Long? = null,
     val serialNumber: String = "",
+    val scannedModelCode: String? = null,
+    val scannedCertSerialHex: String? = null,
+    val isQrScannerOpen: Boolean = false,
     val nonce: String = "",
     val expiresInSeconds: Long = 180L,
     val isRequestingChallenge: Boolean = false,
@@ -47,10 +65,27 @@ data class ProvisionWizardState(
     val signature: String = "",
     val showManualFields: Boolean = false,
     val isRegistering: Boolean = false,
+    val blePhase: BleProvisionPhase = BleProvisionPhase.IDLE,
+    val bleStatusMessage: String? = null,
+    val bleDiscoveredDevices: List<BleDiscoveredDevice> = emptyList(),
+    val bleConnectedDevice: BleDiscoveredDevice? = null,
+    val wifiSsid: String = "",
+    val wifiPassword: String = "",
     val errorMessage: String? = null
 ) {
     val hasParsedCompletePayload: Boolean
         get() = nonce.isNotBlank() && deviceCert.isNotBlank() && signature.isNotBlank()
+
+    val isBleBusy: Boolean
+        get() = blePhase in setOf(
+            BleProvisionPhase.SCANNING,
+            BleProvisionPhase.CONNECTING,
+            BleProvisionPhase.READING_CERTS,
+            BleProvisionPhase.SIGNING_NONCE,
+            BleProvisionPhase.REGISTERING_BACKEND,
+            BleProvisionPhase.WRITING_CONFIG,
+            BleProvisionPhase.WAITING_REBOOT
+        )
 }
 
 data class DevicesUiState(
@@ -74,6 +109,7 @@ data class DevicesUiState(
     val loadMoreError: AppError? = null,
     val provisionWizard: ProvisionWizardState = ProvisionWizardState(),
     val issuedCredentials: Pair<String, ProvisionedDeviceCredentials>? = null,
+    val wsConnectionState: RealtimeConnectionState = RealtimeConnectionState.DISCONNECTED,
     val snackbarMessage: String? = null
 ) {
     val hasActiveFilters: Boolean
@@ -97,6 +133,8 @@ class DevicesViewModel(
     private val authRepository: AuthRepository,
     private val homeRepository: HomeRepository,
     private val deviceRepository: DeviceRepository,
+    private val realtimeRepository: RealtimeRepository? = null,
+    private val bleProvisioningClient: BleProvisioningClient? = null,
     initialRoomId: Long? = null,
     initialMutationVersion: Int = 0,
     private val onDeviceMutated: () -> Unit = {}
@@ -109,9 +147,15 @@ class DevicesViewModel(
     private var searchDebounceJob: Job? = null
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
+    private var wsSubscriptionJob: Job? = null
+    private var observedHomeId: Long? = null
+    private var bleScanJob: Job? = null
+    private var bleActionJob: Job? = null
+    private var activeBleSession: BleProvisionSession? = null
     private var lastSyncedMutationVersion: Int = initialMutationVersion
 
     init {
+        observeRealtimeStreams()
         viewModelScope.launch {
             authRepository.sessionState
                 .map { state ->
@@ -123,6 +167,8 @@ class DevicesViewModel(
                 .distinctUntilChanged()
                 .collect { pair ->
                     if (pair == null) {
+                        stopRealtimeSubscription()
+                        cleanupBleResources()
                         loadJob?.cancel()
                         loadMoreJob?.cancel()
                         return@collect
@@ -142,9 +188,69 @@ class DevicesViewModel(
                             selectedHomeId = effectiveHomeId
                         )
                     }
+                    syncRealtimeSubscription(effectiveHomeId)
                     loadFirstPage()
                 }
         }
+    }
+
+    private fun observeRealtimeStreams() {
+        val rt = realtimeRepository ?: return
+        viewModelScope.launch {
+            rt.connectionState.collect { connState ->
+                _uiState.update { it.copy(wsConnectionState = connState) }
+            }
+        }
+        viewModelScope.launch {
+            rt.telemetryEvents.collect(::applyLiveTelemetryEvent)
+        }
+        viewModelScope.launch {
+            rt.lifecycleEvents.collect(::applyLiveLifecycleEvent)
+        }
+    }
+
+    private fun syncRealtimeSubscription(homeId: Long?) {
+        val rt = realtimeRepository ?: return
+        if (homeId == null) {
+            stopRealtimeSubscription()
+            return
+        }
+        if (observedHomeId == homeId && wsSubscriptionJob?.isActive == true) return
+        wsSubscriptionJob?.cancel()
+        observedHomeId = homeId
+        wsSubscriptionJob = viewModelScope.launch {
+            rt.observeHome(homeId).collect {}
+        }
+    }
+
+    private fun stopRealtimeSubscription() {
+        wsSubscriptionJob?.cancel()
+        wsSubscriptionJob = null
+        observedHomeId = null
+    }
+
+    private fun applyLiveTelemetryEvent(event: LiveTelemetryEvent) {
+        val activeHome = _uiState.value.selectedHomeId
+        if (activeHome != null && event.homeId != activeHome) return
+        val idx = rawDevices.indexOfFirst { it.id == event.deviceId }
+        if (idx < 0) return
+        val copy = rawDevices.toMutableList()
+        copy[idx] = copy[idx].applyLiveTelemetry(event)
+        rawDevices = copy
+        val visible = deviceRepository.effectiveDevices(rawDevices)
+        _uiState.update { it.copy(devices = visible) }
+    }
+
+    private fun applyLiveLifecycleEvent(event: LiveLifecycleEvent) {
+        val activeHome = _uiState.value.selectedHomeId
+        if (activeHome != null && event.homeId != activeHome) return
+        val idx = rawDevices.indexOfFirst { it.id == event.deviceId }
+        if (idx < 0) return
+        val copy = rawDevices.toMutableList()
+        copy[idx] = copy[idx].applyLiveLifecycle(event)
+        rawDevices = copy
+        val visible = deviceRepository.effectiveDevices(rawDevices)
+        _uiState.update { it.copy(devices = visible) }
     }
 
     fun applyExternalRoomFilter(roomId: Long?) {
@@ -419,7 +525,366 @@ class DevicesViewModel(
     }
 
     fun closeProvisionWizard() {
+        cleanupBleResources()
         _uiState.update { it.copy(provisionWizard = ProvisionWizardState(isOpen = false)) }
+    }
+
+    fun setWizardMode(mode: ProvisionMode) {
+        if (_uiState.value.provisionWizard.mode == mode) return
+        if (mode == ProvisionMode.MANUAL) {
+            stopBleScan()
+        }
+        _uiState.update {
+            it.copy(
+                provisionWizard = it.provisionWizard.copy(
+                    mode = mode,
+                    errorMessage = null
+                )
+            )
+        }
+    }
+
+    fun setQrScannerOpen(open: Boolean) {
+        _uiState.update {
+            it.copy(provisionWizard = it.provisionWizard.copy(isQrScannerOpen = open))
+        }
+    }
+
+    fun onQrPayloadScanned(payload: DeviceQrPayload) {
+        _uiState.update { state ->
+            val currentName = state.provisionWizard.deviceName
+            state.copy(
+                provisionWizard = state.provisionWizard.copy(
+                    isQrScannerOpen = false,
+                    serialNumber = payload.serialNumber,
+                    scannedModelCode = payload.modelCode,
+                    scannedCertSerialHex = payload.certSerialHex,
+                    deviceName = currentName.ifBlank { payload.serialNumber },
+                    errorMessage = null
+                ),
+                snackbarMessage = "Đã quét mã QR: ${payload.serialNumber}"
+            )
+        }
+    }
+
+    fun updateWizardWifiSsid(ssid: String) {
+        _uiState.update {
+            it.copy(provisionWizard = it.provisionWizard.copy(wifiSsid = ssid, errorMessage = null))
+        }
+    }
+
+    fun updateWizardWifiPassword(password: String) {
+        _uiState.update {
+            it.copy(provisionWizard = it.provisionWizard.copy(wifiPassword = password, errorMessage = null))
+        }
+    }
+
+    fun startBleScan() {
+        val ble = bleProvisioningClient ?: run {
+            _uiState.update {
+                it.copy(
+                    provisionWizard = it.provisionWizard.copy(
+                        blePhase = BleProvisionPhase.ERROR,
+                        bleStatusMessage = "Dịch vụ BLE chưa khả dụng trên phiên bản này."
+                    )
+                )
+            }
+            return
+        }
+        stopBleScan()
+        _uiState.update {
+            it.copy(
+                provisionWizard = it.provisionWizard.copy(
+                    blePhase = BleProvisionPhase.SCANNING,
+                    bleStatusMessage = "Đang tìm thiết bị SmartHome ESP32 gần đây…",
+                    bleDiscoveredDevices = emptyList(),
+                    errorMessage = null
+                )
+            )
+        }
+        bleScanJob = viewModelScope.launch {
+            try {
+                ble.scanDevices(timeoutMs = 12_000L).collect { list ->
+                    _uiState.update {
+                        it.copy(
+                            provisionWizard = it.provisionWizard.copy(
+                                bleDiscoveredDevices = list
+                            )
+                        )
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        provisionWizard = it.provisionWizard.copy(
+                            blePhase = BleProvisionPhase.ERROR,
+                            bleStatusMessage = t.message ?: "Không thể quét Bluetooth.",
+                            errorMessage = t.message
+                        )
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            delay(12_000L)
+            if (_uiState.value.provisionWizard.blePhase == BleProvisionPhase.SCANNING) {
+                stopBleScan()
+                val foundCount = _uiState.value.provisionWizard.bleDiscoveredDevices.size
+                _uiState.update {
+                    it.copy(
+                        provisionWizard = it.provisionWizard.copy(
+                            blePhase = if (foundCount > 0) BleProvisionPhase.IDLE else BleProvisionPhase.ERROR,
+                            bleStatusMessage = if (foundCount > 0) {
+                                "Đã tìm thấy $foundCount thiết bị ESP32."
+                            } else {
+                                "Không tìm thấy thiết bị SmartHome- nào quanh đây. Hãy kiểm tra mạch đang bật chế độ cài đặt BLE."
+                            }
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun stopBleScan() {
+        bleScanJob?.cancel()
+        bleScanJob = null
+        if (_uiState.value.provisionWizard.blePhase == BleProvisionPhase.SCANNING) {
+            _uiState.update {
+                it.copy(provisionWizard = it.provisionWizard.copy(blePhase = BleProvisionPhase.IDLE))
+            }
+        }
+    }
+
+    fun connectAndAttestBle(target: BleDiscoveredDevice) {
+        val ble = bleProvisioningClient ?: return
+        val homeId = _uiState.value.provisionWizard.targetHomeId ?: return
+        stopBleScan()
+        bleActionJob?.cancel()
+        bleActionJob = viewModelScope.launch {
+            try {
+                runCatching { activeBleSession?.close() }
+                activeBleSession = null
+
+                _uiState.update {
+                    it.copy(
+                        provisionWizard = it.provisionWizard.copy(
+                            blePhase = BleProvisionPhase.CONNECTING,
+                            bleStatusMessage = "Đang kết nối ${target.name}…",
+                            errorMessage = null
+                        )
+                    )
+                }
+                val session = ble.connect(target.address)
+                activeBleSession = session
+
+                _uiState.update {
+                    it.copy(
+                        provisionWizard = it.provisionWizard.copy(
+                            blePhase = BleProvisionPhase.READING_CERTS,
+                            bleStatusMessage = "Đang đọc thông tin & chứng chỉ X.509…",
+                            bleConnectedDevice = target
+                        )
+                    )
+                }
+                val info = session.readDeviceInfo()
+                _uiState.update { state ->
+                    state.copy(
+                        provisionWizard = state.provisionWizard.copy(
+                            serialNumber = info.serialNumber,
+                            scannedModelCode = info.modelCode.ifBlank { state.provisionWizard.scannedModelCode },
+                            deviceName = state.provisionWizard.deviceName.ifBlank { info.serialNumber },
+                            bleStatusMessage = "Đang xin mã xác thực từ máy chủ cho ${info.serialNumber}…"
+                        )
+                    )
+                }
+
+                val challengeRes = deviceRepository.requestProvisionChallenge(
+                    homeId = homeId,
+                    serialNumber = info.serialNumber
+                )
+                val challenge = when (challengeRes) {
+                    is NetworkResult.Success -> challengeRes.data
+                    is NetworkResult.Error -> {
+                        throw IllegalStateException(challengeRes.error.userMessage)
+                    }
+                }
+
+                _uiState.update {
+                    it.copy(
+                        provisionWizard = it.provisionWizard.copy(
+                            nonce = challenge.nonce,
+                            expiresInSeconds = challenge.expiresInSeconds,
+                            blePhase = BleProvisionPhase.SIGNING_NONCE,
+                            bleStatusMessage = "ESP32 đang ký mã xác thực ECDSA…"
+                        )
+                    )
+                }
+                val attestation = session.readCertificatesAndSignNonce(info, challenge.nonce)
+                _uiState.update { state ->
+                    state.copy(
+                        provisionWizard = state.provisionWizard.copy(
+                            step = 2,
+                            nonce = challenge.nonce,
+                            deviceCert = attestation.deviceCertBase64,
+                            intermediateCert = attestation.intermediateCertBase64,
+                            signature = attestation.signatureBase64,
+                            blePhase = BleProvisionPhase.IDLE,
+                            bleStatusMessage = "Đã xác thực X.509 thành công!",
+                            errorMessage = null
+                        )
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                runCatching { activeBleSession?.close() }
+                activeBleSession = null
+                _uiState.update {
+                    it.copy(
+                        provisionWizard = it.provisionWizard.copy(
+                            blePhase = BleProvisionPhase.ERROR,
+                            bleStatusMessage = t.message ?: "Kết nối/xác thực BLE thất bại.",
+                            errorMessage = t.message ?: "Kết nối/xác thực BLE thất bại."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun registerAndSendBleConfig() {
+        val wiz = _uiState.value.provisionWizard
+        val homeId = wiz.targetHomeId ?: return
+        val ble = bleProvisioningClient ?: return
+        val targetDevice = wiz.bleConnectedDevice ?: return
+        if (wiz.isRegistering || wiz.isBleBusy) return
+
+        val trimmedName = wiz.deviceName.trim()
+        val trimmedSsid = wiz.wifiSsid.trim()
+        if (trimmedName.isEmpty() || trimmedName.length > 120) {
+            _uiState.update {
+                it.copy(provisionWizard = wiz.copy(errorMessage = "Tên thiết bị phải từ 1–120 ký tự."))
+            }
+            return
+        }
+        if (trimmedSsid.isEmpty()) {
+            _uiState.update {
+                it.copy(provisionWizard = wiz.copy(errorMessage = "Vui lòng nhập tên mạng Wi-Fi (SSID)."))
+            }
+            return
+        }
+        if (!wiz.hasParsedCompletePayload) {
+            _uiState.update {
+                it.copy(provisionWizard = wiz.copy(errorMessage = "Chưa có dữ liệu xác thực X.509 từ thiết bị."))
+            }
+            return
+        }
+
+        bleActionJob?.cancel()
+        bleActionJob = viewModelScope.launch {
+            var issuedCreds: ProvisionedDeviceCredentials? = null
+            try {
+                _uiState.update {
+                    it.copy(
+                        provisionWizard = it.provisionWizard.copy(
+                            isRegistering = true,
+                            blePhase = BleProvisionPhase.REGISTERING_BACKEND,
+                            bleStatusMessage = "Đang đăng ký thiết bị với máy chủ…",
+                            errorMessage = null
+                        )
+                    )
+                }
+                val regRes = deviceRepository.registerDeviceX509(
+                    homeId = homeId,
+                    input = RegisterX509DeviceInput(
+                        deviceName = trimmedName,
+                        roomId = wiz.selectedRoomId,
+                        nonce = wiz.nonce.trim(),
+                        deviceCert = wiz.deviceCert.trim(),
+                        intermediateCert = wiz.intermediateCert.trim().takeIf { it.isNotEmpty() },
+                        signature = wiz.signature.trim()
+                    )
+                )
+                val creds = when (regRes) {
+                    is NetworkResult.Success -> regRes.data
+                    is NetworkResult.Error -> throw IllegalStateException(regRes.error.userMessage)
+                }
+                issuedCreds = creds
+
+                _uiState.update {
+                    it.copy(
+                        provisionWizard = it.provisionWizard.copy(
+                            isRegistering = false,
+                            blePhase = BleProvisionPhase.WRITING_CONFIG,
+                            bleStatusMessage = "Đang nạp Wi-Fi & MQTT vào ESP32 qua BLE…"
+                        )
+                    )
+                }
+                val session = activeBleSession ?: ble.connect(targetDevice.address).also {
+                    activeBleSession = it
+                }
+                val status = session.writeProvisionConfigAndWaitStatus(
+                    BleProvisionConfigPayload(
+                        deviceName = trimmedName,
+                        wifiSsid = trimmedSsid,
+                        wifiPassword = wiz.wifiPassword,
+                        mqttHost = creds.mqttHost,
+                        mqttPort = creds.mqttPort,
+                        accessToken = creds.accessToken
+                    )
+                )
+                runCatching { session.close() }
+                activeBleSession = null
+                _uiState.update {
+                    it.copy(
+                        provisionWizard = ProvisionWizardState(isOpen = false),
+                        snackbarMessage = "Đã cài đặt \"$trimmedName\" qua BLE ($status). Thiết bị đang khởi động lại!"
+                    )
+                }
+                onDeviceMutated()
+                loadFirstPage()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                runCatching { activeBleSession?.close() }
+                activeBleSession = null
+                if (issuedCreds != null) {
+                    // Registered on backend, BLE push failed — surface credentials dialog so user never loses token
+                    _uiState.update {
+                        it.copy(
+                            provisionWizard = ProvisionWizardState(isOpen = false),
+                            issuedCredentials = trimmedName to issuedCreds,
+                            snackbarMessage = "Đã đăng ký trên máy chủ nhưng nạp BLE lỗi: ${t.message}"
+                        )
+                    }
+                    onDeviceMutated()
+                    loadFirstPage()
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            provisionWizard = it.provisionWizard.copy(
+                                isRegistering = false,
+                                blePhase = BleProvisionPhase.ERROR,
+                                bleStatusMessage = t.message ?: "Không thể hoàn tất cài đặt BLE.",
+                                errorMessage = t.message ?: "Không thể hoàn tất cài đặt BLE."
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun cleanupBleResources() {
+        bleScanJob?.cancel()
+        bleScanJob = null
+        bleActionJob?.cancel()
+        bleActionJob = null
+        runCatching { activeBleSession?.close() }
+        activeBleSession = null
     }
 
     fun selectWizardTargetHome(homeId: Long) {
@@ -680,6 +1145,8 @@ class DevicesViewModel(
     }
 
     override fun onCleared() {
+        stopRealtimeSubscription()
+        cleanupBleResources()
         searchDebounceJob?.cancel()
         loadJob?.cancel()
         loadMoreJob?.cancel()

@@ -2,6 +2,7 @@ package vn.edu.hust.smarthome.ui.screens.devicedetail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -13,16 +14,27 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.core.result.NetworkResult
+import vn.edu.hust.smarthome.domain.model.DeviceScopeAttributes
+import vn.edu.hust.smarthome.domain.model.DeviceTelemetryHistory
+import vn.edu.hust.smarthome.domain.model.LiveLifecycleEvent
+import vn.edu.hust.smarthome.domain.model.LiveTelemetryEvent
 import vn.edu.hust.smarthome.domain.model.PatchDeviceInput
+import vn.edu.hust.smarthome.domain.model.RealtimeConnectionState
 import vn.edu.hust.smarthome.domain.model.RoomInfo
 import vn.edu.hust.smarthome.domain.model.RotatedDeviceToken
 import vn.edu.hust.smarthome.domain.model.SessionState
 import vn.edu.hust.smarthome.domain.model.SmartDevice
+import vn.edu.hust.smarthome.domain.model.TelemetryAttributeScope
+import vn.edu.hust.smarthome.domain.model.TelemetryHistoryAgg
 import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
 import vn.edu.hust.smarthome.domain.model.UserProfile
+import vn.edu.hust.smarthome.domain.model.applyLiveLifecycle
+import vn.edu.hust.smarthome.domain.model.applyLiveTelemetry
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.DeviceRepository
 import vn.edu.hust.smarthome.domain.repository.HomeRepository
+import vn.edu.hust.smarthome.domain.repository.RealtimeRepository
+import vn.edu.hust.smarthome.ui.components.TelemetryHistoryRange
 
 data class RenameAndMoveDialogState(
     val isOpen: Boolean = false,
@@ -49,6 +61,15 @@ data class DeviceDetailUiState(
     val showDeleteDeviceConfirm: Boolean = false,
     val isDeletingDevice: Boolean = false,
     val isDeleted: Boolean = false,
+    val wsConnectionState: RealtimeConnectionState = RealtimeConnectionState.DISCONNECTED,
+    val selectedHistoryRange: TelemetryHistoryRange = TelemetryHistoryRange.ONE_HOUR,
+    val telemetryHistory: DeviceTelemetryHistory? = null,
+    val isLoadingHistory: Boolean = false,
+    val historyError: String? = null,
+    val selectedAttributeScope: TelemetryAttributeScope = TelemetryAttributeScope.CLIENT_SCOPE,
+    val scopeAttributes: DeviceScopeAttributes? = null,
+    val isLoadingAttributes: Boolean = false,
+    val attributesError: String? = null,
     val snackbarMessage: String? = null
 ) {
     val canControlEnvironment: Boolean
@@ -69,6 +90,7 @@ class DeviceDetailViewModel(
     private val authRepository: AuthRepository,
     private val homeRepository: HomeRepository,
     private val deviceRepository: DeviceRepository,
+    private val realtimeRepository: RealtimeRepository? = null,
     private val onDeviceMutated: () -> Unit = {}
 ) : ViewModel() {
 
@@ -81,17 +103,78 @@ class DeviceDetailViewModel(
     private var rawDevice: SmartDevice? = null
     private var liveTickerJob: Job? = null
     private var loadJob: Job? = null
+    private var historyJob: Job? = null
+    private var attributesJob: Job? = null
+    private var wsSubscriptionJob: Job? = null
+    private var subscribedHomeId: Long? = null
 
     init {
         viewModelScope.launch {
             authRepository.sessionState.collect { state ->
                 val user = (state as? SessionState.Authenticated)?.user
                 _uiState.update { it.copy(user = user) }
+                if (user == null) {
+                    stopRealtimeSubscription()
+                }
             }
         }
 
+        observeRealtimeStreams()
         refreshDeviceDetail(silent = false)
+        loadTelemetryHistory(_uiState.value.selectedHistoryRange)
+        loadDeviceAttributes(_uiState.value.selectedAttributeScope)
         startLiveTicker()
+    }
+
+    private fun observeRealtimeStreams() {
+        val rt = realtimeRepository ?: return
+        viewModelScope.launch {
+            rt.connectionState.collect { connState ->
+                _uiState.update { it.copy(wsConnectionState = connState) }
+            }
+        }
+        viewModelScope.launch {
+            rt.telemetryEvents.collect(::handleLiveTelemetry)
+        }
+        viewModelScope.launch {
+            rt.lifecycleEvents.collect(::handleLiveLifecycle)
+        }
+    }
+
+    private fun syncRealtimeSubscription(homeId: Long?) {
+        val rt = realtimeRepository ?: return
+        if (!_uiState.value.autoPollEnabled || homeId == null) {
+            stopRealtimeSubscription()
+            return
+        }
+        if (subscribedHomeId == homeId && wsSubscriptionJob?.isActive == true) return
+        wsSubscriptionJob?.cancel()
+        subscribedHomeId = homeId
+        wsSubscriptionJob = viewModelScope.launch {
+            rt.observeDevice(homeId = homeId, deviceId = deviceId).collect {}
+        }
+    }
+
+    private fun stopRealtimeSubscription() {
+        wsSubscriptionJob?.cancel()
+        wsSubscriptionJob = null
+        subscribedHomeId = null
+    }
+
+    private fun handleLiveTelemetry(event: LiveTelemetryEvent) {
+        if (event.deviceId != deviceId) return
+        val base = rawDevice ?: _uiState.value.device ?: return
+        val updated = base.applyLiveTelemetry(event)
+        rawDevice = updated
+        _uiState.update { it.copy(device = deviceRepository.effectiveDevice(updated)) }
+    }
+
+    private fun handleLiveLifecycle(event: LiveLifecycleEvent) {
+        if (event.deviceId != deviceId) return
+        val base = rawDevice ?: _uiState.value.device ?: return
+        val updated = base.applyLiveLifecycle(event)
+        rawDevice = updated
+        _uiState.update { it.copy(device = deviceRepository.effectiveDevice(updated)) }
     }
 
     private fun startLiveTicker() {
@@ -99,14 +182,127 @@ class DeviceDetailViewModel(
         liveTickerJob = viewModelScope.launch {
             while (isActive) {
                 delay(5_000L)
-                if (!_uiState.value.autoPollEnabled) continue
-                refreshDeviceDetail(silent = true)
+                val state = _uiState.value
+                if (!state.autoPollEnabled) continue
+                if (realtimeRepository != null && state.wsConnectionState == RealtimeConnectionState.CONNECTED) {
+                    continue
+                }
+                pollLatestTelemetryOrDetail()
+            }
+        }
+    }
+
+    private suspend fun pollLatestTelemetryOrDetail() {
+        val base = rawDevice
+        if (base == null) {
+            refreshDeviceDetail(silent = true)
+            return
+        }
+        when (val latestRes = deviceRepository.getLatestTelemetry(deviceId = deviceId, refresh = false)) {
+            is NetworkResult.Success -> {
+                val latest = latestRes.data
+                val mergedRaw = LinkedHashMap<String, String>(base.rawTelemetry)
+                mergedRaw.putAll(latest.rawValues)
+                val updated = base.copy(
+                    environmentTelemetry = latest.environmentTelemetry ?: base.environmentTelemetry,
+                    securityTelemetry = latest.securityTelemetry ?: base.securityTelemetry,
+                    rawTelemetry = mergedRaw,
+                    lastTelemetryTs = latest.lastTelemetryTs ?: base.lastTelemetryTs,
+                    isTelemetryStale = if (latest.rawValues.isNotEmpty()) false else base.isTelemetryStale
+                )
+                rawDevice = updated
+                _uiState.update { it.copy(device = deviceRepository.effectiveDevice(updated)) }
+            }
+            is NetworkResult.Error -> {
+                // Keep existing state quietly on silent fallback poll
+            }
+        }
+    }
+
+    fun selectHistoryRange(range: TelemetryHistoryRange) {
+        if (_uiState.value.selectedHistoryRange == range && _uiState.value.telemetryHistory != null) return
+        _uiState.update { it.copy(selectedHistoryRange = range) }
+        loadTelemetryHistory(range)
+    }
+
+    fun loadTelemetryHistory(range: TelemetryHistoryRange = _uiState.value.selectedHistoryRange) {
+        historyJob?.cancel()
+        historyJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingHistory = true, historyError = null) }
+            val end = Instant.now()
+            val start = end.minusMillis(range.durationMs)
+            try {
+                when (
+                    val res = deviceRepository.getTelemetryHistory(
+                        deviceId = deviceId,
+                        startTsIso = start.toString(),
+                        endTsIso = end.toString(),
+                        intervalMs = range.intervalMs,
+                        agg = TelemetryHistoryAgg.AVG
+                    )
+                ) {
+                    is NetworkResult.Success -> {
+                        _uiState.update {
+                            it.copy(
+                                isLoadingHistory = false,
+                                telemetryHistory = res.data,
+                                historyError = null
+                            )
+                        }
+                    }
+                    is NetworkResult.Error -> {
+                        _uiState.update {
+                            it.copy(
+                                isLoadingHistory = false,
+                                historyError = res.error.userMessage
+                            )
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            }
+        }
+    }
+
+    fun selectAttributeScope(scope: TelemetryAttributeScope) {
+        _uiState.update { it.copy(selectedAttributeScope = scope) }
+        loadDeviceAttributes(scope)
+    }
+
+    fun loadDeviceAttributes(scope: TelemetryAttributeScope = _uiState.value.selectedAttributeScope) {
+        attributesJob?.cancel()
+        attributesJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingAttributes = true, attributesError = null) }
+            try {
+                when (val res = deviceRepository.getDeviceAttributes(deviceId = deviceId, scope = scope)) {
+                    is NetworkResult.Success -> {
+                        _uiState.update {
+                            it.copy(
+                                isLoadingAttributes = false,
+                                scopeAttributes = res.data,
+                                attributesError = null
+                            )
+                        }
+                    }
+                    is NetworkResult.Error -> {
+                        _uiState.update {
+                            it.copy(
+                                isLoadingAttributes = false,
+                                attributesError = res.error.userMessage
+                            )
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
             }
         }
     }
 
     fun toggleAutoPoll(enabled: Boolean) {
         _uiState.update { it.copy(autoPollEnabled = enabled) }
+        syncRealtimeSubscription(if (enabled) rawDevice?.homeId else null)
     }
 
     fun refreshDeviceDetail(silent: Boolean = false) {
@@ -135,6 +331,7 @@ class DeviceDetailViewModel(
                                 error = null
                             )
                         }
+                        syncRealtimeSubscription(res.data.homeId)
                     }
                     is NetworkResult.Error -> {
                         _uiState.update {
@@ -358,7 +555,10 @@ class DeviceDetailViewModel(
 
     override fun onCleared() {
         liveTickerJob?.cancel()
+        stopRealtimeSubscription()
         loadJob?.cancel()
+        historyJob?.cancel()
+        attributesJob?.cancel()
         super.onCleared()
     }
 }

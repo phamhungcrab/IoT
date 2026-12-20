@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -42,10 +43,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import androidx.compose.material3.CircularProgressIndicator
+import vn.edu.hust.smarthome.domain.model.DeviceTelemetryHistory
 import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
 import vn.edu.hust.smarthome.ui.theme.SmartHomeThemeTokens
@@ -398,4 +404,304 @@ private fun formatMetricValue(value: Double, unit: String): String {
         String.format(Locale.US, "%.1f", value)
     }
     return if (unit.isBlank()) formatted else "$formatted $unit"
+}
+
+enum class TelemetryHistoryRange(
+    val label: String,
+    val durationMs: Long,
+    val intervalMs: Long
+) {
+    ONE_HOUR("1 giờ", 3_600_000L, 60_000L),
+    SIX_HOURS("6 giờ", 21_600_000L, 300_000L),
+    TWENTY_FOUR_HOURS("24 giờ", 86_400_000L, 900_000L),
+    SEVEN_DAYS("7 ngày", 604_800_000L, 3_600_000L)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TelemetryHistoryChartCard(
+    history: DeviceTelemetryHistory?,
+    selectedRange: TelemetryHistoryRange,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onSelectRange: (TelemetryHistoryRange) -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val semantic = SmartHomeThemeTokens.semanticColors
+    val availableKeys = remember(history) {
+        val preferred = listOf("temperature_c", "humidity_pct", "light_lux", "light_raw", "servo_angle")
+        val rawKeys = history?.series?.keys.orEmpty().filter { k ->
+            history?.series?.get(k)?.any { it.numericValue != null } == true
+        }
+        val ordered = preferred.filter { it in rawKeys } + rawKeys.filter { it !in preferred }.sorted()
+        ordered
+    }
+
+    var selectedKey by remember(availableKeys) {
+        mutableStateOf(availableKeys.firstOrNull())
+    }
+    val activeKey = selectedKey?.takeIf { it in availableKeys } ?: availableKeys.firstOrNull()
+
+    val formatter = remember(selectedRange) {
+        val pattern = if (selectedRange == TelemetryHistoryRange.SEVEN_DAYS) "dd/MM HH:mm" else "HH:mm"
+        DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).withZone(ZoneId.systemDefault())
+    }
+
+    val plottedPoints = remember(history, activeKey, selectedRange) {
+        if (history == null || activeKey == null) {
+            emptyList()
+        } else {
+            history.series[activeKey].orEmpty().mapNotNull { pt ->
+                val v = pt.numericValue ?: return@mapNotNull null
+                if (!v.isFinite()) return@mapNotNull null
+                val lbl = if (pt.epochMs > 0L) {
+                    formatter.format(Instant.ofEpochMilli(pt.epochMs))
+                } else {
+                    pt.ts.takeLast(8)
+                }
+                PlottedPoint(label = lbl, value = v)
+            }
+        }
+    }
+
+    var selectedIndex by remember(plottedPoints.size, activeKey) {
+        mutableIntStateOf((plottedPoints.size - 1).coerceAtLeast(0))
+    }
+    val safeIndex = selectedIndex.coerceIn(0, (plottedPoints.size - 1).coerceAtLeast(0))
+
+    val seriesColor = when (activeKey) {
+        "temperature_c" -> semantic.chartTemp
+        "humidity_pct" -> semantic.chartHumidity
+        "light_lux", "light_raw" -> semantic.chartLight
+        else -> scheme.primary
+    }
+    val activeUnit = metricUnitForKey(activeKey)
+    val activeTitle = metricLabelForKey(activeKey)
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = CornerTokens.Card,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, scheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(SpacingTokens.md),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Lịch sử cảm biến",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = "Dữ liệu tổng hợp trung bình từ máy chủ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .padding(start = SpacingTokens.xs)
+                            .size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
+            ) {
+                TelemetryHistoryRange.entries.forEach { range ->
+                    FilterChip(
+                        selected = selectedRange == range,
+                        onClick = { onSelectRange(range) },
+                        label = { Text(range.label) },
+                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    )
+                }
+            }
+
+            if (availableKeys.size > 1) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
+                ) {
+                    availableKeys.forEach { key ->
+                        FilterChip(
+                            selected = activeKey == key,
+                            onClick = { selectedKey = key },
+                            label = { Text(metricLabelForKey(key)) },
+                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                        )
+                    }
+                }
+            }
+
+            when {
+                !errorMessage.isNullOrBlank() && plottedPoints.isEmpty() -> {
+                    Surface(
+                        shape = CornerTokens.Input,
+                        color = scheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(SpacingTokens.md),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                        ) {
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.error
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = onRetry,
+                                label = { Text("Thử tải lại lịch sử") },
+                                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                            )
+                        }
+                    }
+                }
+                isLoading && plottedPoints.isEmpty() -> {
+                    Surface(
+                        shape = CornerTokens.Input,
+                        color = scheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(strokeWidth = 2.dp)
+                        }
+                    }
+                }
+                plottedPoints.isEmpty() -> {
+                    Surface(
+                        shape = CornerTokens.Input,
+                        color = scheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(SpacingTokens.md)
+                        ) {
+                            Text(
+                                text = "Chưa có dữ liệu lịch sử trong ${selectedRange.label.lowercase()}.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    val minVal = plottedPoints.minOf { it.value }
+                    val maxVal = plottedPoints.maxOf { it.value }
+                    val selectedPoint = plottedPoints[safeIndex]
+
+                    Surface(
+                        shape = CornerTokens.Input,
+                        color = scheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = SpacingTokens.sm, vertical = SpacingTokens.xs),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "$activeTitle • ${selectedPoint.label}",
+                                    style = MaterialTheme.typography.labelSmall.tabularFigures(),
+                                    color = scheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = formatMetricValue(selectedPoint.value, activeUnit),
+                                    style = MaterialTheme.typography.titleMedium.tabularFigures(),
+                                    fontWeight = FontWeight.Bold,
+                                    color = seriesColor
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "Min: ${formatMetricValue(minVal, activeUnit)}",
+                                    style = MaterialTheme.typography.labelSmall.tabularFigures(),
+                                    color = scheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Max: ${formatMetricValue(maxVal, activeUnit)}",
+                                    style = MaterialTheme.typography.labelSmall.tabularFigures(),
+                                    color = scheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    PureCanvasLinePlot(
+                        points = plottedPoints,
+                        selectedIndex = safeIndex,
+                        onSelectIndex = { idx -> selectedIndex = idx },
+                        lineColor = seriesColor,
+                        gridColor = scheme.outlineVariant,
+                        cursorColor = scheme.onSurface,
+                        accessibilitySummary = "Lịch sử $activeTitle ${selectedRange.label}, ${plottedPoints.size} điểm"
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = plottedPoints.first().label,
+                            style = MaterialTheme.typography.labelSmall.tabularFigures(),
+                            color = scheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${plottedPoints.size} điểm dữ liệu",
+                            style = MaterialTheme.typography.labelSmall.tabularFigures(),
+                            color = scheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = plottedPoints.last().label,
+                            style = MaterialTheme.typography.labelSmall.tabularFigures(),
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun metricLabelForKey(key: String?): String = when (key) {
+    "temperature_c" -> "Nhiệt độ"
+    "humidity_pct" -> "Độ ẩm"
+    "light_lux" -> "Ánh sáng (lux)"
+    "light_raw" -> "Ánh sáng (raw)"
+    "servo_angle" -> "Góc cửa"
+    "uptime_ms" -> "Uptime"
+    null -> "Chỉ số"
+    else -> key
+}
+
+fun metricUnitForKey(key: String?): String = when (key) {
+    "temperature_c" -> "°C"
+    "humidity_pct" -> "%"
+    "light_lux" -> "lux"
+    "light_raw" -> "mức sáng"
+    "servo_angle" -> "°"
+    else -> ""
 }

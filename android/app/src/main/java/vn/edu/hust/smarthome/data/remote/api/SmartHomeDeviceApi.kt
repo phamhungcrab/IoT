@@ -11,6 +11,8 @@ import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import vn.edu.hust.smarthome.data.remote.dto.ApiResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.DeviceAttributesResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.DeviceLatestTelemetryResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.DeviceResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.PageResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.PatchDeviceRequestDto
@@ -19,6 +21,7 @@ import vn.edu.hust.smarthome.data.remote.dto.ProvisionChallengeResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.ProvisionedDeviceCredentialsResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.RegisterX509DeviceRequestDto
 import vn.edu.hust.smarthome.data.remote.dto.RotateDeviceTokenResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.TelemetryHistoryResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.UpdateDeviceRequestDto
 
 /**
@@ -60,6 +63,31 @@ interface SmartHomeDeviceApi {
     suspend fun rotateDeviceToken(
         @Path("deviceId") deviceId: String
     ): Response<ApiResponseDto<RotateDeviceTokenResponseDto>>
+
+    @GET("devices/{deviceId}/telemetry/history")
+    suspend fun getTelemetryHistory(
+        @Path("deviceId") deviceId: String,
+        @Query("keys") keys: String? = null,
+        @Query("start_ts") startTs: String,
+        @Query("end_ts") endTs: String,
+        @Query("interval_ms") intervalMs: Long? = null,
+        @Query("agg") agg: String = "NONE",
+        @Query("limit") limit: Int? = null
+    ): Response<ApiResponseDto<TelemetryHistoryResponseDto>>
+
+    @GET("devices/{deviceId}/telemetry/latest")
+    suspend fun getLatestTelemetry(
+        @Path("deviceId") deviceId: String,
+        @Query("keys") keys: String? = null,
+        @Query("refresh") refresh: Boolean = false
+    ): Response<ApiResponseDto<DeviceLatestTelemetryResponseDto>>
+
+    @GET("devices/{deviceId}/attributes")
+    suspend fun getDeviceAttributes(
+        @Path("deviceId") deviceId: String,
+        @Query("scope") scope: String = "CLIENT_SCOPE",
+        @Query("keys") keys: String? = null
+    ): Response<ApiResponseDto<DeviceAttributesResponseDto>>
 
     @DELETE("devices/{deviceId}")
     suspend fun deleteDevice(

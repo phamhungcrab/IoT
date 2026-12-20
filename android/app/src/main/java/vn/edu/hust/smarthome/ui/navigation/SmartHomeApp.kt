@@ -282,6 +282,7 @@ private fun SmartHomeNavHost(
                         authRepository = appContainer.authRepository,
                         homeRepository = appContainer.homeRepository,
                         deviceRepository = appContainer.deviceRepository,
+                        realtimeRepository = appContainer.realtimeRepository,
                         initialMutationVersion = devicesMutationVersion
                     )
                 }
@@ -336,6 +337,8 @@ private fun SmartHomeNavHost(
                         authRepository = appContainer.authRepository,
                         homeRepository = appContainer.homeRepository,
                         deviceRepository = appContainer.deviceRepository,
+                        realtimeRepository = appContainer.realtimeRepository,
+                        bleProvisioningClient = appContainer.bleProvisioningClient,
                         initialRoomId = targetRoomId,
                         initialMutationVersion = devicesMutationVersion,
                         onDeviceMutated = { devicesMutationVersion++ }
@@ -433,6 +436,7 @@ private fun SmartHomeNavHost(
                         authRepository = appContainer.authRepository,
                         homeRepository = appContainer.homeRepository,
                         deviceRepository = appContainer.deviceRepository,
+                        realtimeRepository = appContainer.realtimeRepository,
                         onDeviceMutated = { devicesMutationVersion++ }
                     )
                 }

@@ -46,14 +46,18 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.edu.hust.smarthome.R
+import vn.edu.hust.smarthome.core.ble.BleProvisioningClient
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
 import vn.edu.hust.smarthome.domain.model.DeviceType
@@ -61,6 +65,7 @@ import vn.edu.hust.smarthome.ui.components.ConnectivityBanner
 import vn.edu.hust.smarthome.ui.components.DeviceSummaryCard
 import vn.edu.hust.smarthome.ui.components.EmptyStateCard
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
+import vn.edu.hust.smarthome.ui.components.RealtimeStatusBadge
 import vn.edu.hust.smarthome.ui.components.SkeletonCardList
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
 import vn.edu.hust.smarthome.ui.theme.tabularFigures
@@ -75,6 +80,16 @@ fun DevicesScreen(
     val scheme = MaterialTheme.colorScheme
     val snackbarHostState = remember { SnackbarHostState() }
     val user = uiState.user
+    val context = LocalContext.current
+    val bleProbe = remember(context) { BleProvisioningClient(context.applicationContext) }
+    var bleStateVersion by remember { mutableIntStateOf(0) }
+    val bleAvailable = remember(bleProbe) { bleProbe.isBluetoothSupported() }
+    val hasBlePermissions = remember(bleProbe, bleStateVersion, uiState.provisionWizard.isOpen) {
+        bleProbe.hasBlePermissions()
+    }
+    val isBluetoothEnabled = remember(bleProbe, bleStateVersion, uiState.provisionWizard.isOpen) {
+        bleProbe.isBluetoothEnabled()
+    }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
@@ -151,6 +166,10 @@ fun DevicesScreen(
                 span = { GridItemSpan(maxLineSpan) }
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
+                    RealtimeStatusBadge(
+                        state = uiState.wsConnectionState,
+                        autoRefreshEnabled = true
+                    )
                     val homesList = uiState.availableHomes.distinctBy { it.homeId }
                     if (user != null && (homesList.size > 1 || (user.isSystemAdmin && homesList.isNotEmpty()))) {
                         Row(
@@ -487,8 +506,15 @@ fun DevicesScreen(
             wizard = uiState.provisionWizard,
             writableHomes = uiState.writableHomes,
             roomsForTargetHome = uiState.wizardRooms,
+            bleAvailable = bleAvailable,
+            hasBlePermissions = hasBlePermissions,
+            isBluetoothEnabled = isBluetoothEnabled,
             onSelectHome = viewModel::selectWizardTargetHome,
+            onSelectMode = viewModel::setWizardMode,
             onUpdateSerial = viewModel::updateWizardSerial,
+            onOpenQrScanner = { viewModel.setQrScannerOpen(true) },
+            onCloseQrScanner = { viewModel.setQrScannerOpen(false) },
+            onQrParsed = viewModel::onQrPayloadScanned,
             onRequestChallenge = viewModel::requestProvisionChallenge,
             onGoToStep = viewModel::goToWizardStep,
             onUpdateDeviceName = viewModel::updateWizardDeviceName,
@@ -496,6 +522,16 @@ fun DevicesScreen(
             onPastePayloadJson = viewModel::pasteDeviceAttestationJson,
             onToggleManualFields = viewModel::toggleWizardManualFields,
             onUpdateManualField = viewModel::updateWizardManualFields,
+            onStartBleScan = {
+                bleStateVersion++
+                viewModel.startBleScan()
+            },
+            onStopBleScan = viewModel::stopBleScan,
+            onConnectAndAttestBle = viewModel::connectAndAttestBle,
+            onUpdateWifiSsid = viewModel::updateWizardWifiSsid,
+            onUpdateWifiPassword = viewModel::updateWizardWifiPassword,
+            onRegisterAndSendBleConfig = viewModel::registerAndSendBleConfig,
+            onBlePermissionResult = { bleStateVersion++ },
             onSubmitRegister = viewModel::submitRegisterDeviceX509,
             onDismiss = viewModel::closeProvisionWizard,
             onCopiedFeedback = viewModel::showSnackbar

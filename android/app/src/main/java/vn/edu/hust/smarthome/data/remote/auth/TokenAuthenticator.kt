@@ -121,6 +121,73 @@ class TokenAuthenticator(
         }
     }
 
+    /**
+     * Shares [refreshLock] with HTTP 401 authentication so WebSocket STOMP reconnects
+     * never race with OkHttp refresh-token rotation (preventing family revocation).
+     */
+    fun getOrRefreshAccessToken(
+        minValiditySeconds: Long = 30L,
+        forceRefresh: Boolean = false
+    ): String? = synchronized(refreshLock) {
+        val latestSession = tokenStore.readSession() ?: return null
+        val activeOrigin = activeOriginProvider?.invoke()
+        if (!activeOrigin.isNullOrBlank() &&
+            !AuthHeaderInterceptor.isSessionOriginPermitted(
+                sessionOrigin = latestSession.originUrl,
+                requestOrigin = activeOrigin,
+                expectedActiveOrigin = activeOrigin
+            )
+        ) {
+            return null
+        }
+
+        val nowEpochSeconds = System.currentTimeMillis() / 1000L
+        val stillFresh = !forceRefresh &&
+            latestSession.accessToken.isNotBlank() &&
+            latestSession.expiresAtEpochSeconds > nowEpochSeconds + minValiditySeconds
+        if (stillFresh) {
+            return latestSession.accessToken
+        }
+
+        val refreshToken = latestSession.refreshToken.takeIf { it.isNotBlank() } ?: run {
+            expireSession("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")
+            return null
+        }
+
+        val refreshResponse = try {
+            runBlocking {
+                refreshAuthApiProvider().refresh(
+                    RefreshTokenRequestDto(refreshToken = refreshToken)
+                )
+            }
+        } catch (_: Throwable) {
+            return if (!forceRefresh) latestSession.accessToken.takeIf { it.isNotBlank() } else null
+        }
+
+        val envelope = refreshResponse.body()
+        val tokenData = envelope?.data
+        if (refreshResponse.isSuccessful && envelope?.success == true && tokenData != null) {
+            val updatedUser = tokenData.user.toDomain()
+            tokenStore.saveTokensAndUser(
+                accessToken = tokenData.accessToken,
+                refreshToken = tokenData.refreshToken,
+                expiresInSeconds = tokenData.expiresInSeconds,
+                user = updatedUser,
+                originUrl = latestSession.originUrl.ifBlank { activeOrigin.orEmpty() }
+            )
+            onTokensRotated(updatedUser)
+            return tokenData.accessToken
+        }
+
+        if (refreshResponse.code() == 401 || refreshResponse.code() == 403) {
+            val backendMsg = extractRefreshErrorMessage(refreshResponse.errorBody()?.string(), envelope)
+            expireSession(backendMsg ?: "Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.")
+            return null
+        }
+
+        return if (!forceRefresh) latestSession.accessToken.takeIf { it.isNotBlank() } else null
+    }
+
     private fun expireSession(reason: String) {
         tokenStore.clear()
         onSessionExpired(reason)

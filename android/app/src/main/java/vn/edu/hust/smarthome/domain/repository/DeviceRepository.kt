@@ -4,8 +4,12 @@ import kotlinx.coroutines.flow.StateFlow
 import vn.edu.hust.smarthome.core.result.NetworkResult
 import vn.edu.hust.smarthome.domain.model.ControlCommandReceipt
 import vn.edu.hust.smarthome.domain.model.CreateDeviceInput
+import vn.edu.hust.smarthome.domain.model.DeviceAttributes
 import vn.edu.hust.smarthome.domain.model.DeviceControlCommand
+import vn.edu.hust.smarthome.domain.model.DeviceLatestTelemetry
 import vn.edu.hust.smarthome.domain.model.DeviceQueryFilter
+import vn.edu.hust.smarthome.domain.model.DeviceScopeAttributes
+import vn.edu.hust.smarthome.domain.model.DeviceTelemetryHistory
 import vn.edu.hust.smarthome.domain.model.HomeAutomationDraft
 import vn.edu.hust.smarthome.domain.model.PagedResult
 import vn.edu.hust.smarthome.domain.model.PatchDeviceInput
@@ -15,6 +19,8 @@ import vn.edu.hust.smarthome.domain.model.RealtimeFeedEvent
 import vn.edu.hust.smarthome.domain.model.RegisterX509DeviceInput
 import vn.edu.hust.smarthome.domain.model.RotatedDeviceToken
 import vn.edu.hust.smarthome.domain.model.SmartDevice
+import vn.edu.hust.smarthome.domain.model.TelemetryAttributeScope
+import vn.edu.hust.smarthome.domain.model.TelemetryHistoryAgg
 import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
 import vn.edu.hust.smarthome.domain.model.UpdateDeviceInput
 
@@ -32,6 +38,25 @@ interface DeviceRepository {
     suspend fun requestProvisionChallenge(homeId: Long, serialNumber: String): NetworkResult<ProvisionChallenge>
     suspend fun registerDeviceX509(homeId: Long, input: RegisterX509DeviceInput): NetworkResult<ProvisionedDeviceCredentials>
     suspend fun rotateDeviceToken(deviceId: String): NetworkResult<RotatedDeviceToken>
+    suspend fun getTelemetryHistory(
+        deviceId: String,
+        keys: String? = null,
+        startTsIso: String,
+        endTsIso: String,
+        intervalMs: Long? = null,
+        agg: TelemetryHistoryAgg = TelemetryHistoryAgg.NONE,
+        limit: Int? = null
+    ): NetworkResult<DeviceTelemetryHistory>
+    suspend fun getLatestTelemetry(
+        deviceId: String,
+        keys: String? = null,
+        refresh: Boolean = false
+    ): NetworkResult<DeviceLatestTelemetry>
+    suspend fun getDeviceAttributes(
+        deviceId: String,
+        scope: TelemetryAttributeScope = TelemetryAttributeScope.CLIENT_SCOPE,
+        keys: String? = null
+    ): NetworkResult<DeviceScopeAttributes>
     fun observeSessionSamples(deviceId: String): StateFlow<List<TelemetrySamplePoint>>
     fun clearSessionSamples() {}
 

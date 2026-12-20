@@ -27,7 +27,10 @@ import vn.edu.hust.smarthome.domain.model.ConnectionStatus
 import vn.edu.hust.smarthome.domain.model.ControlCommandReceipt
 import vn.edu.hust.smarthome.domain.model.CreateDeviceInput
 import vn.edu.hust.smarthome.domain.model.DeviceControlCommand
+import vn.edu.hust.smarthome.domain.model.DeviceLatestTelemetry
 import vn.edu.hust.smarthome.domain.model.DeviceQueryFilter
+import vn.edu.hust.smarthome.domain.model.DeviceScopeAttributes
+import vn.edu.hust.smarthome.domain.model.DeviceTelemetryHistory
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.EnvironmentTelemetry
 import vn.edu.hust.smarthome.domain.model.HomeAutomationDraft
@@ -42,6 +45,8 @@ import vn.edu.hust.smarthome.domain.model.RotatedDeviceToken
 import vn.edu.hust.smarthome.domain.model.SecurityTelemetry
 import vn.edu.hust.smarthome.domain.model.SensorHealth
 import vn.edu.hust.smarthome.domain.model.SmartDevice
+import vn.edu.hust.smarthome.domain.model.TelemetryAttributeScope
+import vn.edu.hust.smarthome.domain.model.TelemetryHistoryAgg
 import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
 import vn.edu.hust.smarthome.domain.model.UpdateDeviceInput
 import vn.edu.hust.smarthome.domain.repository.DeviceRepository
@@ -171,6 +176,68 @@ class DeviceRepositoryImpl(
         ApiErrorMapper.executeWrapped(
             onUnauthorizedSession = onUnauthorizedSession,
             call = { deviceApi.rotateDeviceToken(deviceId = deviceId) },
+            mapper = { it.toDomain() }
+        )
+    }
+
+    override suspend fun getTelemetryHistory(
+        deviceId: String,
+        keys: String?,
+        startTsIso: String,
+        endTsIso: String,
+        intervalMs: Long?,
+        agg: TelemetryHistoryAgg,
+        limit: Int?
+    ): NetworkResult<DeviceTelemetryHistory> = withContext(ioDispatcher) {
+        ApiErrorMapper.executeWrapped(
+            onUnauthorizedSession = onUnauthorizedSession,
+            call = {
+                deviceApi.getTelemetryHistory(
+                    deviceId = deviceId,
+                    keys = keys?.trim()?.takeIf { it.isNotEmpty() },
+                    startTs = startTsIso,
+                    endTs = endTsIso,
+                    intervalMs = intervalMs?.takeIf { agg != TelemetryHistoryAgg.NONE },
+                    agg = agg.wireValue,
+                    limit = limit?.coerceIn(1, 1000)?.takeIf { agg == TelemetryHistoryAgg.NONE }
+                )
+            },
+            mapper = { it.toDomain() }
+        )
+    }
+
+    override suspend fun getLatestTelemetry(
+        deviceId: String,
+        keys: String?,
+        refresh: Boolean
+    ): NetworkResult<DeviceLatestTelemetry> = withContext(ioDispatcher) {
+        ApiErrorMapper.executeWrapped(
+            onUnauthorizedSession = onUnauthorizedSession,
+            call = {
+                deviceApi.getLatestTelemetry(
+                    deviceId = deviceId,
+                    keys = keys?.trim()?.takeIf { it.isNotEmpty() },
+                    refresh = refresh
+                )
+            },
+            mapper = { it.toDomain() }
+        )
+    }
+
+    override suspend fun getDeviceAttributes(
+        deviceId: String,
+        scope: TelemetryAttributeScope,
+        keys: String?
+    ): NetworkResult<DeviceScopeAttributes> = withContext(ioDispatcher) {
+        ApiErrorMapper.executeWrapped(
+            onUnauthorizedSession = onUnauthorizedSession,
+            call = {
+                deviceApi.getDeviceAttributes(
+                    deviceId = deviceId,
+                    scope = scope.wireValue,
+                    keys = keys?.trim()?.takeIf { it.isNotEmpty() }
+                )
+            },
             mapper = { it.toDomain() }
         )
     }

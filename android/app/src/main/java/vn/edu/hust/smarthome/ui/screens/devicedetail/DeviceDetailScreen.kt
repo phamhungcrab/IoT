@@ -78,17 +78,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import vn.edu.hust.smarthome.R
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
+import vn.edu.hust.smarthome.domain.model.DeviceScopeAttributes
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.EnvironmentTelemetry
 import vn.edu.hust.smarthome.domain.model.RoomInfo
 import vn.edu.hust.smarthome.domain.model.SecurityTelemetry
 import vn.edu.hust.smarthome.domain.model.SmartDevice
+import vn.edu.hust.smarthome.domain.model.TelemetryAttributeScope
 import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
 import vn.edu.hust.smarthome.ui.components.ConnectionStatusBadge
 import vn.edu.hust.smarthome.ui.components.DeviceTypeBadge
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
+import vn.edu.hust.smarthome.ui.components.RealtimeStatusBadge
 import vn.edu.hust.smarthome.ui.components.SensorHealthBadge
 import vn.edu.hust.smarthome.ui.components.SkeletonCardList
+import vn.edu.hust.smarthome.ui.components.TelemetryHistoryChartCard
 import vn.edu.hust.smarthome.ui.components.TelemetrySessionChart
 import vn.edu.hust.smarthome.ui.screens.devices.IssuedDeviceTokenDialog
 import vn.edu.hust.smarthome.ui.components.formatDateOnly
@@ -231,9 +235,41 @@ fun DeviceDetailScreen(
 
                     // Card 1 — Số liệu & Trạng thái hiện tại
                     item(key = "card_current_telemetry") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = SpacingTokens.xs),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RealtimeStatusBadge(
+                                state = uiState.wsConnectionState,
+                                autoRefreshEnabled = uiState.autoPollEnabled
+                            )
+                            TextButton(
+                                onClick = {
+                                    viewModel.refreshDeviceDetail(silent = false)
+                                    viewModel.loadTelemetryHistory()
+                                    viewModel.loadDeviceAttributes()
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                            ) {
+                                Text("Đồng bộ tất cả")
+                            }
+                        }
                         CurrentTelemetryStatusCard(
                             device = device,
                             sessionSamples = sessionSamples
+                        )
+                    }
+
+                    // Card 1.5 — Biểu đồ lịch sử từ API /telemetry/history
+                    item(key = "card_telemetry_history") {
+                        TelemetryHistoryChartCard(
+                            history = uiState.telemetryHistory,
+                            selectedRange = uiState.selectedHistoryRange,
+                            isLoading = uiState.isLoadingHistory,
+                            errorMessage = uiState.historyError,
+                            onSelectRange = viewModel::selectHistoryRange,
+                            onRetry = { viewModel.loadTelemetryHistory() }
                         )
                     }
 
@@ -243,6 +279,18 @@ fun DeviceDetailScreen(
                             device = device,
                             canControlEnvironment = uiState.canControlEnvironment,
                             canControlSecurity = uiState.canControlSecurityAndManage
+                        )
+                    }
+
+                    // Card 2.5 — Thuộc tính từ API /attributes
+                    item(key = "card_scope_attributes") {
+                        DeviceScopeAttributesCard(
+                            selectedScope = uiState.selectedAttributeScope,
+                            data = uiState.scopeAttributes,
+                            isLoading = uiState.isLoadingAttributes,
+                            errorMessage = uiState.attributesError,
+                            onSelectScope = viewModel::selectAttributeScope,
+                            onRetry = { viewModel.loadDeviceAttributes() }
                         )
                     }
 
@@ -742,12 +790,6 @@ private fun CurrentTelemetryStatusCard(
                     lightUnitHint = lightUnit
                 )
             }
-
-            Text(
-                text = stringResource(R.string.ui_history_7d_pending_backend),
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant
-            )
         }
     }
 }
@@ -1222,4 +1264,123 @@ private fun formatUptime(uptimeMs: Long): String {
     val hours = totalSec / 3600L
     val mins = (totalSec % 3600L) / 60L
     return if (hours > 0) "${hours} giờ ${mins} phút" else "${mins} phút"
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DeviceScopeAttributesCard(
+    selectedScope: TelemetryAttributeScope,
+    data: DeviceScopeAttributes?,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onSelectScope: (TelemetryAttributeScope) -> Unit,
+    onRetry: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        shape = CornerTokens.Card,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(SpacingTokens.md),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = scheme.primary
+                    )
+                    Text(
+                        text = "Thuộc tính thiết bị",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface
+                    )
+                }
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
+            ) {
+                TelemetryAttributeScope.entries.forEach { scope ->
+                    FilterChip(
+                        selected = selectedScope == scope,
+                        onClick = { onSelectScope(scope) },
+                        label = { Text(scope.displayLabel) },
+                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    )
+                }
+            }
+
+            val attrs = data?.attributes.orEmpty()
+            when {
+                !errorMessage.isNullOrBlank() && attrs.isEmpty() -> {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.error
+                    )
+                    TextButton(
+                        onClick = onRetry,
+                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    ) {
+                        Text(stringResource(R.string.ui_action_retry))
+                    }
+                }
+                attrs.isEmpty() && !isLoading -> {
+                    Text(
+                        text = "Không có thuộc tính trong nhóm ${selectedScope.displayLabel}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                attrs.isNotEmpty() -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)) {
+                        attrs.entries.sortedBy { it.key }.forEachIndexed { idx, (key, value) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Text(
+                                    text = key,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(0.45f)
+                                )
+                                Text(
+                                    text = value,
+                                    style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                                    fontWeight = FontWeight.Medium,
+                                    color = scheme.onSurface,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(0.55f)
+                                )
+                            }
+                            if (idx < attrs.size - 1) {
+                                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

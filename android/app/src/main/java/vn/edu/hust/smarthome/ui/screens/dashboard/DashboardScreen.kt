@@ -69,6 +69,8 @@ import vn.edu.hust.smarthome.ui.components.DeviceSummaryCard
 import vn.edu.hust.smarthome.ui.components.EmptyStateCard
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
 import vn.edu.hust.smarthome.ui.components.JoinRequestStatusBadge
+import vn.edu.hust.smarthome.ui.components.LiveSecurityAlertRow
+import vn.edu.hust.smarthome.ui.components.RealtimeStatusBadge
 import vn.edu.hust.smarthome.ui.components.SemanticPillBadge
 import vn.edu.hust.smarthome.ui.components.SkeletonCardList
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
@@ -286,24 +288,34 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                SemanticPillBadge(
-                                    label = if (uiState.isHomeownerRole) "Chủ nhà" else "Thành viên",
-                                    icon = if (uiState.isHomeownerRole) {
-                                        Icons.Default.Home
-                                    } else {
-                                        Icons.Default.Person
-                                    },
-                                    containerColor = if (uiState.isHomeownerRole) {
-                                        scheme.primaryContainer
-                                    } else {
-                                        scheme.secondaryContainer
-                                    },
-                                    contentColor = if (uiState.isHomeownerRole) {
-                                        scheme.onPrimaryContainer
-                                    } else {
-                                        scheme.onSecondaryContainer
-                                    }
-                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    SemanticPillBadge(
+                                        label = if (uiState.isHomeownerRole) "Chủ nhà" else "Thành viên",
+                                        icon = if (uiState.isHomeownerRole) {
+                                            Icons.Default.Home
+                                        } else {
+                                            Icons.Default.Person
+                                        },
+                                        containerColor = if (uiState.isHomeownerRole) {
+                                            scheme.primaryContainer
+                                        } else {
+                                            scheme.secondaryContainer
+                                        },
+                                        contentColor = if (uiState.isHomeownerRole) {
+                                            scheme.onPrimaryContainer
+                                        } else {
+                                            scheme.onSecondaryContainer
+                                        }
+                                    )
+                                    RealtimeStatusBadge(
+                                        state = uiState.wsConnectionState,
+                                        autoRefreshEnabled = uiState.autoRefreshEnabled
+                                    )
+                                }
 
                                 FilterChip(
                                     selected = uiState.autoRefreshEnabled,
@@ -377,6 +389,38 @@ fun DashboardScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // Live WebSocket Security Alerts Stream (session-scoped)
+            if (uiState.liveAlerts.isNotEmpty()) {
+                item(key = "live_ws_alerts_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Cảnh báo trực tiếp (${uiState.liveAlerts.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurface
+                        )
+                        Text(
+                            text = "Phiên hiện tại",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                }
+                items(
+                    items = uiState.liveAlerts.distinctBy { it.localId },
+                    key = { "ws_alert_${it.localId}" }
+                ) { alert ->
+                    LiveSecurityAlertRow(
+                        alert = alert,
+                        onDismiss = { viewModel.dismissAlert(alert.localId) },
+                        onClick = alert.deviceId?.let { devId -> { onOpenDeviceDetail(devId) } }
+                    )
                 }
             }
 

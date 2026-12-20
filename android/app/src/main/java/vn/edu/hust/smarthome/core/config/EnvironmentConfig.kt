@@ -34,6 +34,17 @@ data class EndpointSettings(
         get() = (customOriginOverride?.takeIf { it.isNotBlank() } ?: environment.defaultOriginUrl).trimEnd('/')
     val apiBaseUrl: String get() = "$activeOriginUrl/smarthome/api/v1/"
     val healthUrl: String get() = "$activeOriginUrl/actuator/health"
+    val wsUrl: String
+        get() {
+            val wsOrigin = when {
+                activeOriginUrl.startsWith("https://", ignoreCase = true) ->
+                    "wss://" + activeOriginUrl.substring(8)
+                activeOriginUrl.startsWith("http://", ignoreCase = true) ->
+                    "ws://" + activeOriginUrl.substring(7)
+                else -> activeOriginUrl
+            }
+            return "$wsOrigin/smarthome/ws"
+        }
     val isHttps: Boolean get() = activeOriginUrl.startsWith("https://", ignoreCase = true)
 }
 
