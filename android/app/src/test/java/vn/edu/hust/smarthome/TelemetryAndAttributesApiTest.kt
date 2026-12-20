@@ -23,6 +23,8 @@ import vn.edu.hust.smarthome.data.remote.mapper.toDomain
 import vn.edu.hust.smarthome.data.repository.DeviceRepositoryImpl
 import vn.edu.hust.smarthome.domain.model.TelemetryAttributeScope
 import vn.edu.hust.smarthome.domain.model.TelemetryHistoryAgg
+import vn.edu.hust.smarthome.domain.model.applyLiveLifecycle
+import vn.edu.hust.smarthome.domain.model.applyLiveTelemetry
 
 class TelemetryAndAttributesApiTest {
 
@@ -190,6 +192,71 @@ class TelemetryAndAttributesApiTest {
         assertEquals(
             "Còi báo động",
             vn.edu.hust.smarthome.ui.components.metricLabelForKey("alarm_on")
+        )
+
+        val offlineNodeB = vn.edu.hust.smarthome.domain.model.SmartDevice(
+            id = "node-b-id",
+            homeId = 1L,
+            roomId = null,
+            roomName = null,
+            name = "Node B An Ninh",
+            tbDeviceId = "tb-b",
+            tbDeviceName = "node-b",
+            deviceType = vn.edu.hust.smarthome.domain.model.DeviceType.SECURITY,
+            connectionStatus = vn.edu.hust.smarthome.domain.model.ConnectionStatus.OFFLINE,
+            attributes = vn.edu.hust.smarthome.domain.model.DeviceAttributes(
+                null, null, null, null, null, null, null, null, emptyMap()
+            ),
+            environmentTelemetry = null,
+            securityTelemetry = null,
+            rawTelemetry = emptyMap(),
+            lastTelemetryTs = null,
+            lastSeenAt = null,
+            createdAt = null,
+            updatedAt = null,
+            isTelemetryStale = true
+        )
+        val liveEvent = vn.edu.hust.smarthome.domain.model.LiveTelemetryEvent(
+            eventType = "TELEMETRY",
+            homeId = 1L,
+            roomId = null,
+            deviceId = "node-b-id",
+            tbDeviceId = "tb-b",
+            ts = "2026-12-20T21:33:47+07:00",
+            rawValues = mapOf("motion_detected" to "true"),
+            environmentTelemetry = null,
+            securityTelemetry = vn.edu.hust.smarthome.domain.model.SecurityTelemetry(
+                securityMode = "HOME",
+                motionDetected = true,
+                alarmOn = false,
+                servoAngle = 0,
+                eventType = "motion_detected",
+                triggerSource = "pir",
+                uptimeMs = 120_000L
+            )
+        )
+        val promotedOnline = offlineNodeB.applyLiveTelemetry(liveEvent)
+        assertEquals(
+            vn.edu.hust.smarthome.domain.model.ConnectionStatus.ONLINE,
+            promotedOnline.connectionStatus
+        )
+        assertEquals(false, promotedOnline.isTelemetryStale)
+
+        val backOffline = promotedOnline.applyLiveLifecycle(
+            vn.edu.hust.smarthome.domain.model.LiveLifecycleEvent(
+                eventType = "LIFECYCLE",
+                homeId = 1L,
+                roomId = null,
+                deviceId = "node-b-id",
+                tbDeviceId = "tb-b",
+                connectionStatus = vn.edu.hust.smarthome.domain.model.ConnectionStatus.OFFLINE,
+                lastSeenAt = "2026-12-20T21:35:00+07:00",
+                ts = "2026-12-20T21:35:00+07:00"
+            )
+        )
+        assertEquals(
+            vn.edu.hust.smarthome.domain.model.ConnectionStatus.OFFLINE,
+            backOffline.connectionStatus
         )
     }
 }

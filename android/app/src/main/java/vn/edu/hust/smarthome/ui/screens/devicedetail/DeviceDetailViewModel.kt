@@ -107,6 +107,7 @@ class DeviceDetailViewModel(
     private var attributesJob: Job? = null
     private var wsSubscriptionJob: Job? = null
     private var subscribedHomeId: Long? = null
+    private var previousWsState: RealtimeConnectionState = RealtimeConnectionState.DISCONNECTED
 
     init {
         viewModelScope.launch {
@@ -130,7 +131,13 @@ class DeviceDetailViewModel(
         val rt = realtimeRepository ?: return
         viewModelScope.launch {
             rt.connectionState.collect { connState ->
+                val wasRecovering = previousWsState == RealtimeConnectionState.RECONNECTING ||
+                    previousWsState == RealtimeConnectionState.ERROR
+                previousWsState = connState
                 _uiState.update { it.copy(wsConnectionState = connState) }
+                if (wasRecovering && connState == RealtimeConnectionState.CONNECTED && _uiState.value.autoPollEnabled) {
+                    refreshDeviceDetail(silent = true)
+                }
             }
         }
         viewModelScope.launch {
@@ -303,8 +310,20 @@ class DeviceDetailViewModel(
     }
 
     fun toggleAutoPoll(enabled: Boolean) {
-        _uiState.update { it.copy(autoPollEnabled = enabled) }
+        _uiState.update {
+            it.copy(
+                autoPollEnabled = enabled,
+                snackbarMessage = if (enabled) {
+                    "Đã bật tự cập nhật trực tiếp"
+                } else {
+                    "Đã tạm dừng cập nhật trực tiếp"
+                }
+            )
+        }
         syncRealtimeSubscription(if (enabled) rawDevice?.homeId else null)
+        if (enabled) {
+            refreshDeviceDetail(silent = true)
+        }
     }
 
     fun refreshDeviceDetail(silent: Boolean = false) {

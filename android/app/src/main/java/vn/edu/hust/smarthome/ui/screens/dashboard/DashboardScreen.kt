@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sensors
@@ -48,9 +49,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -92,6 +97,17 @@ fun DashboardScreen(
     val semantic = SmartHomeThemeTokens.semanticColors
     val snackbarHostState = remember { SnackbarHostState() }
     val user = uiState.user
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onScreenResumed()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
@@ -324,12 +340,24 @@ fun DashboardScreen(
                                     },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Default.Autorenew,
+                                            imageVector = if (uiState.autoRefreshEnabled) {
+                                                Icons.Default.Autorenew
+                                            } else {
+                                                Icons.Default.Pause
+                                            },
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     },
-                                    label = { Text(stringResource(R.string.ui_dashboard_auto_refresh)) },
+                                    label = {
+                                        Text(
+                                            if (uiState.autoRefreshEnabled) {
+                                                "Tự cập nhật: Bật"
+                                            } else {
+                                                "Tự cập nhật: Tắt"
+                                            }
+                                        )
+                                    },
                                     modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                 )
                             }

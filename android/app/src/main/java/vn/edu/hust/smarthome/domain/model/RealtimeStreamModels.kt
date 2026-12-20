@@ -102,7 +102,7 @@ fun SmartDevice.applyLiveTelemetry(event: LiveTelemetryEvent): SmartDevice {
     }
 
     return copy(
-        connectionStatus = if (connectionStatus == ConnectionStatus.UNKNOWN) ConnectionStatus.ONLINE else connectionStatus,
+        connectionStatus = ConnectionStatus.ONLINE,
         environmentTelemetry = mergedEnv,
         securityTelemetry = mergedSec,
         rawTelemetry = mergedRaw,

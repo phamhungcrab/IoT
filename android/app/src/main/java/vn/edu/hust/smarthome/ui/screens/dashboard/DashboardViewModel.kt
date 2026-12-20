@@ -90,6 +90,8 @@ class DashboardViewModel(
     private var wsSubscriptionJob: Job? = null
     private var observedHomeId: Long? = null
     private var lastSyncedMutationVersion: Int = initialMutationVersion
+    private var lastRestSyncEpochMs: Long = 0L
+    private var previousWsState: RealtimeConnectionState = RealtimeConnectionState.DISCONNECTED
 
     init {
         observeSession()
@@ -158,7 +160,16 @@ class DashboardViewModel(
         val rt = realtimeRepository ?: return
         viewModelScope.launch {
             rt.connectionState.collect { connState ->
+                val wasConnected = previousWsState == RealtimeConnectionState.CONNECTED
+                val wasDisconnectedOrRecovering = previousWsState == RealtimeConnectionState.RECONNECTING ||
+                    previousWsState == RealtimeConnectionState.ERROR
+                previousWsState = connState
                 _uiState.update { it.copy(wsConnectionState = connState) }
+                if (!wasConnected && wasDisconnectedOrRecovering && connState == RealtimeConnectionState.CONNECTED) {
+                    if (_uiState.value.autoRefreshEnabled && _uiState.value.user != null) {
+                        loadDashboardDevices(silent = true)
+                    }
+                }
             }
         }
         viewModelScope.launch {
@@ -170,6 +181,10 @@ class DashboardViewModel(
         viewModelScope.launch {
             rt.alertEvents.collect(::appendLiveAlertEvent)
         }
+    }
+
+    private fun resolveRealtimeHomeId(state: DashboardUiState = _uiState.value): Long? {
+        return state.selectedHomeId ?: state.availableHomes.singleOrNull()?.homeId
     }
 
     private fun syncRealtimeSubscription(homeId: Long?) {
@@ -253,16 +268,36 @@ class DashboardViewModel(
     private fun startLiveTicker() {
         liveTickerJob?.cancel()
         liveTickerJob = viewModelScope.launch {
+            var connectedTicks = 0
             while (isActive) {
                 delay(5_000L)
                 val state = _uiState.value
-                if (!state.autoRefreshEnabled || state.user == null) continue
-                // Skip HTTP polling when WebSocket STOMP is actively connected
-                if (realtimeRepository != null && state.wsConnectionState == RealtimeConnectionState.CONNECTED) {
+                if (!state.autoRefreshEnabled || state.user == null) {
+                    connectedTicks = 0
                     continue
+                }
+                // Fast 5s REST fallback when WS is down; gentle 25s reconciliation when WS is connected
+                // so ONLINE/OFFLINE status never drifts if a broker lifecycle event is missed.
+                if (realtimeRepository != null && state.wsConnectionState == RealtimeConnectionState.CONNECTED) {
+                    connectedTicks++
+                    if (connectedTicks < WS_RECONCILE_EVERY_N_TICKS) {
+                        continue
+                    }
+                    connectedTicks = 0
+                } else {
+                    connectedTicks = 0
                 }
                 loadDashboardDevices(silent = true)
             }
+        }
+    }
+
+    fun onScreenResumed() {
+        val state = _uiState.value
+        if (!state.autoRefreshEnabled || state.user == null) return
+        val now = System.currentTimeMillis()
+        if (now - lastRestSyncEpochMs >= RESUME_SYNC_MIN_GAP_MS) {
+            loadDashboardDevices(silent = true)
         }
     }
 
@@ -287,8 +322,20 @@ class DashboardViewModel(
     }
 
     fun toggleAutoRefresh(enabled: Boolean) {
-        _uiState.update { it.copy(autoRefreshEnabled = enabled) }
-        syncRealtimeSubscription(if (enabled) _uiState.value.selectedHomeId else null)
+        _uiState.update {
+            it.copy(
+                autoRefreshEnabled = enabled,
+                snackbarMessage = if (enabled) {
+                    "Đã bật tự cập nhật trực tiếp"
+                } else {
+                    "Đã tạm dừng cập nhật trực tiếp"
+                }
+            )
+        }
+        syncRealtimeSubscription(if (enabled) resolveRealtimeHomeId() else null)
+        if (enabled && _uiState.value.user != null) {
+            loadDashboardDevices(silent = true)
+        }
     }
 
     fun refreshProfileAndDevices() {
@@ -397,6 +444,7 @@ class DashboardViewModel(
                 )
                 when (val res = deviceRepository.getDevices(filter)) {
                     is NetworkResult.Success -> {
+                        lastRestSyncEpochMs = System.currentTimeMillis()
                         rawDevices = res.data.items.distinctBy { it.id }
                         rawTotalElements = res.data.totalElements.toInt()
                         apiRoomsCache = apiRooms
@@ -517,5 +565,7 @@ class DashboardViewModel(
 
     companion object {
         private const val MAX_SESSION_ALERTS = 20
+        private const val WS_RECONCILE_EVERY_N_TICKS = 5
+        private const val RESUME_SYNC_MIN_GAP_MS = 3_000L
     }
 }

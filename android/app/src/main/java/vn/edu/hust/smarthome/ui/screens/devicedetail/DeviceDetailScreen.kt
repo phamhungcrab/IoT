@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shield
@@ -174,12 +175,18 @@ fun DeviceDetailScreen(
                         onClick = { viewModel.toggleAutoPoll(!uiState.autoPollEnabled) },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Default.Autorenew,
+                                imageVector = if (uiState.autoPollEnabled) {
+                                    Icons.Default.Autorenew
+                                } else {
+                                    Icons.Default.Pause
+                                },
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text(stringResource(R.string.ui_dashboard_auto_refresh)) },
+                        label = {
+                            Text(if (uiState.autoPollEnabled) "Tự cập nhật" else "Tạm dừng")
+                        },
                         modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                     )
                     IconButton(

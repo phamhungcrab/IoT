@@ -149,6 +149,7 @@ class DevicesViewModel(
     private var loadMoreJob: Job? = null
     private var wsSubscriptionJob: Job? = null
     private var observedHomeId: Long? = null
+    private var previousWsState: RealtimeConnectionState = RealtimeConnectionState.DISCONNECTED
     private var bleScanJob: Job? = null
     private var bleActionJob: Job? = null
     private var activeBleSession: BleProvisionSession? = null
@@ -198,7 +199,15 @@ class DevicesViewModel(
         val rt = realtimeRepository ?: return
         viewModelScope.launch {
             rt.connectionState.collect { connState ->
+                val wasRecovering = previousWsState == RealtimeConnectionState.RECONNECTING ||
+                    previousWsState == RealtimeConnectionState.ERROR
+                previousWsState = connState
                 _uiState.update { it.copy(wsConnectionState = connState) }
+                if (wasRecovering && connState == RealtimeConnectionState.CONNECTED &&
+                    _uiState.value.user != null && _uiState.value.currentPage == 0
+                ) {
+                    loadFirstPage()
+                }
             }
         }
         viewModelScope.launch {
