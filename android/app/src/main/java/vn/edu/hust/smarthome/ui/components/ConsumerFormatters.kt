@@ -68,8 +68,14 @@ fun formatSecurityEvent(eventType: String?): String = when (eventType?.trim()?.l
     "security_mode_changed" -> "Đổi chế độ bảo vệ"
     "servo_moved" -> "Cửa thay đổi góc mở"
     "motion_detected" -> "Phát hiện chuyển động"
+    "motion_cleared" -> "Hết chuyển động"
     null, "" -> "--"
     else -> eventType.trim().replace('_', ' ')
+}
+
+fun formatLightLux(lux: Double): String {
+    val pattern = if (kotlin.math.abs(lux) < 10.0) "%.1f lux" else "%.0f lux"
+    return String.format(Locale.US, pattern, lux)
 }
 
 fun formatTriggerSource(source: String?): String = when (source?.trim()?.lowercase(Locale.ROOT)) {

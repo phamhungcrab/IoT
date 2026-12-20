@@ -433,3 +433,16 @@ $adb = "C:\Users\HUNG PHAM\AppData\Local\Android\Sdk\platform-tools\adb.exe"
   - Live Android 12 BLE Scanner (`BluetoothLeScanner: onScannerRegistered() - status=0 scannerId=7`): starts & updates UI cleanly (`Đang tìm thiết bị SmartHome ESP32 gần đây…`).
   - **`41 / 41` unit tests `PASS`**, **`0` crashes / `0` ANRs / `0` secret leaks** in real-device Logcat.
   - **Still NOT_VERIFIED (awaiting physical ESP32 in BLE pairing mode + printed QR):** physical ESP32 GATT attestation/config push & physical QR scan recognition on actual hardware enclosure.
+
+### 8.2. Live Meeting Multi-Role Audit (`ROLE_ADMIN` / `owner` / `member`) & Polish Fixes (`2026-12-20 21:00–21:16`)
+
+- **Live Backend Timezone Update (`origin/smarthome-backend@50213a8`, UTC+7 `+07:00`):** Verified live on `https://api.taika.id.vn` across all 3 accounts (`admin` `ROLE_ADMIN`, `owner` `ROLE_USER` + `HomeRole.ADMIN`, `member` `ROLE_USER` + `HomeRole.MEMBER`); all Android timestamps (`dd/MM/yyyy • HH:mm` & chart axis `HH:mm`) render accurately in local `+07:00` time.
+- **Full 3-Role UI & API RBAC Matrix (`PASS`):**
+  - **`admin` (`OPPO CPH2109`, `ec33abab`):** `Chủ nhà` badge, `Trực tiếp • WS`, global `+ Tạo nhà`, Home/Room/Member management, `Node A` & `Node B` live charts/attributes/disabled RPC previews/management actions, `Tài khoản` dialogs (`Chỉnh sửa hồ sơ`, `Đổi mật khẩu`, `Cài đặt máy chủ`).
+  - **`owner` (`emulator-5560`):** `Chủ nhà` badge, `Trực tiếp • WS`, `+ Thêm thiết bị`, `Sửa thông tin nhà`, `Thêm phòng`, `Thêm thành viên`, `Tham gia nhà khác bằng Mã mời`, `Rời khỏi nhà`, without global `+ Tạo nhà` (`GET /users` -> `HTTP 403`).
+  - **`member` (`emulator-5560`):** `Thành viên` badge, `Trực tiếp • WS`, `Rời khỏi nhà`, read-only Rooms & Members list (zero edit/delete/invite-code/join-request controls; `GET /homes/1/join-requests` -> `HTTP 403`; `invite_code` redacted), zero `+ Thêm thiết bị`, zero device management buttons, and explicit read-only Security card notice (`Chỉ Chủ nhà mới có quyền...`).
+- **Polish & Firmware Sync Fixes Shipped:**
+  1. `ConsumerFormatters.kt`: Added `"motion_cleared" -> "Hết chuyển động"` to `formatSecurityEvent(...)` (eliminating raw `"motion cleared"` on `Node B An Ninh`) and added `formatLightLux(...)` (`< 10 lux` shows 1 decimal e.g. `0.8 lux`, `>= 10 lux` shows integer e.g. `228 lux`) wired into `DeviceSummaryCard.kt`, `DeviceDetailScreen.kt`, and `TelemetryCanvasChart.kt`.
+  2. `TelemetryCanvasChart.kt`: Added Vietnamese labels for `lamp_on`, `fan_on`, `motion_detected`, `alarm_on` in `metricLabelForKey(...)`.
+  3. `BleProvisioningClient.kt`: Increased `CONNECT_TIMEOUT_MS` from `12_000L` to `20_000L` matching firmware `origin/feat/firmware-mqtt-wss` (`c534cc6`).
+- **Verification Receipts:** `.\gradlew.bat testDebugUnitTest assembleDebug --stacktrace` → **`BUILD SUCCESSFUL` (exit `0`)**, **`42 / 42` unit tests `PASS`**, live reinstalled & verified on `OPPO CPH2109` (`ec33abab`) with `0` app crashes and `0` secret leaks in Logcat.

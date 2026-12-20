@@ -648,7 +648,7 @@ class BleProvisionSession internal constructor(
     }
 
     companion object {
-        private const val CONNECT_TIMEOUT_MS = 12_000L
+        private const val CONNECT_TIMEOUT_MS = 20_000L
         private const val OPERATION_TIMEOUT_MS = 8_000L
         private const val SIGN_TIMEOUT_MS = 10_000L
         private const val CONFIG_STATUS_TIMEOUT_MS = 6_000L

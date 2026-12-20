@@ -191,7 +191,7 @@ private fun EnvironmentQuickMetrics(
                 modifier = Modifier.weight(1f)
             )
             val lightStr = when {
-                telemetry.lightLux != null -> String.format(Locale.US, "%.0f lux", telemetry.lightLux)
+                telemetry.lightLux != null -> formatLightLux(telemetry.lightLux)
                 telemetry.lightRaw != null -> "${telemetry.lightRaw} mức sáng"
                 else -> "--"
             }

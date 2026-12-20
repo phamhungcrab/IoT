@@ -398,10 +398,10 @@ private fun PureCanvasLinePlot(
 }
 
 private fun formatMetricValue(value: Double, unit: String): String {
-    val formatted = if (unit == "mức sáng" || unit == "lux") {
-        String.format(Locale.US, "%.0f", value)
-    } else {
-        String.format(Locale.US, "%.1f", value)
+    val formatted = when {
+        unit == "mức sáng" -> String.format(Locale.US, "%.0f", value)
+        unit == "lux" && abs(value) >= 10.0 -> String.format(Locale.US, "%.0f", value)
+        else -> String.format(Locale.US, "%.1f", value)
     }
     return if (unit.isBlank()) formatted else "$formatted $unit"
 }
@@ -692,6 +692,10 @@ fun metricLabelForKey(key: String?): String = when (key) {
     "light_lux" -> "Ánh sáng (lux)"
     "light_raw" -> "Ánh sáng (raw)"
     "servo_angle" -> "Góc cửa"
+    "lamp_on" -> "Đèn chiếu sáng"
+    "fan_on" -> "Quạt thông gió"
+    "motion_detected" -> "Chuyển động"
+    "alarm_on" -> "Còi báo động"
     "uptime_ms" -> "Uptime"
     null -> "Chỉ số"
     else -> key

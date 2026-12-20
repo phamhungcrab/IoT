@@ -97,6 +97,7 @@ import vn.edu.hust.smarthome.ui.components.TelemetrySessionChart
 import vn.edu.hust.smarthome.ui.screens.devices.IssuedDeviceTokenDialog
 import vn.edu.hust.smarthome.ui.components.formatDateOnly
 import vn.edu.hust.smarthome.ui.components.formatDateTimeFriendly
+import vn.edu.hust.smarthome.ui.components.formatLightLux
 import vn.edu.hust.smarthome.ui.components.formatOperationMode
 import vn.edu.hust.smarthome.ui.components.formatSecurityEvent
 import vn.edu.hust.smarthome.ui.components.formatSecurityMode
@@ -818,7 +819,7 @@ private fun EnvironmentMetricsContent(telemetry: EnvironmentTelemetry?) {
     )
 
     val lightVal = when {
-        telemetry?.lightLux != null -> String.format(Locale.US, "%.0f lux", telemetry.lightLux)
+        telemetry?.lightLux != null -> formatLightLux(telemetry.lightLux)
         telemetry?.lightRaw != null -> "${telemetry.lightRaw} mức sáng"
         else -> "--"
     }

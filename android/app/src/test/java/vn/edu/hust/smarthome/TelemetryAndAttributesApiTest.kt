@@ -168,4 +168,28 @@ class TelemetryAndAttributesApiTest {
         assertTrue(defaultKeys.contains("temperature_c"))
         assertTrue(defaultKeys.contains("light_lux"))
     }
+
+    @Test
+    fun consumerFormatters_andHistoryMetricLabels_coverLiveFirmwareValues() {
+        assertEquals(
+            "Hết chuyển động",
+            vn.edu.hust.smarthome.ui.components.formatSecurityEvent("motion_cleared")
+        )
+        assertEquals(
+            "0.8 lux",
+            vn.edu.hust.smarthome.ui.components.formatLightLux(0.8)
+        )
+        assertEquals(
+            "145 lux",
+            vn.edu.hust.smarthome.ui.components.formatLightLux(145.4)
+        )
+        assertEquals(
+            "Chuyển động",
+            vn.edu.hust.smarthome.ui.components.metricLabelForKey("motion_detected")
+        )
+        assertEquals(
+            "Còi báo động",
+            vn.edu.hust.smarthome.ui.components.metricLabelForKey("alarm_on")
+        )
+    }
 }
