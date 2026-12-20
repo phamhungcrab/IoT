@@ -1,0 +1,590 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smarthome.hust.edu.vn/schemas/rpc-manifest.schema.json",
+  "title": "SmartHome RPC & Simple SDUI Manifest v1.0",
+  "description": "Hợp đồng JSON hợp nhất đi kèm mỗi bản build firmware (.bin) khi upload lên ThingsBoard CE OTA qua POST /smarthome/api/v1/devices/ota. Định nghĩa dữ liệu telemetry/attributes, phương thức RPC, ràng buộc kiểm tra và bố cục SDUI tối giản độc lập nền tảng.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "identity",
+    "ota_policy",
+    "data_sources",
+    "rpc_methods",
+    "sdui"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Đường dẫn tùy chọn trỏ tới JSON Schema để IDE tự kiểm tra."
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "identity": {
+      "$ref": "#/$defs/identity"
+    },
+    "ota_policy": {
+      "$ref": "#/$defs/otaPolicy"
+    },
+    "data_sources": {
+      "$ref": "#/$defs/dataSources"
+    },
+    "rpc_methods": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/rpcMethod"
+      }
+    },
+    "sdui": {
+      "$ref": "#/$defs/sdui"
+    }
+  },
+  "$defs": {
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_code",
+        "device_type",
+        "firmware_title",
+        "firmware_version"
+      ],
+      "properties": {
+        "model_code": {
+          "type": "string",
+          "pattern": "^[A-Z0-9_]{3,64}$",
+          "description": "Mã dòng thiết bị khớp với smarthome.pki.allowed-models trên Backend (vd: ENV_NODE_V1, SEC_NODE_V1)."
+        },
+        "device_type": {
+          "type": "string",
+          "enum": ["ENVIRONMENT", "SECURITY", "OTHER"]
+        },
+        "firmware_title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Tên gói firmware lưu làm title trên ThingsBoard OTA_PACKAGE."
+        },
+        "firmware_version": {
+          "type": "string",
+          "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+          "description": "Phiên bản theo chuẩn SemVer (vd: 1.0.0, 1.1.0-beta.1)."
+        },
+        "hardware_constraints": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "chip": {
+              "type": "string"
+            },
+            "max_mqtt_packet_bytes": {
+              "type": "integer",
+              "minimum": 128
+            },
+            "supports_tls": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "otaPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "checksum_algorithm"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "const": "THINGSBOARD_NATIVE"
+        },
+        "checksum_algorithm": {
+          "type": "string",
+          "enum": ["SHA256"]
+        },
+        "reported_title_attr": {
+          "type": "string",
+          "default": "current_fw_title"
+        },
+        "reported_version_attr": {
+          "type": "string",
+          "default": "current_fw_version"
+        },
+        "state_key": {
+          "type": "string",
+          "default": "fw_state"
+        },
+        "error_key": {
+          "type": "string",
+          "default": "fw_error"
+        }
+      }
+    },
+    "dataSources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["telemetry"],
+      "properties": {
+        "telemetry": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/fieldSpec"
+          }
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "client": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/fieldSpec"
+              }
+            },
+            "shared": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/fieldSpec"
+              }
+            }
+          }
+        }
+      }
+    },
+    "fieldSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["float", "int", "bool", "enum", "string"]
+        },
+        "unit": {
+          "type": "string"
+        },
+        "precision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "nullable": {
+          "type": "boolean",
+          "default": false
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "enum_values": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "fallback_key": {
+          "type": "string",
+          "description": "Khóa telemetry dự phòng khi giá trị chính null (vd: light_raw khi chạy LDR mô phỏng)."
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "rpcMethod": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "visibility",
+        "direction",
+        "min_role",
+        "timeout_ms",
+        "params_schema"
+      ],
+      "properties": {
+        "method": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{1,63}$"
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{1,63}$"
+          }
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "internal"]
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["two_way", "one_way"]
+        },
+        "min_role": {
+          "type": "string",
+          "enum": ["MEMBER", "ADMIN"]
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 10000
+        },
+        "description": {
+          "type": "string"
+        },
+        "params_schema": {
+          "$ref": "#/$defs/paramsSchema"
+        },
+        "cross_field_rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/crossFieldRule"
+          }
+        },
+        "response_schema": {
+          "$ref": "#/$defs/responseSchema"
+        },
+        "side_effects": {
+          "$ref": "#/$defs/sideEffects"
+        }
+      }
+    },
+    "paramsSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "object"
+        },
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": {
+          "type": "boolean"
+        },
+        "minProperties": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/paramProperty"
+          }
+        }
+      }
+    },
+    "paramProperty": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["boolean", "integer", "number", "string"]
+        },
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        },
+        "enum": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "crossFieldRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule_id", "left_field", "op", "right_field", "message"],
+      "properties": {
+        "rule_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "left_field": {
+          "type": "string",
+          "minLength": 1
+        },
+        "op": {
+          "type": "string",
+          "enum": ["lt", "lte", "gt", "gte", "eq", "neq"]
+        },
+        "right_field": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "responseSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "success_field": {
+          "type": "string"
+        },
+        "reason_field": {
+          "type": "string"
+        },
+        "reported_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "sideEffects": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "implies_telemetry": {
+          "type": "object"
+        },
+        "persists_nvs": {
+          "type": "boolean"
+        },
+        "updates_telemetry": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "updates_client_attributes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "sdui": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "sections"],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "sections": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/sduiSection"
+          }
+        }
+      }
+    },
+    "sduiSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "components"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "min_role": {
+          "type": "string",
+          "enum": ["MEMBER", "ADMIN"]
+        },
+        "components": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/sduiComponent"
+          }
+        }
+      }
+    },
+    "sduiComponent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "label"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "enum": ["display", "switch", "select", "slider", "button", "form"],
+          "description": "6 loại thành phần UI cơ bản, độc lập nền tảng (Android/iOS/Web tự ánh xạ sang UI của mình)."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "null_text": {
+          "type": "string"
+        },
+        "binding": {
+          "type": "string",
+          "pattern": "^(telemetry|attributes\\.client|attributes\\.shared)\\.[a-zA-Z0-9_]+$"
+        },
+        "fallback_binding": {
+          "type": "string",
+          "pattern": "^(telemetry|attributes\\.client|attributes\\.shared)\\.[a-zA-Z0-9_]+$"
+        },
+        "rpc_method": {
+          "type": "string"
+        },
+        "param_key": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/selectOption"
+          }
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "presets": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "static_params": {
+          "type": "object"
+        },
+        "confirm_message": {
+          "type": "string"
+        },
+        "submit_label": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/formField"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "display" } } },
+          "then": { "required": ["binding"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "switch" } } },
+          "then": { "required": ["binding", "rpc_method", "param_key"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "select" } } },
+          "then": { "required": ["binding", "rpc_method", "param_key", "options"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "slider" } } },
+          "then": { "required": ["binding", "rpc_method", "param_key", "min", "max", "step"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "button" } } },
+          "then": { "required": ["rpc_method"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "form" } } },
+          "then": { "required": ["rpc_method", "fields"] }
+        }
+      ]
+    },
+    "selectOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "label"],
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "formField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["param_key", "input_type", "label"],
+      "properties": {
+        "param_key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "input_type": {
+          "type": "string",
+          "enum": ["number", "integer", "text", "boolean", "select"]
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "binding": {
+          "type": "string",
+          "pattern": "^(telemetry|attributes\\.client|attributes\\.shared)\\.[a-zA-Z0-9_]+$"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "unit": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
