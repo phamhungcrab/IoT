@@ -88,13 +88,16 @@ async def run_ble_provisioning(args: argparse.Namespace) -> None:
         for cand_dev, cand_name in service_candidates:
             print(f"      Trying {cand_name or '<no-name>'} ({cand_dev.address}) ...")
             try:
-                async with BleakClient(cand_dev) as probe:
+                async with BleakClient(cand_dev, timeout=20.0) as probe:
                     probe_info = json.loads((await probe.read_gatt_char(CHAR_DEVICE_INFO)).decode("utf-8"))
                     if expected_sn is None or probe_info.get("sn") == expected_sn:
                         device = cand_dev
                         break
-            except Exception:
+            except Exception as exc:
+                print(f"      Probe failed ({type(exc).__name__}: {exc}); continuing...")
                 continue
+        if device is not None:
+            await asyncio.sleep(0.5)
 
     if device is None:
         raise RuntimeError(
@@ -103,7 +106,7 @@ async def run_ble_provisioning(args: argparse.Namespace) -> None:
         )
     print(f"      Found {device.name} ({device.address})")
 
-    async with BleakClient(device) as client:
+    async with BleakClient(device, timeout=20.0) as client:
         info_raw = await client.read_gatt_char(CHAR_DEVICE_INFO)
         info = json.loads(info_raw.decode("utf-8"))
         print(f"[3/7] DEVICE_INFO = {info}")
