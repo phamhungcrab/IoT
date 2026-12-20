@@ -32,46 +32,29 @@ ThresholdsPatch extractThresholdsPatch(JsonObjectConst obj) {
 
 }  // namespace
 
-ThingsBoardClient* ThingsBoardClient::instance_ = nullptr;
-
-ThingsBoardClient::ThingsBoardClient()
-    : plain_wifi_client_(),
-      tls_wifi_client_(),
-      mqtt_client_(plain_wifi_client_) {
-    instance_ = this;
-}
+ThingsBoardClient::ThingsBoardClient() = default;
 
 void ThingsBoardClient::configureMqttTransport(const tb_auth::RuntimeNetworkConfig* runtime_cfg) {
+    mqtt_transport_.stopAndDestroy();
+    was_connected_ = false;
+
+    tb_mqtt_core::EndpointDefaults defaults{};
+    defaults.default_host = thingsboard_config::kServer;
+    defaults.default_port = thingsboard_config::kPort;
+    defaults.default_use_tls = thingsboard_config::kUseTls;
+    defaults.default_use_ws = thingsboard_config::kUseWs;
+    defaults.default_ws_path = thingsboard_config::kWsPath;
+
     const char* raw_host =
         (runtime_cfg != nullptr && runtime_cfg->hasMqttHost()) ? runtime_cfg->mqtt_host
                                                                : thingsboard_config::kServer;
-    strncpy(effective_mqtt_host_, raw_host, sizeof(effective_mqtt_host_) - 1U);
-    effective_mqtt_host_[sizeof(effective_mqtt_host_) - 1U] = '\0';
+    const uint16_t raw_port =
+        (runtime_cfg != nullptr && runtime_cfg->mqtt_port > 0U) ? runtime_cfg->mqtt_port : 0U;
 
-    effective_mqtt_port_ = (runtime_cfg != nullptr && runtime_cfg->mqtt_port > 0U)
-                               ? runtime_cfg->mqtt_port
-                               : thingsboard_config::kPort;
-
-    if (effective_mqtt_port_ == 1883U) {
-        effective_use_tls_ = false;
-    } else if (effective_mqtt_port_ == 8883U) {
-        effective_use_tls_ = true;
-    } else {
-        effective_use_tls_ = thingsboard_config::kUseTls;
+    if (!tb_mqtt_core::resolveMqttEndpoint(raw_host, raw_port, defaults, &resolved_endpoint_)) {
+        tb_mqtt_core::resolveMqttEndpoint(
+            thingsboard_config::kServer, thingsboard_config::kPort, defaults, &resolved_endpoint_);
     }
-
-    if (mqtt_client_.connected()) {
-        mqtt_client_.disconnect();
-    }
-    was_connected_ = false;
-
-    if (effective_use_tls_) {
-        tls_wifi_client_.setCACert(thingsboard_config::kRootCaPem);
-        mqtt_client_.setClient(tls_wifi_client_);
-    } else {
-        mqtt_client_.setClient(plain_wifi_client_);
-    }
-    mqtt_client_.setServer(effective_mqtt_host_, effective_mqtt_port_);
 }
 
 void ThingsBoardClient::begin() {
@@ -83,9 +66,6 @@ void ThingsBoardClient::begin() {
     tb_auth::RuntimeNetworkConfig runtime_cfg{};
     nvs_store_.loadRuntimeConfig(&runtime_cfg);
     configureMqttTransport(&runtime_cfg);
-
-    mqtt_client_.setCallback(ThingsBoardClient::onMqttMessageStatic);
-    mqtt_client_.setBufferSize(768);
 
     tb_auth::ProvisioningConfig prov_cfg;
     prov_cfg.device_name = pki_signer_.isProvisioned() ? pki_signer_.material().serial_number
@@ -107,11 +87,9 @@ void ThingsBoardClient::begin() {
     Serial.print(F(" device="));
     Serial.print(provision_mgr_.deviceName()[0] != '\0' ? provision_mgr_.deviceName() : "<unset>");
     Serial.print(F(" tls="));
-    Serial.print(effective_use_tls_ ? F("true") : F("false"));
-    Serial.print(F(" server="));
-    Serial.print(effective_mqtt_host_);
-    Serial.print(F(":"));
-    Serial.print(effective_mqtt_port_);
+    Serial.print(resolved_endpoint_.use_tls ? F("true") : F("false"));
+    Serial.print(F(" uri="));
+    Serial.print(resolved_endpoint_.uri);
     Serial.print(F(" client_id="));
     Serial.println(client_id_);
     if (provision_mgr_.status().device_name_mismatch_cleared) {
@@ -154,11 +132,11 @@ bool ThingsBoardClient::loadPersistedThresholds(AutomationController& automation
 
 bool ThingsBoardClient::isConnected() {
     return (provision_mgr_.phase() == tb_auth::AuthPhase::READY_OPERATIONAL) &&
-           mqtt_client_.connected();
+           mqtt_transport_.isConnected();
 }
 
 void ThingsBoardClient::resetProvisionedCredentials() {
-    mqtt_client_.disconnect();
+    mqtt_transport_.stopAndDestroy();
     was_connected_ = false;
     provision_mgr_.resetCredentials(nvs_store_);
     configureMqttTransport(nullptr);
@@ -189,7 +167,6 @@ bool ThingsBoardClient::applyRuntimeConfigJson(const char* json, size_t json_len
     } else {
         configureMqttTransport(&parsed);
     }
-    last_reconnect_attempt_ms_ = 0UL;
 
     if (parsed.hasWifiSsid()) {
         pending_runtime_cfg_ = parsed;
@@ -198,12 +175,10 @@ bool ThingsBoardClient::applyRuntimeConfigJson(const char* json, size_t json_len
 
     Serial.print(F("[tb_cfg] runtime config applied: nvs_net_saved="));
     Serial.print(net_saved ? F("true") : F("false"));
-    Serial.print(F(" server="));
-    Serial.print(effective_mqtt_host_);
-    Serial.print(F(":"));
-    Serial.print(effective_mqtt_port_);
+    Serial.print(F(" uri="));
+    Serial.print(resolved_endpoint_.uri);
     Serial.print(F(" tls="));
-    Serial.print(effective_use_tls_ ? F("true") : F("false"));
+    Serial.print(resolved_endpoint_.use_tls ? F("true") : F("false"));
     Serial.print(F(" wifi_update="));
     Serial.println(parsed.hasWifiSsid() ? F("true") : F("false"));
     return true;
@@ -228,12 +203,10 @@ void ThingsBoardClient::logCurrentConfig() const {
     Serial.print(provision_mgr_.deviceName()[0] != '\0' ? provision_mgr_.deviceName() : "<unset>");
     Serial.print(F(" wifi_ssid="));
     Serial.print(stored.hasWifiSsid() ? stored.wifi_ssid : "<unset>");
-    Serial.print(F(" server="));
-    Serial.print(effective_mqtt_host_);
-    Serial.print(F(":"));
-    Serial.print(effective_mqtt_port_);
+    Serial.print(F(" uri="));
+    Serial.print(resolved_endpoint_.uri);
     Serial.print(F(" tls="));
-    Serial.print(effective_use_tls_ ? F("true") : F("false"));
+    Serial.print(resolved_endpoint_.use_tls ? F("true") : F("false"));
     Serial.print(F(" token="));
     if (tok != nullptr && tok[0] != '\0') {
         Serial.print(tok[0]);
@@ -321,27 +294,7 @@ int64_t ThingsBoardClient::currentEpochMs(uint32_t now_ms) const {
     return (epoch_sec * 1000LL) + static_cast<int64_t>(now_ms % 1000UL);
 }
 
-void ThingsBoardClient::logTlsErrorIfAvailable() {
-    if (!effective_use_tls_) {
-        return;
-    }
-    char tls_err[64]{};
-    const int err_code = tls_wifi_client_.lastError(tls_err, sizeof(tls_err));
-    if (err_code != 0) {
-        Serial.print(F("[tb_tls] lastError="));
-        Serial.print(err_code);
-        Serial.print(F(" msg="));
-        Serial.println(tls_err);
-    }
-}
-
-void ThingsBoardClient::onMqttMessageStatic(char* topic, uint8_t* payload, unsigned int length) {
-    if (instance_ != nullptr) {
-        instance_->onMqttMessage(topic, payload, length);
-    }
-}
-
-void ThingsBoardClient::onMqttMessage(char* topic, uint8_t* payload, unsigned int length) {
+void ThingsBoardClient::onMqttMessage(const char* topic, const uint8_t* payload, unsigned int length) {
     if (topic == nullptr || payload == nullptr || length == 0) {
         return;
     }
@@ -410,7 +363,7 @@ void ThingsBoardClient::handleAttributesMessage(const uint8_t* payload, unsigned
         policy_cfg.expected_fw_title = node_profile::kFirmwareTitle;
         policy_cfg.current_fw_version = node_profile::kFirmwareVersion;
         policy_cfg.max_sketch_bytes = static_cast<uint32_t>(ESP.getFreeSketchSpace());
-        policy_cfg.require_tls_for_external_url = effective_use_tls_;
+        policy_cfg.require_tls_for_external_url = resolved_endpoint_.use_tls;
 
         const ota_core::OtaEvaluateResult eval =
             ota_tracker_.evaluateUpdate(ota_meta, policy_cfg, true);
@@ -517,7 +470,7 @@ void ThingsBoardClient::handleRpcRequest(const char* request_id,
         clock.time_synced = isUtcTimeSynced();
         clock.now_utc_epoch_ms = currentEpochMs(last_tick_ms_);
         clock.now_uptime_ms = last_tick_ms_;
-        clock.session_online = mqtt_client_.connected();
+        clock.session_online = mqtt_transport_.isConnected();
 
         const AdmissionResult guard_res =
             invalid_issued_at
@@ -552,7 +505,7 @@ void ThingsBoardClient::handleRpcRequest(const char* request_id,
 
             char resp_buf[320];
             serializeJson(resp_doc, resp_buf, sizeof(resp_buf));
-            mqtt_client_.publish(resp_topic, resp_buf);
+            mqtt_transport_.publishStr(resp_topic, resp_buf, 1, false);
             return;
         }
     }
@@ -656,55 +609,91 @@ void ThingsBoardClient::handleRpcRequest(const char* request_id,
 
     char resp_buf[320];
     serializeJson(resp_doc, resp_buf, sizeof(resp_buf));
-    mqtt_client_.publish(resp_topic, resp_buf);
+    mqtt_transport_.publishStr(resp_topic, resp_buf, 1, false);
 
     Serial.print(F("[tb_rpc] response sent: "));
     Serial.println(resp_buf);
 }
 
-bool ThingsBoardClient::reconnect(uint32_t now_ms) {
-    last_reconnect_attempt_ms_ = now_ms;
-    if (!provision_mgr_.hasAccessToken()) {
+bool ThingsBoardClient::startMqttTransport() {
+    if (!provision_mgr_.hasAccessToken() || mqtt_transport_.isStarted()) {
         return false;
     }
 
     const char* token = provision_mgr_.accessToken();
-    Serial.print(F("[tb_mqtt] connecting to "));
-    Serial.print(effective_mqtt_host_);
-    Serial.print(F(":"));
-    Serial.print(effective_mqtt_port_);
+    Serial.print(F("[tb_mqtt] starting transport uri="));
+    Serial.print(resolved_endpoint_.uri);
     Serial.print(F(" tls="));
-    Serial.print(effective_use_tls_ ? F("true") : F("false"));
+    Serial.print(resolved_endpoint_.use_tls ? F("true") : F("false"));
     Serial.print(F(" token="));
     Serial.print(token[0]);
     Serial.println(F("*** ..."));
 
-    // ThingsBoard MQTT uses Access Token as Username; password is empty/null.
-    if (mqtt_client_.connect(client_id_, token, nullptr)) {
-        Serial.println(F("[tb_mqtt] connected successfully!"));
-        ++stats_.connect_count;
-        was_connected_ = true;
-        backfill_pacer_.reset();
-
-        // Subscribe to RPC commands and Shared Attributes (QoS 1)
-        mqtt_client_.subscribe(thingsboard_config::kTopicRpcRequestPattern, 1);
-        mqtt_client_.subscribe(thingsboard_config::kTopicAttributes, 1);
-        mqtt_client_.subscribe(thingsboard_config::kTopicAttributesResponsePattern, 1);
-
-        // Send metadata attributes and pull latest shared thresholds upon connecting
-        sendClientAttributes();
-        requestSharedThresholds();
-        return true;
+    tb_mqtt_esp32::TbMqttClientConfig cfg{};
+    cfg.endpoint = resolved_endpoint_;
+    cfg.client_id = client_id_;
+    cfg.username = token;
+    cfg.password = nullptr;
+    cfg.use_builtin_ca_bundle = thingsboard_config::kUseBuiltinCaBundle;
+    cfg.root_ca_pem = thingsboard_config::kRootCaPem;
+    cfg.ws_subprotocol = thingsboard_config::kWsSubprotocol;
+    cfg.keepalive_sec = thingsboard_config::kKeepAliveSec;
+    cfg.reconnect_timeout_ms = thingsboard_config::kReconnectIntervalMs;
+    if (!mqtt_transport_.start(cfg)) {
+        Serial.println(F("[tb_mqtt] failed to start esp_mqtt_client"));
+        return false;
     }
+    return true;
+}
 
-    const int rc = mqtt_client_.state();
-    Serial.print(F("[tb_mqtt] connect failed, rc="));
-    Serial.println(rc);
-    logTlsErrorIfAvailable();
-    if (rc == 4 || rc == 5) {
-        Serial.println(F("[tb_mqtt] auth rejected (rc=4/5); verify device token or send TB_RESET_AUTH"));
+void ThingsBoardClient::onMqttConnected() {
+    Serial.println(F("[tb_mqtt] connected successfully!"));
+    ++stats_.connect_count;
+    was_connected_ = true;
+    backfill_pacer_.reset();
+
+    // Subscribe to RPC commands and Shared Attributes (QoS 1)
+    mqtt_transport_.subscribe(thingsboard_config::kTopicRpcRequestPattern, 1);
+    mqtt_transport_.subscribe(thingsboard_config::kTopicAttributes, 1);
+    mqtt_transport_.subscribe(thingsboard_config::kTopicAttributesResponsePattern, 1);
+
+    // Send metadata attributes and pull latest shared thresholds upon connecting
+    sendClientAttributes();
+    requestSharedThresholds();
+}
+
+void ThingsBoardClient::processMqttEvents() {
+    tb_mqtt_esp32::TbMqttEvent ev{};
+    for (uint8_t i = 0U; i < 8U && mqtt_transport_.pollEvent(&ev); ++i) {
+        switch (ev.type) {
+            case tb_mqtt_esp32::TbMqttEvent::Type::CONNECTED:
+                onMqttConnected();
+                break;
+            case tb_mqtt_esp32::TbMqttEvent::Type::DISCONNECTED:
+                if (was_connected_) {
+                    Serial.println(F("[tb_mqtt] connection lost"));
+                    ++stats_.disconnect_count;
+                    was_connected_ = false;
+                }
+                break;
+            case tb_mqtt_esp32::TbMqttEvent::Type::ERROR:
+                Serial.print(F("[tb_mqtt] error type="));
+                Serial.print(ev.error_type);
+                Serial.print(F(" code="));
+                Serial.print(ev.err_code);
+                Serial.print(F(" extra="));
+                Serial.println(ev.err_extra);
+                if (ev.error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED &&
+                    (ev.err_code == 4 || ev.err_code == 5)) {
+                    Serial.println(
+                        F("[tb_mqtt] auth rejected (rc=4/5); verify device token or send TB_RESET_AUTH"));
+                }
+                break;
+            case tb_mqtt_esp32::TbMqttEvent::Type::DATA:
+                onMqttMessage(ev.topic, ev.payload, ev.payload_len);
+                break;
+        }
     }
-    return false;
 }
 
 void ThingsBoardClient::sendClientAttributes() {
@@ -718,10 +707,11 @@ void ThingsBoardClient::sendClientAttributes() {
     attr_doc["current_fw_title"] = node_profile::kFirmwareTitle;
     attr_doc["current_fw_version"] = node_profile::kFirmwareVersion;
     attr_doc["mqtt_transport"] = "thingsboard_v1";
+    attr_doc["mqtt_protocol"] = tb_mqtt_core::transportKindToString(resolved_endpoint_.transport);
     attr_doc["tb_device_name"] = provision_mgr_.deviceName();
     attr_doc["auth_source"] =
         tb_auth::ProvisioningManager::sourceToString(provision_mgr_.credentialSource());
-    attr_doc["tls_enabled"] = effective_use_tls_;
+    attr_doc["tls_enabled"] = resolved_endpoint_.use_tls;
     if (automation_ptr_ != nullptr) {
         const AutomationThresholds& th = automation_ptr_->state().thresholds;
         attr_doc["light_on_lux"] = th.light_on_lux;
@@ -732,7 +722,7 @@ void ThingsBoardClient::sendClientAttributes() {
 
     char attr_buf[512];
     serializeJson(attr_doc, attr_buf, sizeof(attr_buf));
-    mqtt_client_.publish(thingsboard_config::kTopicAttributes, attr_buf);
+    mqtt_transport_.publishStr(thingsboard_config::kTopicAttributes, attr_buf, 1, false);
 
     Serial.print(F("[tb_mqtt] client attributes sent: "));
     Serial.println(attr_buf);
@@ -741,13 +731,13 @@ void ThingsBoardClient::sendClientAttributes() {
 void ThingsBoardClient::requestSharedThresholds() {
     char req_topic[64];
     snprintf(req_topic, sizeof(req_topic), "%s1", thingsboard_config::kTopicAttributesRequestPrefix);
-    if (mqtt_client_.publish(req_topic, thingsboard_config::kSharedAttrRequestPayload)) {
+    if (mqtt_transport_.publishStr(req_topic, thingsboard_config::kSharedAttrRequestPayload, 1, false)) {
         Serial.println(F("[tb_cfg] requested shared attributes (thresholds + OTA) from ThingsBoard"));
     }
 }
 
 void ThingsBoardClient::publishOtaStatus(ota_core::OtaState state, const char* fw_error) {
-    if (!mqtt_client_.connected()) {
+    if (!mqtt_transport_.isConnected()) {
         return;
     }
     JsonDocument doc;
@@ -760,7 +750,7 @@ void ThingsBoardClient::publishOtaStatus(ota_core::OtaState state, const char* f
 
     char buf[256];
     serializeJson(doc, buf, sizeof(buf));
-    mqtt_client_.publish(thingsboard_config::kTopicTelemetry, buf);
+    mqtt_transport_.publishStr(thingsboard_config::kTopicTelemetry, buf, 1, false);
     Serial.print(F("[ota] status published: "));
     Serial.println(buf);
 }
@@ -774,13 +764,13 @@ void ThingsBoardClient::resolveOtaHttpTarget(char* out_host,
             strncpy(out_host, thingsboard_config::kHttpServer, out_host_size - 1U);
             out_host[out_host_size - 1U] = '\0';
         } else {
-            ota_core::deriveHttpHostFromMqttHost(effective_mqtt_host_, out_host, out_host_size);
+            ota_core::deriveHttpHostFromMqttHost(resolved_endpoint_.host, out_host, out_host_size);
         }
     }
 
     const bool is_tb_cloud = (out_host != nullptr && strcmp(out_host, "thingsboard.cloud") == 0);
     const uint16_t port = is_tb_cloud ? 443U : thingsboard_config::kHttpPort;
-    bool use_tls = is_tb_cloud ? true : ((port == 443U) || effective_use_tls_);
+    bool use_tls = is_tb_cloud ? true : ((port == 443U) || resolved_endpoint_.use_tls);
     if (pending_ota_meta_.has_fw_url && pending_ota_meta_.fw_url[0] != '\0') {
         use_tls = (strncmp(pending_ota_meta_.fw_url, "https://", 8) == 0);
     }
@@ -798,14 +788,11 @@ void ThingsBoardClient::executePendingOta() {
     ota_sntp_wait_logged_ = false;
 
     publishOtaStatus(ota_core::OtaState::DOWNLOADING);
-    for (int i = 0; i < 10; ++i) {
-        mqtt_client_.loop();
-        delay(15);
-    }
+    delay(150);
     ota_esp32::EspOtaWatchdog::feed();
 
-    // Free the MQTTS WiFiClientSecure session (~45KB heap) before opening HTTPS OTA download.
-    mqtt_client_.disconnect();
+    // Free the WSS/TLS esp_mqtt_client session (~45KB+ heap) before opening HTTPS OTA download.
+    mqtt_transport_.stopAndDestroy();
     was_connected_ = false;
 
     char derived_host[tb_auth::RuntimeNetworkConfig::kMaxMqttHostLen + 1]{};
@@ -817,6 +804,7 @@ void ThingsBoardClient::executePendingOta() {
     dl_cfg.http_host = derived_host;
     dl_cfg.http_port = http_port;
     dl_cfg.use_tls = use_tls;
+    dl_cfg.use_builtin_ca_bundle = thingsboard_config::kUseBuiltinCaBundle;
     dl_cfg.root_ca_pem = thingsboard_config::kHttpsRootCaPem;
     dl_cfg.access_token = provision_mgr_.accessToken();
     dl_cfg.current_fw_version = node_profile::kFirmwareVersion;
@@ -853,7 +841,7 @@ void ThingsBoardClient::executePendingOta() {
 }
 
 void ThingsBoardClient::publishThresholdAttributes(const char* sync_status) {
-    if (automation_ptr_ == nullptr || !mqtt_client_.connected()) {
+    if (automation_ptr_ == nullptr || !mqtt_transport_.isConnected()) {
         return;
     }
     const AutomationThresholds& th = automation_ptr_->state().thresholds;
@@ -868,7 +856,7 @@ void ThingsBoardClient::publishThresholdAttributes(const char* sync_status) {
 
     char buf[256];
     serializeJson(doc, buf, sizeof(buf));
-    mqtt_client_.publish(thingsboard_config::kTopicAttributes, buf);
+    mqtt_transport_.publishStr(thingsboard_config::kTopicAttributes, buf, 1, false);
 }
 
 bool ThingsBoardClient::sendTelemetry(uint32_t now_ms,
@@ -890,7 +878,7 @@ bool ThingsBoardClient::sendTelemetry(uint32_t now_ms,
 
     char buf[256];
     serializeJson(doc, buf, sizeof(buf));
-    if (!mqtt_client_.publish(thingsboard_config::kTopicTelemetry, buf)) {
+    if (!mqtt_transport_.publishStr(thingsboard_config::kTopicTelemetry, buf, 1, false)) {
         Serial.println(F("[tb_mqtt] live telemetry publish failed; buffering"));
         return false;
     }
@@ -961,7 +949,7 @@ void ThingsBoardClient::drainOneOfflineTelemetry(uint32_t now_ms) {
 
     char buf[384];
     const size_t len = serializeJson(doc, buf, sizeof(buf));
-    if (len > 0U && mqtt_client_.publish(thingsboard_config::kTopicTelemetry, buf)) {
+    if (len > 0U && mqtt_transport_.publish(thingsboard_config::kTopicTelemetry, buf, len, 1, false)) {
         offline_queue_.pop();
         backfill_pacer_.onSuccess(now_ms);
         ++stats_.backfill_sent_count;
@@ -990,6 +978,9 @@ void ThingsBoardClient::tick(uint32_t now_ms,
     const bool should_sample = ready_operational && (interval_elapsed || state_changed);
 
     if (!wifi_connected) {
+        if (mqtt_transport_.isStarted()) {
+            mqtt_transport_.stopAndDestroy();
+        }
         if (was_connected_) {
             Serial.println(F("[tb_mqtt] wifi disconnected, dropping mqtt state"));
             ++stats_.disconnect_count;
@@ -1013,7 +1004,7 @@ void ThingsBoardClient::tick(uint32_t now_ms,
             Serial.println(F("[tb_sntp] UTC clock synchronized"));
             sntp_synced_logged_ = true;
         }
-    } else if (effective_use_tls_) {
+    } else if (resolved_endpoint_.use_tls) {
         if (!sntp_wait_logged_) {
             Serial.println(F("[tb_sntp] waiting up to 5s for UTC sync before TLS..."));
             sntp_wait_logged_ = true;
@@ -1033,30 +1024,25 @@ void ThingsBoardClient::tick(uint32_t now_ms,
     }
 
     if (!ready_operational) {
+        if (mqtt_transport_.isStarted()) {
+            mqtt_transport_.stopAndDestroy();
+        }
         return;
     }
 
-    if (!mqtt_client_.connected()) {
-        if (was_connected_) {
-            Serial.println(F("[tb_mqtt] connection lost"));
-            ++stats_.disconnect_count;
-            was_connected_ = false;
-        }
+    if (!mqtt_transport_.isStarted()) {
+        startMqttTransport();
+    }
 
+    processMqttEvents();
+
+    if (!mqtt_transport_.isConnected()) {
         if (should_sample) {
             enqueueOfflineTelemetry(now_ms, automation.state(), telemetry);
             last_telemetry_ms_ = now_ms;
         }
-
-        if (static_cast<uint32_t>(now_ms - last_reconnect_attempt_ms_) >=
-            thingsboard_config::kReconnectIntervalMs) {
-            reconnect(now_ms);
-        }
         return;
     }
-
-    // MQTT is connected
-    mqtt_client_.loop();
 
     if (boot_guard_ptr_ != nullptr) {
         if (boot_guard_ptr_->confirmSelfTestPassed()) {

@@ -26,6 +26,8 @@ constexpr bool kUseTls = (TB_EFFECTIVE_USE_TLS != 0);
 
 #if defined(TB_SERVER)
 constexpr const char* kServer = TB_SERVER;
+#elif defined(NODE_ENV_REAL)
+constexpr const char* kServer = "broker.taika.id.vn";
 #else
 constexpr const char* kServer = "mqtt.thingsboard.cloud";
 #endif
@@ -33,11 +35,39 @@ constexpr const char* kServer = "mqtt.thingsboard.cloud";
 #if defined(TB_PORT)
 constexpr uint16_t kPort = static_cast<uint16_t>(TB_PORT);
 #else
-constexpr uint16_t kPort = kUseTls ? 8883U : 1883U;
+constexpr uint16_t kPort = kUseTls ? 443U : 1883U;
 #endif
+
+#if defined(TB_USE_WS)
+constexpr bool kUseWs = (TB_USE_WS != 0);
+#else
+constexpr bool kUseWs = kUseTls;
+#endif
+
+#if defined(TB_WS_PATH)
+constexpr const char* kWsPath = TB_WS_PATH;
+#else
+constexpr const char* kWsPath = "/";
+#endif
+
+#if defined(TB_WS_SUBPROTOCOL)
+constexpr const char* kWsSubprotocol = TB_WS_SUBPROTOCOL;
+#else
+constexpr const char* kWsSubprotocol = "binary";
+#endif
+
+#if defined(TB_USE_BUILTIN_CA_BUNDLE)
+constexpr bool kUseBuiltinCaBundle = (TB_USE_BUILTIN_CA_BUNDLE != 0);
+#else
+constexpr bool kUseBuiltinCaBundle = true;
+#endif
+
+constexpr uint16_t kKeepAliveSec = 30U;
 
 #if defined(TB_HTTP_SERVER)
 constexpr const char* kHttpServer = TB_HTTP_SERVER;
+#elif defined(NODE_ENV_REAL)
+constexpr const char* kHttpServer = "thingsboard.taika.id.vn";
 #else
 constexpr const char* kHttpServer = "";
 #endif

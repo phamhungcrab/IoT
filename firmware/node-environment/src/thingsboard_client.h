@@ -1,9 +1,6 @@
 #pragma once
 
 #include <Arduino.h>
-#include <PubSubClient.h>
-#include <WiFiClient.h>
-#include <WiFiClientSecure.h>
 #include <stdint.h>
 
 #include "command_guard.h"
@@ -13,6 +10,8 @@
 #include "offline_fifo_queue.h"
 #include "ota_core.h"
 #include "ota_esp32.h"
+#include "tb_mqtt_core.h"
+#include "tb_mqtt_esp32.h"
 #include "tb_provisioning.h"
 #include "thingsboard_config.h"
 #include "utc_time.h"
@@ -72,14 +71,17 @@ public:
     const pki_attestation::X509AttestationSigner& pkiSigner() const { return pki_signer_; }
     pki_attestation::X509AttestationSigner& mutablePkiSigner() { return pki_signer_; }
 
-    const char* effectiveMqttHost() const { return effective_mqtt_host_; }
-    uint16_t effectiveMqttPort() const { return effective_mqtt_port_; }
-    bool effectiveUseTls() const { return effective_use_tls_; }
+    const char* effectiveMqttHost() const { return resolved_endpoint_.host; }
+    uint16_t effectiveMqttPort() const { return resolved_endpoint_.port; }
+    bool effectiveUseTls() const { return resolved_endpoint_.use_tls; }
+    const char* effectiveMqttUri() const { return resolved_endpoint_.uri; }
+    const char* effectiveMqttProtocol() const {
+        return tb_mqtt_core::transportKindToString(resolved_endpoint_.transport);
+    }
 
 private:
-    WiFiClient plain_wifi_client_;
-    WiFiClientSecure tls_wifi_client_;
-    PubSubClient mqtt_client_;
+    tb_mqtt_esp32::TbMqttTransport mqtt_transport_;
+    tb_mqtt_core::ResolvedEndpoint resolved_endpoint_{};
     AutomationController* automation_ptr_ = nullptr;
     tb_auth::NvsCredentialStore nvs_store_;
     NvsThresholdStore threshold_store_;
@@ -90,9 +92,6 @@ private:
     BackfillPacer backfill_pacer_;
 
     char client_id_[36]{};
-    char effective_mqtt_host_[tb_auth::RuntimeNetworkConfig::kMaxMqttHostLen + 1]{};
-    uint16_t effective_mqtt_port_ = thingsboard_config::kPort;
-    bool effective_use_tls_ = thingsboard_config::kUseTls;
 
     bool pending_wifi_reconfig_ = false;
     tb_auth::RuntimeNetworkConfig pending_runtime_cfg_{};
@@ -107,7 +106,6 @@ private:
     bool sntp_timeout_logged_ = false;
     bool sntp_synced_logged_ = false;
     uint32_t sntp_start_ms_ = 0UL;
-    uint32_t last_reconnect_attempt_ms_ = 0UL;
     uint32_t last_telemetry_ms_ = 0UL;
     ThingsBoardStats stats_{};
 
@@ -121,18 +119,16 @@ private:
     bool pending_ota_fail_report_ = false;
     char last_ota_error_[64]{};
 
-    static ThingsBoardClient* instance_;
-
-    static void onMqttMessageStatic(char* topic, uint8_t* payload, unsigned int length);
-    void onMqttMessage(char* topic, uint8_t* payload, unsigned int length);
+    void onMqttMessage(const char* topic, const uint8_t* payload, unsigned int length);
 
     void configureMqttTransport(const tb_auth::RuntimeNetworkConfig* runtime_cfg);
+    bool startMqttTransport();
+    void processMqttEvents();
+    void onMqttConnected();
     void pollSerialAuthCommands();
     void logCurrentConfig() const;
     bool isUtcTimeSynced() const;
     int64_t currentEpochMs(uint32_t now_ms) const;
-    void logTlsErrorIfAvailable();
-    bool reconnect(uint32_t now_ms);
     void sendClientAttributes();
     void requestSharedThresholds();
     void publishThresholdAttributes(const char* sync_status);
