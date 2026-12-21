@@ -1,50 +1,80 @@
 package vn.edu.hust.smarthome.service;
 
-import lombok.RequiredArgsConstructor;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.thingsboard.client.ApiException;
-import org.thingsboard.client.ThingsboardClient;
 import org.thingsboard.client.api.ThingsboardApi;
-import org.thingsboard.client.model.AttributeData;
-import org.thingsboard.client.model.CustomerId;
-import org.thingsboard.client.model.Device;
-import org.thingsboard.client.model.DeviceCredentials;
-import org.thingsboard.client.model.DeviceCredentialsType;
-import org.thingsboard.client.model.DeviceProfileInfo;
-import org.thingsboard.client.model.OtaPackageInfo;
-import org.thingsboard.client.model.OtaPackageType;
-import org.thingsboard.client.model.PageDataDeviceProfileInfo;
-import org.thingsboard.client.model.SaveOtaPackageInfoRequest;
-import org.thingsboard.client.model.TsData;
+import org.thingsboard.client.model.*;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import vn.edu.hust.smarthome.common.api.exception.BadRequestException;
 import vn.edu.hust.smarthome.common.api.exception.DuplicateResourceException;
 import vn.edu.hust.smarthome.config.SmarthomeProperties;
+import vn.edu.hust.smarthome.dto.manifest.RpcManifest;
+import vn.edu.hust.smarthome.exception.ThingsboardApiException;
+import vn.edu.hust.smarthome.utils.RpcManifestParser;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class ThingsboardService implements ThingsboardGateway {
 
     private static final String TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
-    private final ThingsboardClient tbClient;
+    @FunctionalInterface
+    private interface TbCallable<T> {
+        T call() throws ApiException;
+    }
+
+    private final ThingsboardApi tbClient;
     private final SmarthomeProperties properties;
     private final JsonMapper jsonMapper;
+    private final ExecutorService tbCallExecutor;
     private final SecureRandom secureRandom = new SecureRandom();
+
+    @Autowired
+    public ThingsboardService(
+            ThingsboardApi tbClient,
+            SmarthomeProperties properties,
+            JsonMapper jsonMapper
+    ) {
+        this(tbClient, properties, jsonMapper, Executors.newVirtualThreadPerTaskExecutor());
+    }
+
+    ThingsboardService(
+            ThingsboardApi tbClient,
+            SmarthomeProperties properties,
+            JsonMapper jsonMapper,
+            ExecutorService tbCallExecutor
+    ) {
+        this.tbClient = tbClient;
+        this.properties = properties;
+        this.jsonMapper = jsonMapper;
+        this.tbCallExecutor = tbCallExecutor;
+    }
+
+    @PreDestroy
+    void shutdownTbCallExecutor() {
+        tbCallExecutor.shutdownNow();
+    }
 
     @Override
     public TbProvisionResult provisionDevice(TbProvisionCommand command) {
@@ -61,11 +91,11 @@ public class ThingsboardService implements ThingsboardGateway {
                             .build()
             );
         } catch (ApiException ex) {
-            throw new IllegalStateException("ThingsBoard saveDevice failed (HTTP " + ex.getCode() + ")", ex);
+            throw new ThingsboardApiException("ThingsBoard saveDevice failed (HTTP " + ex.getCode() + ")", ex);
         }
 
         if (created == null || created.getId() == null) {
-            throw new IllegalStateException("ThingsBoard API returned empty device ID");
+            throw new ThingsboardApiException("ThingsBoard API returned empty device ID");
         }
 
         String tbDeviceId = created.getId().getId().toString();
@@ -93,7 +123,7 @@ public class ThingsboardService implements ThingsboardGateway {
                             .build()
             );
             if (creds == null || creds.getCredentialsId().isBlank()) {
-                throw new IllegalStateException("ThingsBoard returned empty device credentials for " + tbDeviceId);
+                throw new ThingsboardApiException("ThingsBoard returned empty device credentials for " + tbDeviceId);
             }
             return new TbProvisionResult(tbDeviceId, created.getName(), creds.getCredentialsId());
         } catch (Exception ex) {
@@ -111,7 +141,7 @@ public class ThingsboardService implements ThingsboardGateway {
                             .build()
             );
             if (creds == null) {
-                throw new IllegalStateException("ThingsBoard credentials not found for device " + tbDeviceId);
+                throw new ThingsboardApiException("ThingsBoard credentials not found for device " + tbDeviceId);
             }
             String newToken = generateToken(24);
             creds.setCredentialsType(DeviceCredentialsType.ACCESS_TOKEN);
@@ -125,7 +155,7 @@ public class ThingsboardService implements ThingsboardGateway {
             );
             return newToken;
         } catch (ApiException ex) {
-            throw new IllegalStateException("ThingsBoard updateDeviceCredentials failed (HTTP " + ex.getCode() + ")", ex);
+            throw new ThingsboardApiException("ThingsBoard updateDeviceCredentials failed (HTTP " + ex.getCode() + ")", ex);
         }
     }
 
@@ -200,7 +230,7 @@ public class ThingsboardService implements ThingsboardGateway {
             }
             return result;
         } catch (ApiException ex) {
-            throw new IllegalStateException("ThingsBoard getTimeseriesHistory failed (HTTP " + ex.getCode() + ")", ex);
+            throw new ThingsboardApiException("ThingsBoard getTimeseriesHistory failed (HTTP " + ex.getCode() + ")", ex);
         }
     }
 
@@ -231,7 +261,7 @@ public class ThingsboardService implements ThingsboardGateway {
             }
             return result;
         } catch (ApiException ex) {
-            throw new IllegalStateException("ThingsBoard getLatestTimeseries failed (HTTP " + ex.getCode() + ")", ex);
+            throw new ThingsboardApiException("ThingsBoard getLatestTimeseries failed (HTTP " + ex.getCode() + ")", ex);
         }
     }
 
@@ -259,7 +289,7 @@ public class ThingsboardService implements ThingsboardGateway {
             }
             return result;
         } catch (ApiException ex) {
-            throw new IllegalStateException("ThingsBoard getAttributesByScope failed (HTTP " + ex.getCode() + ")", ex);
+            throw new ThingsboardApiException("ThingsBoard getAttributesByScope failed (HTTP " + ex.getCode() + ")", ex);
         }
     }
 
@@ -286,11 +316,11 @@ public class ThingsboardService implements ThingsboardGateway {
             if (isDuplicateOtaError(ex)) {
                 throw new DuplicateResourceException("ota.error.package_already_exists", command.title(), command.version());
             }
-            throw new IllegalStateException("ThingsBoard saveOtaPackageInfo failed (HTTP " + ex.getCode() + ")", ex);
+            throw new ThingsboardApiException("ThingsBoard saveOtaPackageInfo failed (HTTP " + ex.getCode() + ")", ex);
         }
 
         if (created == null || created.getId() == null) {
-            throw new IllegalStateException("ThingsBoard API returned empty OTA package ID");
+            throw new ThingsboardApiException("ThingsBoard API returned empty OTA package ID");
         }
 
         String otaPackageId = created.getId().getId().toString();
@@ -359,16 +389,295 @@ public class ThingsboardService implements ThingsboardGateway {
             );
         } catch (ApiException ex) {
             deleteOtaPackageSafely(otaPackageId);
-            throw new IllegalStateException("ThingsBoard OTA upload failed (HTTP " + ex.getCode() + "): " + ex.getMessage(), ex);
+            throw new ThingsboardApiException("ThingsBoard OTA upload failed (HTTP " + ex.getCode() + "): " + ex.getMessage(), ex);
         } catch (IOException ex) {
             deleteOtaPackageSafely(otaPackageId);
-            throw new IllegalStateException("Failed to stage temporary OTA firmware file", ex);
+            throw new ThingsboardApiException("Failed to stage temporary OTA firmware file", ex);
         } catch (RuntimeException ex) {
             deleteOtaPackageSafely(otaPackageId);
             throw ex;
         } finally {
             cleanupTempFile(tempFile, tempDir);
         }
+    }
+
+    @Override
+    public TbRpcResult sendDeviceRpc(TbRpcCommand command) {
+        long startNanos = System.nanoTime();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("method", command.method());
+        body.put("params", Optional.ofNullable(command.params()).orElse(new LinkedHashMap<>()));
+        body.put("timeout", command.timeoutMs());
+
+        String payload = jsonMapper.writeValueAsString(body);
+        String operation = command.twoWay() ? "handleTwoWayDeviceRPCRequestV2" : "handleOneWayDeviceRPCRequestV2";
+        long callTimeoutMs = properties.getThingsboard().getCallTimeoutMs();
+        try {
+            String rawResponse = executeWithTimeout(operation, callTimeoutMs, () ->
+                    command.twoWay()
+                            ? tbClient.handleTwoWayDeviceRPCRequestV2(
+                                    ThingsboardApi.HandleTwoWayDeviceRPCRequestV2Args.builder()
+                                            .deviceId(command.tbDeviceId())
+                                            .body(payload)
+                                            .build())
+                            : tbClient.handleOneWayDeviceRPCRequestV2(
+                                    ThingsboardApi.HandleOneWayDeviceRPCRequestV2Args.builder()
+                                            .deviceId(command.tbDeviceId())
+                                            .body(payload)
+                                            .build())
+            );
+            int latencyMs = elapsedMillis(startNanos);
+            return new TbRpcResult(true, parseRpcResponse(rawResponse), latencyMs, null, false);
+        } catch (ThingsboardApiException ex) {
+            int latencyMs = elapsedMillis(startNanos);
+            return new TbRpcResult(false, Map.of(), latencyMs, ex.getMessage(), ex.isTimedOut());
+        }
+    }
+
+    @Override
+    public TbDeviceFirmwareSchema getDeviceRpcSchema(
+            String tbDeviceId,
+            String tbProfileType,
+            String reportedVersion,
+            String reportedTitle
+    ) {
+        Device tbDevice = Optional.ofNullable(tbDeviceId)
+                .filter(id -> !id.isBlank())
+                .map(id -> executeNullableOnNotFound("getDeviceById", () ->
+                        tbClient.getDeviceById(
+                                ThingsboardApi.GetDeviceByIdArgs.builder()
+                                        .deviceId(id)
+                                        .build()
+                        )
+                ))
+                .orElse(null);
+
+        if (tbDevice == null) {
+            return null;
+        }
+
+        Optional<String> assignedFirmwareId = Optional.ofNullable(tbDevice.getFirmwareId())
+                .map(EntityId::getId)
+                .map(Object::toString);
+
+        Optional<OtaPackageInfo> matchedOta = assignedFirmwareId.isPresent()
+                ? Optional.empty()
+                : Optional.ofNullable(reportedVersion)
+                .filter(version -> !version.isBlank())
+                .map(version -> Optional.ofNullable(tbDevice.getDeviceProfileId())
+                        .map(EntityId::getId)
+                        .map(Object::toString)
+                        .orElseGet(() -> Optional.ofNullable(resolveDeviceProfile(tbProfileType))
+                                .map(DeviceProfileInfo::getId)
+                                .map(EntityId::getId)
+                                .map(Object::toString)
+                                .orElse(null)))
+                .filter(profileId -> !profileId.isBlank())
+                .map(profileId -> findMatchingOtaPackage(profileId, reportedVersion, reportedTitle))
+                .filter(pkg -> pkg.getId() != null);
+
+        String otaPackageId = assignedFirmwareId
+                .or(() -> matchedOta.map(pkg -> pkg.getId().getId().toString()))
+                .orElse(null);
+
+        if (otaPackageId == null) {
+            return null;
+        }
+
+        String firmwareTitle = matchedOta.map(OtaPackageInfo::getTitle).orElse(null);
+        String firmwareVersion = matchedOta.map(OtaPackageInfo::getVersion).orElse(null);
+
+        Map<String, Object> attrMap = Optional.ofNullable(
+                        executeNullableOnNotFound("getAttributesByScope(OTA_PACKAGE)", () ->
+                                tbClient.getAttributesByScope(
+                                        ThingsboardApi.GetAttributesByScopeArgs.builder()
+                                                .entityType("OTA_PACKAGE")
+                                                .entityId(otaPackageId)
+                                                .scope("SERVER_SCOPE")
+                                                .keys("rpc_schema,manifest_hash,firmware_version")
+                                                .build()
+                                )
+                        )
+                )
+                .stream()
+                .flatMap(List::stream)
+                .filter(attr -> attr.getKey() != null && attr.getValue() != null)
+                .collect(Collectors.toMap(
+                        AttributeData::getKey,
+                        AttributeData::getValue,
+                        (existing, replacement) -> replacement,
+                        LinkedHashMap::new
+                ));
+
+        if (attrMap.isEmpty()) {
+            return null;
+        }
+
+        return Optional.ofNullable(attrMap.get("rpc_schema"))
+                .map(RpcManifestParser::parse)
+                .map(manifest -> {
+                    Optional<RpcManifest.IdentitySpec> identity = Optional.ofNullable(manifest.identity());
+
+                    String manifestHash = Optional.ofNullable(attrMap.get("manifest_hash"))
+                            .map(String::valueOf)
+                            .orElse(null);
+
+                    String resolvedTitle = Optional.ofNullable(firmwareTitle)
+                            .or(() -> identity.map(RpcManifest.IdentitySpec::firmwareTitle))
+                            .orElse(null);
+
+                    String resolvedVersion = Optional.ofNullable(firmwareVersion)
+                            .or(() -> Optional.ofNullable(attrMap.get("firmware_version")).map(String::valueOf))
+                            .or(() -> identity.map(RpcManifest.IdentitySpec::firmwareVersion))
+                            .orElse(null);
+
+                    return new TbDeviceFirmwareSchema(
+                            otaPackageId,
+                            resolvedTitle,
+                            resolvedVersion,
+                            manifestHash,
+                            manifest
+                    );
+                })
+                .orElse(null);
+    }
+
+    private OtaPackageInfo findMatchingOtaPackage(String deviceProfileId, String reportedVersion, String reportedTitle) {
+        PageDataOtaPackageInfo page = executeWithTimeout(
+                "getOtaPackagesByDeviceProfileAndType",
+                standardTimeoutMs(),
+                () -> tbClient.getOtaPackagesByDeviceProfileAndType(
+                        ThingsboardApi.GetOtaPackagesByDeviceProfileAndTypeArgs.builder()
+                                .deviceProfileId(deviceProfileId)
+                                .type("FIRMWARE")
+                                .pageSize(100)
+                                .page(0)
+                                .sortProperty("createdTime")
+                                .sortOrder("DESC")
+                                .build()
+                )
+        );
+        List<OtaPackageInfo> packages = (page != null && page.getData() != null)
+                ? page.getData()
+                : Collections.emptyList();
+        String targetVersion = reportedVersion.trim();
+        String targetTitle = (reportedTitle != null && !reportedTitle.isBlank()) ? reportedTitle.trim() : null;
+
+        if (targetTitle != null) {
+            Optional<OtaPackageInfo> exactMatch = packages.stream()
+                    .filter(pkg -> targetVersion.equals(pkg.getVersion()) && targetTitle.equals(pkg.getTitle()))
+                    .findFirst();
+            if (exactMatch.isPresent()) {
+                return exactMatch.get();
+            }
+        }
+        return packages.stream()
+                .filter(pkg -> targetVersion.equals(pkg.getVersion()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private <T> T executeWithTimeout(String operation, long timeoutMs, TbCallable<T> callable) {
+        return executeWithCustomError(
+                operation,
+                timeoutMs,
+                callable,
+                ex -> defaultApiException(operation, ex)
+        );
+    }
+
+    private <T> T executeNullableOnNotFound(String operation, TbCallable<T> callable) {
+        try {
+            return executeWithTimeout(operation, standardTimeoutMs(), callable);
+        } catch (ThingsboardApiException ex) {
+            if (isNotFoundError(ex)) {
+                return null;
+            }
+            throw ex;
+        }
+    }
+
+    private <T> T executeWithCustomError(
+            String operation,
+            long timeoutMs,
+            TbCallable<T> callable,
+            Function<ApiException, RuntimeException> apiErrorMapper
+    ) {
+        Future<T> future = tbCallExecutor.submit(callable::call);
+        try {
+            return future.get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException ex) {
+            future.cancel(true);
+            throw new ThingsboardApiException(
+                    "ThingsBoard " + operation + " timed out after " + timeoutMs + "ms", 504, true, ex
+            );
+        } catch (InterruptedException ex) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new ThingsboardApiException("ThingsBoard " + operation + " was interrupted", ex);
+        } catch (ExecutionException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof ApiException apiEx) {
+                throw apiErrorMapper.apply(apiEx);
+            }
+            if (cause instanceof RuntimeException runtimeEx) {
+                throw runtimeEx;
+            }
+            throw new ThingsboardApiException("ThingsBoard " + operation + " failed unexpectedly", cause);
+        }
+    }
+
+    private long standardTimeoutMs() {
+        return Math.max(500L, properties.getThingsboard().getCallTimeoutMs());
+    }
+
+
+    private ThingsboardApiException defaultApiException(String operation, ApiException ex) {
+        return new ThingsboardApiException(
+                "ThingsBoard " + operation + " failed (HTTP " + ex.getCode() + "): " + ex.getMessage(),
+                ex.getCode(),
+                isRpcTimeoutError(ex),
+                ex
+        );
+    }
+
+    private static boolean isNotFoundError(ThingsboardApiException ex) {
+        return Integer.valueOf(404).equals(ex.getStatusCode())
+                || (ex.getCause() instanceof ApiException apiEx && apiEx.getCode() == 404);
+    }
+
+    private Map<String, Object> parseRpcResponse(String rawResponse) {
+        if (rawResponse == null || rawResponse.isBlank()) {
+            return Map.of();
+        }
+        try {
+            Map<String, Object> parsed = jsonMapper.readValue(
+                    rawResponse,
+                    new TypeReference<>() {
+                    }
+            );
+            return parsed != null ? parsed : Map.of();
+        } catch (Exception ex) {
+            return Map.of("raw", rawResponse);
+        }
+    }
+
+    private static int elapsedMillis(long startNanos) {
+        return (int) Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
+    }
+
+    private static boolean isRpcTimeoutError(ApiException ex) {
+        if (ex.getCode() == 408 || ex.getCode() == 504) {
+            return true;
+        }
+        Throwable cause = ex.getCause();
+        if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
+            return true;
+        }
+        String body = ex.getResponseBody();
+        String msg = ex.getMessage();
+        String combined = ((body != null ? body : "") + " " + (msg != null ? msg : "")).toLowerCase(Locale.ROOT);
+        return combined.contains("timeout") || combined.contains("timed out");
     }
 
     private DeviceProfileInfo resolveDeviceProfile(String tbProfileType) {
@@ -398,7 +707,7 @@ public class ThingsboardService implements ThingsboardGateway {
                     .filter(p -> p.getId() != null)
                     .orElseThrow(() -> new BadRequestException("ota.error.device_profile_not_found", tbProfileType));
         } catch (ApiException ex) {
-            throw new IllegalStateException("ThingsBoard getDeviceProfileInfos failed (HTTP " + ex.getCode() + ")", ex);
+            throw new ThingsboardApiException("ThingsBoard getDeviceProfileInfos failed (HTTP " + ex.getCode() + ")", ex);
         }
     }
 

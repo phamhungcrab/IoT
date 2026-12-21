@@ -80,9 +80,13 @@ public class SmarthomeProperties {
         private String username = "";
         private String password = "";
         private String mqttHost;
-        private int mqttPort = 1883;
+        private int mqttPort;
         private String mqttScheme;
-        private int rpcTimeoutMs = 1800;
+        private int rpcTimeoutMs;
+        private int connectTimeoutMs;
+        private int readTimeoutMs;
+        private int callTimeoutMs;
+        private int rpcTimeoutBufferMs;
     }
 
     @Getter
@@ -97,7 +101,8 @@ public class SmarthomeProperties {
             Map<String, ModelSpec> map = new LinkedHashMap<>();
             map.put("ENV_NODE_V1", new ModelSpec(DeviceType.ENVIRONMENT, "ENV_NODE_V1"));
             map.put("SEC_NODE_V1", new ModelSpec(DeviceType.SECURITY, "SEC_NODE_V1"));
-            map.put("SMART_SWITCH_1CH", new ModelSpec(DeviceType.OTHER, "SMART_SWITCH_1CH"));
+            map.put("SMART_SWITCH_1CH", new ModelSpec(DeviceType.SWITCH, "SMART_SWITCH_1CH"));
+            map.put("TEST", new ModelSpec(DeviceType.TEST, "TEST"));
             return map;
         }
 
@@ -115,8 +120,8 @@ public class SmarthomeProperties {
     @Setter
     public static class Jwt {
         private String secret;
-        private long accessExpirationMs = 900_000L;
-        private long refreshExpirationMs = 604_800_000L;
+        private long accessExpirationMs;
+        private long refreshExpirationMs;
     }
 
     @Getter

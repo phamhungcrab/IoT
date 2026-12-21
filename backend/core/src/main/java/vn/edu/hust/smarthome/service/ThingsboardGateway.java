@@ -1,5 +1,7 @@
 package vn.edu.hust.smarthome.service;
 
+import vn.edu.hust.smarthome.dto.manifest.RpcManifest;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +61,33 @@ public interface ThingsboardGateway {
     ) {
     }
 
+    record TbRpcCommand(
+            String tbDeviceId,
+            String method,
+            Map<String, Object> params,
+            int timeoutMs,
+            boolean twoWay
+    ) {
+    }
+
+    record TbRpcResult(
+            boolean success,
+            Map<String, Object> responsePayload,
+            int latencyMs,
+            String errorMessage,
+            boolean timedOut
+    ) {
+    }
+
+    record TbDeviceFirmwareSchema(
+            String otaPackageId,
+            String firmwareTitle,
+            String firmwareVersion,
+            String manifestHash,
+            RpcManifest rpcSchema
+    ) {
+    }
+
     TbProvisionResult provisionDevice(TbProvisionCommand command);
 
     String rotateAccessToken(String tbDeviceId);
@@ -80,4 +109,13 @@ public interface ThingsboardGateway {
     Map<String, Object> getAttributesByScope(String tbDeviceId, String scope, List<String> keys);
 
     TbOtaUploadResult uploadOtaPackage(TbOtaUploadCommand command);
+
+    TbRpcResult sendDeviceRpc(TbRpcCommand command);
+
+    TbDeviceFirmwareSchema getDeviceRpcSchema(
+            String tbDeviceId,
+            String tbProfileType,
+            String reportedVersion,
+            String reportedTitle
+    );
 }

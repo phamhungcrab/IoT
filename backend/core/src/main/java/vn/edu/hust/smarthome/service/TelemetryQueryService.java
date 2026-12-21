@@ -1,11 +1,8 @@
 package vn.edu.hust.smarthome.service;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.json.JsonMapper;
 import vn.edu.hust.smarthome.common.api.exception.BadRequestException;
 import vn.edu.hust.smarthome.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.smarthome.config.SmarthomeProperties;
@@ -17,6 +14,7 @@ import vn.edu.hust.smarthome.entity.DeviceEntity;
 import vn.edu.hust.smarthome.entity.DeviceLatestStateEntity;
 import vn.edu.hust.smarthome.repository.DeviceLatestStateRepository;
 import vn.edu.hust.smarthome.repository.DeviceRepository;
+import vn.edu.hust.smarthome.utils.RedisCacheResolver;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -30,7 +28,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TelemetryQueryService {
@@ -41,8 +38,7 @@ public class TelemetryQueryService {
     private final DeviceRepository deviceRepository;
     private final DeviceLatestStateRepository deviceLatestStateRepository;
     private final ThingsboardGateway thingsboardGateway;
-    private final StringRedisTemplate stringRedisTemplate;
-    private final JsonMapper jsonMapper;
+    private final RedisCacheResolver redisCacheResolver;
     private final SmarthomeProperties properties;
 
     @Transactional(readOnly = true)
@@ -78,7 +74,7 @@ public class TelemetryQueryService {
                         + "|" + intervalMs + "|" + normalizedAgg + "|" + effectiveLimit
         );
 
-        TelemetryHistoryResponse cached = readCache(cacheKey, TelemetryHistoryResponse.class);
+        TelemetryHistoryResponse cached = redisCacheResolver.readCache(cacheKey, TelemetryHistoryResponse.class);
         if (cached != null) {
             return cached;
         }
@@ -110,7 +106,7 @@ public class TelemetryQueryService {
                 intervalMs,
                 series
         );
-        writeCache(cacheKey, response, Duration.ofSeconds(properties.getTelemetry().getHistoryCacheTtlSeconds()));
+        redisCacheResolver.writeCache(cacheKey, response, Duration.ofSeconds(properties.getTelemetry().getHistoryCacheTtlSeconds()));
         return response;
     }
 
@@ -166,14 +162,14 @@ public class TelemetryQueryService {
         List<String> keys = parseKeys(keysParam);
 
         String cacheKey = "telemetry:attr:" + device.getId() + ":" + normalizedScope + ":" + sha256Short(String.join(",", keys));
-        DeviceAttributesResponse cached = readCache(cacheKey, DeviceAttributesResponse.class);
+        DeviceAttributesResponse cached = redisCacheResolver.readCache(cacheKey, DeviceAttributesResponse.class);
         if (cached != null) {
             return cached;
         }
 
         Map<String, Object> attrs = thingsboardGateway.getAttributesByScope(device.getTbDeviceId(), normalizedScope, keys);
         DeviceAttributesResponse response = new DeviceAttributesResponse(device.getId(), normalizedScope, attrs);
-        writeCache(cacheKey, response, Duration.ofSeconds(properties.getTelemetry().getAttributesCacheTtlSeconds()));
+        redisCacheResolver.writeCache(cacheKey, response, Duration.ofSeconds(properties.getTelemetry().getAttributesCacheTtlSeconds()));
         return response;
     }
 
@@ -191,30 +187,6 @@ public class TelemetryQueryService {
                 .filter(s -> !s.isEmpty())
                 .distinct()
                 .toList();
-    }
-
-    private <T> T readCache(String key, Class<T> type) {
-        try {
-            String raw = stringRedisTemplate.opsForValue().get(key);
-            if (raw == null || raw.isBlank()) {
-                return null;
-            }
-            return jsonMapper.readValue(raw, type);
-        } catch (Exception ex) {
-            log.debug("Redis cache read failed for key={}: {}", key, ex.getMessage());
-            return null;
-        }
-    }
-
-    private void writeCache(String key, Object value, Duration ttl) {
-        if (ttl == null || ttl.isZero() || ttl.isNegative()) {
-            return;
-        }
-        try {
-            stringRedisTemplate.opsForValue().set(key, jsonMapper.writeValueAsString(value), ttl);
-        } catch (Exception ex) {
-            log.debug("Redis cache write failed for key={}: {}", key, ex.getMessage());
-        }
     }
 
     private static String sha256Short(String input) {

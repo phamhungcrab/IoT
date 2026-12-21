@@ -88,6 +88,8 @@ public record RpcManifest(
             @JsonProperty("response_schema") ResponseSchemaSpec responseSchema,
             @JsonProperty("side_effects") SideEffectsSpec sideEffects
     ) {
+        public boolean isMethodTwoway(){ return "twoway".equals(direction); }
+        public boolean isInternal(){ return "internal".equals(visibility); }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = false)

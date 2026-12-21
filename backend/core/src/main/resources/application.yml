@@ -4,8 +4,8 @@ spring:
 
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 6MB
+      max-file-size: 10MB
+      max-request-size: 20MB
 
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
@@ -96,7 +96,11 @@ smarthome:
     mqtt-host: ${TB_MQTT_HOST}
     mqtt-port: ${TB_MQTT_PORT}
     mqtt-scheme: ${TB_MQTT_SCHEME}
-    rpc-timeout-ms: 1800
+    rpc-timeout-ms: 10000
+    connect-timeout-ms: 5000
+    read-timeout-ms: 5000
+    call-timeout-ms: 10000
+    rpc-timeout-buffer-ms: 3000
   pki:
     root-ca-cert-path: ${PKI_ROOT_CA_CERT_PATH}
     challenge-ttl-seconds: ${PKI_CHALLENGE_TTL_SECONDS:180}

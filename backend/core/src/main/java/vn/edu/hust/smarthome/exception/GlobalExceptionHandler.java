@@ -78,6 +78,21 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.CONFLICT, ex.resolveLocalizedMessage());
     }
 
+    @ExceptionHandler(GatewayTimeoutException.class)
+    public ResponseEntity<ApiResponse<Void>> handleGatewayTimeout(GatewayTimeoutException ex) {
+        return buildError(HttpStatus.GATEWAY_TIMEOUT, ex.resolveLocalizedMessage());
+    }
+
+    @ExceptionHandler(ThingsboardApiException.class)
+    public ResponseEntity<ApiResponse<Void>> handleThingsboardApiException(ThingsboardApiException ex) {
+        return buildError(HttpStatus.INTERNAL_SERVER_ERROR, ex.resolveLocalizedMessage());
+    }
+
+    @ExceptionHandler(BadGatewayException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBadGateway(BadGatewayException ex) {
+        return buildError(HttpStatus.BAD_GATEWAY, ex.resolveLocalizedMessage());
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException ex) {
         String details = ex.getBindingResult().getFieldErrors().stream()
