@@ -307,30 +307,30 @@ sequenceDiagram
     participant TB as ThingsBoard / Broker
     participant NodeA as ESP32 Node A (MOSFET/LED)
 
-    User->>App: Bấm nút bật/tắt Quạt hoặc Đèn
-    App->>BE: HTTP POST /api/v1/devices/{id}/control (JWT Token, {"action": "TOGGLE"})
-    BE->>BE: Xác thực JWT & Kiểm tra quyền RBAC
-    BE->>TB: Gửi lệnh RPC đến IoT Platform (method: setDeviceState, params)
-    TB->>NodeA: MQTT RPC Request (smarthome/v1/node-a/command)
-    NodeA->>NodeA: Kích GPIO25 (MOSFET quạt) hoặc GPIO26 (LED)
+    User->>App: Bấm nút bật/tắt Quạt hoặc Đèn (component SDUI "switch")
+    App->>BE: HTTP POST /smarthome/api/v1/devices/rpc/command (JWT, {"device_id": "...", "method": "setFan", "params": {"enabled": true}})
+    BE->>BE: Xác thực JWT, RBAC (thành viên nhà) + đối chiếu rpc-manifest (min_role, params_schema)
+    BE->>TB: ThingsBoard two-way RPC (method: setFan, params: {enabled: true}, timeout 9s)
+    TB->>NodeA: MQTT v1/devices/me/rpc/request/{requestId}
+    NodeA->>NodeA: Kích GPIO25 (MOSFET quạt) hoặc GPIO26 (LED), tự chuyển MANUAL
     NodeA->>NodeA: Đọc lại chân output để kiểm tra trạng thái thực tế
-    NodeA->>TB: MQTT RPC Response / State (smarthome/v1/node-a/state)
-    TB->>BE: Nhận kết quả RPC phản hồi từ phần cứng
-    BE->>BE: Ghi log lệnh điều khiển vào DB (đo execution_time <= 2s)
-    BE-->>App: HTTP 200 OK (state: SUCCESS, actual_state: ON)
-    App->>User: Cập nhật công tắc sang màu xanh (Bật thành công)
+    NodeA->>TB: MQTT v1/devices/me/rpc/response/{requestId} ({"success": true, "mode": "MANUAL", "fan_on": true, ...})
+    TB->>BE: Kết quả RPC phản hồi từ phần cứng
+    BE->>BE: Ghi control_logs (status APPLIED/REJECTED/TIMEOUT, latency_ms)
+    BE-->>App: HTTP 200 (status: APPLIED, response_payload: {fan_on: true, ...}, latency_ms)
+    App->>User: Cập nhật công tắc theo trạng thái thiết bị báo về
 
-    Note over App,NodeA: Luồng ngoại lệ: Quá thời gian chờ (Timeout >= 3s)
-    alt Không nhận được phản hồi sau 3s
-        BE-->>App: HTTP 408 Request Timeout / Error
-        App->>User: Rollback công tắc về trạng thái cũ & thông báo lỗi phần cứng
+    Note over App,NodeA: Luồng ngoại lệ: Quá thời gian chờ
+    alt Không nhận được phản hồi trong thời gian chờ
+        BE-->>App: HTTP 408 (rpc.error.timeout) / 502 (upstream lỗi)
+        App->>User: Giữ nguyên trạng thái cũ & thông báo thiết bị không phản hồi
     end
 ```
 
 - **Luồng sự kiện chính (Main Flow):**
-  1. Người dùng bấm công tắc bật Quạt trên màn hình Control của ứng dụng Android.
-  2. Ứng dụng gửi yêu cầu HTTP POST lên Backend với token JWT hợp lệ.
-  3. Backend xác thực quyền, gửi lệnh rpc đến platform (ThingsBoard / Mosquitto).
+  1. Người dùng bấm công tắc bật Quạt trên thẻ "Điều khiển thiết bị" (giao diện do `rpc-manifest` quy định).
+  2. Ứng dụng gửi `POST /smarthome/api/v1/devices/rpc/command` với token JWT hợp lệ.
+  3. Backend xác thực quyền, kiểm tra tham số theo `rpc-manifest`, gửi two-way RPC qua ThingsBoard.
   4. Nhận dữ liệu phản hồi từ phần cứng qua kênh phản hồi trạng thái.
   5. Backend nhận phản hồi, đối chiếu thời gian phản hồi và chuyển tiếp về ứng dụng.
 - **Luồng ngoại lệ (Exception Flow):**

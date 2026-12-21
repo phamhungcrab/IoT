@@ -115,10 +115,10 @@ Flyway migrations `V1`–`V5` define **13 tables**, and Backend v2 (`54f5581` & 
 | `devices` (`V1`, `V4`) | **YES** (`DeviceController` + `DeviceProvisioningController`) | `GET` list/detail (`ENVIRONMENT`, `SECURITY`, `OTHER` + X.509 metadata), `PUT`/`PATCH` (`name`, `room_id`, `clear_room`), `POST /rotate-token`, `DELETE` unbind + TB revoke, and 2-step `provision-challenge` + `register-x509` onboarding. |
 | `revoked_certificates` (`V4`) | **YES (`ROLE_ADMIN` ONLY)** (`PkiAdminController`) | Server-side X.509 CRL enforced automatically during `register-x509`; `GET`/`POST`/`DELETE /pki/revocations` restricted strictly to system `ROLE_ADMIN` (`403` for `ROLE_USER`). |
 | `device_latest_state` (`V1`) | **EMBEDDED READ-ONLY** | Joined automatically into `DeviceResponse.latest_telemetry` (`JSONB`) and `DeviceResponse.last_telemetry_ts`. |
-| `telemetry_records` (`V1`) | **AWAITING BACKEND REST v3** | Unmapped in `/v3/api-docs` v2. Android renders an authentic in-session `Canvas` trend chart from live-polled samples and honestly notes 7-day history awaits Backend REST v3. |
-| `control_logs` (`V1`) | **AWAITING BACKEND REST v3** | `ThingsboardService` in `54f5581` implements `provisionDevice`, `rotateAccessToken`, and `deleteDeviceSafely` only — zero downlink RPC actuation endpoints exist yet. Android renders actuator previews explicitly disabled pending Backend v3 RPC. |
-| `automation_configs` (`V1`) | **AWAITING BACKEND REST v3** | Node A firmware (`69cb1fd`) syncs thresholds directly from ThingsBoard Shared Attributes / NVS; no Spring Boot REST endpoint exists yet in v2. |
-| `security_alerts` (`V1`) | **AWAITING BACKEND REST v3** | No `/alerts` or WebSocket/SSE endpoint exists yet in v2; Node B security status (`alarm_on`, `motion_detected`, `event_type`, `trigger_source`) is surfaced live from `latest_telemetry`. |
+| `telemetry_records` (`V1`) | **LIVE (đọc từ ThingsBoard timeseries)** | `GET /devices/{id}/telemetry/history` + `/telemetry/latest` (Backend đọc trực tiếp timeseries ThingsBoard; bảng `telemetry_records` không được ghi ở Phase 1). Android vẽ `TelemetryHistoryChartCard` (`1h/6h/24h/7d`). |
+| `control_logs` (`V1`) | **LIVE (`POST /devices/rpc/command`)** | Mỗi lệnh RPC được Backend ghi `control_logs` (`APPLIED`/`REJECTED`/`TIMEOUT`/`ERROR`, `latency_ms`). Android vẽ điều khiển từ `rpc-manifest` SDUI (`GET /devices/rpc/support`) — xem §8.3. |
+| `automation_configs` (`V1`) | **QUA RPC `setThresholds`** | Ngưỡng hysteresis Node A được gửi qua RPC `setThresholds` (form SDUI chỉ Chủ nhà) và firmware đồng bộ Shared Attributes/NVS; chưa có REST CRUD riêng cho bảng này. |
+| `security_alerts` (`V1`) | **LIVE qua WebSocket** | STOMP `/topic/homes/{homeId}/alerts` (`SECURITY_ALERT`); chưa có REST `GET /alerts` lịch sử. |
 
 ### 2.3. OpenAPI (`/v3/api-docs`) vs Live Runtime Discrepancies Caught in Wave 1
 
@@ -446,3 +446,10 @@ $adb = "C:\Users\HUNG PHAM\AppData\Local\Android\Sdk\platform-tools\adb.exe"
   2. `TelemetryCanvasChart.kt`: Added Vietnamese labels for `lamp_on`, `fan_on`, `motion_detected`, `alarm_on` in `metricLabelForKey(...)`.
   3. `BleProvisioningClient.kt`: Increased `CONNECT_TIMEOUT_MS` from `12_000L` to `20_000L` matching firmware `origin/feat/firmware-mqtt-wss` (`c534cc6`).
 - **Verification Receipts:** `.\gradlew.bat testDebugUnitTest assembleDebug --stacktrace` → **`BUILD SUCCESSFUL` (exit `0`)**, **`42 / 42` unit tests `PASS`**, live reinstalled & verified on `OPPO CPH2109` (`ec33abab`) with `0` app crashes and `0` secret leaks in Logcat.
+
+### 8.3. RPC Control + Server-Driven UI (`GET /devices/rpc/support`, `POST /devices/rpc/command`) (`2026-12-21`)
+
+- **Backend source:** `origin/smarthome-backend@fb47b30` (`DeviceRpcController`, `DeviceRpcService`, `RpcCommandValidator`), deployed live (`/v3/api-docs` = 38 paths). Not merged into `main` per backend team decision.
+- **Android (main):** `RpcDtos.kt`, `RpcManifestMapper.kt`, `RpcSduiModels.kt`, `SduiDeviceControlCard.kt`, `DeviceDetailViewModel.loadRpcSupport()/sendSduiCommand()`, `NoReplayOnRequestTimeoutInterceptor` (blocks OkHttp auto-replay of POST on HTTP 408), `ApiErrorMapper` reads envelope `code` when Backend answers HTTP 200 + `success=false`.
+- **Verification:** **`49 / 49` unit tests `PASS`** (`RpcSduiManifestTest`: parser, role filtering, validator incl. `lt` cross-field rule, integer coercion, string/object `rpc_schema`, MockWebServer contract incl. 404/408 + no-replay). Real device `OPPO CPH2109`: `TEST` device renders all 6 SDUI components from the live manifest; `calibrateSensors` → `10.3s` → Backend `408` timeout surfaced cleanly; `Node A` (`rpc_schema` 404) falls back to the locked preview with reason + retry. `0` crashes / `0` secret leaks.
+- **NOT_VERIFIED:** real `APPLIED` round-trip on `Node A`/`Node B` (no `rpc-manifest` uploaded for their firmware yet). Details & open questions: [BACKEND_STACK_AND_RPC_SDUI_GUIDE.md](BACKEND_STACK_AND_RPC_SDUI_GUIDE.md).
