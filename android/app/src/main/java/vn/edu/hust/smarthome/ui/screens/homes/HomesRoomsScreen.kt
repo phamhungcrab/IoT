@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MeetingRoom
@@ -44,12 +47,16 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -76,6 +83,10 @@ fun HomesRoomsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val user = uiState.user
+    var roomsSectionExpanded by rememberSaveable(uiState.selectedHomeId) { mutableStateOf(true) }
+    var showAllRooms by rememberSaveable(uiState.selectedHomeId) { mutableStateOf(false) }
+    var membersSectionExpanded by rememberSaveable(uiState.selectedHomeId) { mutableStateOf(true) }
+    var showAllMembers by rememberSaveable(uiState.selectedHomeId) { mutableStateOf(false) }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
@@ -390,12 +401,38 @@ fun HomesRoomsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Phòng trong nhà (${uniqueRooms.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = scheme.onSurface
-                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { roomsSectionExpanded = !roomsSectionExpanded }
+                                .defaultMinSize(minHeight = SpacingTokens.TouchMin),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
+                        ) {
+                            Text(
+                                text = "Phòng trong nhà (${uniqueRooms.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                imageVector = if (roomsSectionExpanded) {
+                                    Icons.Default.ExpandLess
+                                } else {
+                                    Icons.Default.ExpandMore
+                                },
+                                contentDescription = if (roomsSectionExpanded) {
+                                    "Thu gọn danh sách phòng"
+                                } else {
+                                    "Mở rộng danh sách phòng"
+                                },
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                         if (uiState.canManageActiveHome) {
+                            Spacer(modifier = Modifier.width(SpacingTokens.xs))
                             FilledTonalButton(
                                 onClick = viewModel::openCreateRoomDialog,
                                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
@@ -412,39 +449,40 @@ fun HomesRoomsScreen(
                     }
                 }
 
-                when {
-                    uiState.isLoadingHomeData && uniqueRooms.isEmpty() -> {
-                        item(key = "rooms_loading") {
-                            SkeletonCardList(count = 2)
+                if (roomsSectionExpanded) {
+                    when {
+                        uiState.isLoadingHomeData && uniqueRooms.isEmpty() -> {
+                            item(key = "rooms_loading") {
+                                SkeletonCardList(count = 2)
+                            }
                         }
-                    }
-                    uniqueRooms.isEmpty() -> {
-                        item(key = "rooms_empty") {
-                            EmptyStateCard(
-                                icon = Icons.Default.MeetingRoom,
-                                title = "Chưa có phòng nào",
-                                description = if (uiState.canManageActiveHome) {
-                                    "Nhấn \"Thêm phòng\" để tạo phòng mới (ví dụ: Phòng khách, Phòng ngủ)."
-                                } else {
-                                    "Danh sách phòng trong nhà sẽ hiển thị tại đây khi Chủ nhà tạo phòng."
-                                },
-                                actionLabel = if (uiState.canManageActiveHome) "Xem tất cả thiết bị" else null,
-                                onAction = if (uiState.canManageActiveHome) onOpenAllDevices else null
-                            )
+                        uniqueRooms.isEmpty() -> {
+                            item(key = "rooms_empty") {
+                                EmptyStateCard(
+                                    icon = Icons.Default.MeetingRoom,
+                                    title = "Chưa có phòng nào",
+                                    description = if (uiState.canManageActiveHome) {
+                                        "Nhấn \"Thêm phòng\" để tạo phòng mới (ví dụ: Phòng khách, Phòng ngủ)."
+                                    } else {
+                                        "Danh sách phòng trong nhà sẽ hiển thị tại đây khi Chủ nhà tạo phòng."
+                                    },
+                                    actionLabel = if (uiState.canManageActiveHome) "Xem tất cả thiết bị" else null,
+                                    onAction = if (uiState.canManageActiveHome) onOpenAllDevices else null
+                                )
+                            }
                         }
-                    }
-                    else -> {
-                        items(
-                            items = uniqueRooms,
-                            key = { "room_api_${it.id}" }
-                        ) { room ->
-                            RealRoomCard(
-                                room = room,
-                                canManageRooms = uiState.canManageActiveHome,
-                                onClick = { onFilterDevicesByRoom(room.id) },
-                                onEdit = { viewModel.openEditRoomDialog(room) },
-                                onDelete = { viewModel.requestDeleteRoom(room) }
-                            )
+                        else -> {
+                            item(key = "rooms_collapsible_card") {
+                                CollapsibleRoomsCard(
+                                    rooms = uniqueRooms,
+                                    canManageRooms = uiState.canManageActiveHome,
+                                    showAll = showAllRooms,
+                                    onToggleShowAll = { showAllRooms = !showAllRooms },
+                                    onClick = { room -> onFilterDevicesByRoom(room.id) },
+                                    onEdit = viewModel::openEditRoomDialog,
+                                    onDelete = viewModel::requestDeleteRoom
+                                )
+                            }
                         }
                     }
                 }
@@ -457,12 +495,38 @@ fun HomesRoomsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Thành viên trong nhà (${uniqueMembers.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = scheme.onSurface
-                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { membersSectionExpanded = !membersSectionExpanded }
+                                .defaultMinSize(minHeight = SpacingTokens.TouchMin),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
+                        ) {
+                            Text(
+                                text = "Thành viên (${uniqueMembers.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                imageVector = if (membersSectionExpanded) {
+                                    Icons.Default.ExpandLess
+                                } else {
+                                    Icons.Default.ExpandMore
+                                },
+                                contentDescription = if (membersSectionExpanded) {
+                                    "Thu gọn danh sách thành viên"
+                                } else {
+                                    "Mở rộng danh sách thành viên"
+                                },
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                         if (uiState.canManageActiveHome) {
+                            Spacer(modifier = Modifier.width(SpacingTokens.xs))
                             FilledTonalButton(
                                 onClick = viewModel::openAddMemberDialog,
                                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
@@ -479,25 +543,26 @@ fun HomesRoomsScreen(
                     }
                 }
 
-                when {
-                    uiState.isLoadingHomeData && uniqueMembers.isEmpty() -> {
-                        item(key = "members_loading") {
-                            SkeletonCardList(count = 1)
+                if (membersSectionExpanded) {
+                    when {
+                        uiState.isLoadingHomeData && uniqueMembers.isEmpty() -> {
+                            item(key = "members_loading") {
+                                SkeletonCardList(count = 1)
+                            }
                         }
-                    }
-                    uniqueMembers.isNotEmpty() -> {
-                        items(
-                            items = uniqueMembers,
-                            key = { "member_row_${it.userId}" }
-                        ) { member ->
-                            HomeMemberRowCard(
-                                member = member,
-                                currentUserId = user?.id,
-                                canManageMembers = uiState.canManageActiveHome,
-                                isBusy = uiState.isActionBusy,
-                                onToggleRole = { viewModel.toggleMemberRole(member) },
-                                onRemove = { viewModel.requestRemoveMember(member) }
-                            )
+                        uniqueMembers.isNotEmpty() -> {
+                            item(key = "members_collapsible_card") {
+                                CollapsibleMembersCard(
+                                    members = uniqueMembers,
+                                    currentUserId = user?.id,
+                                    canManageMembers = uiState.canManageActiveHome,
+                                    isBusy = uiState.isActionBusy,
+                                    showAll = showAllMembers,
+                                    onToggleShowAll = { showAllMembers = !showAllMembers },
+                                    onToggleRole = viewModel::toggleMemberRole,
+                                    onRemove = viewModel::requestRemoveMember
+                                )
+                            }
                         }
                     }
                 }

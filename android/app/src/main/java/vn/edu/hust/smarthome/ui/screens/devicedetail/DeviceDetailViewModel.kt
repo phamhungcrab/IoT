@@ -33,6 +33,7 @@ import vn.edu.hust.smarthome.domain.model.SecurityTelemetry
 import vn.edu.hust.smarthome.domain.model.SensorHealth
 import vn.edu.hust.smarthome.domain.model.SessionState
 import vn.edu.hust.smarthome.domain.model.SmartDevice
+import vn.edu.hust.smarthome.domain.model.SystemRole
 import vn.edu.hust.smarthome.domain.model.TelemetryAttributeScope
 import vn.edu.hust.smarthome.domain.model.TelemetryHistoryAgg
 import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
@@ -95,6 +96,9 @@ data class DeviceDetailUiState(
     val snackbarMessage: String?
         get() = snackbarNotice?.message
 
+    val isSystemAdmin: Boolean
+        get() = user?.systemRole == SystemRole.ROLE_ADMIN
+
     val canControlEnvironment: Boolean
         get() {
             val d = device ?: return false
@@ -105,6 +109,22 @@ data class DeviceDetailUiState(
         get() {
             val d = device ?: return false
             return user?.canControlHomeownerSecurity(d.homeId) == true
+        }
+
+    val isHomeOwnerOnly: Boolean
+        get() = !isSystemAdmin && canControlSecurityAndManage
+
+    val canViewTechnicalAttributes: Boolean
+        get() = isSystemAdmin || canControlSecurityAndManage
+
+    val allowedAttributeScopes: List<TelemetryAttributeScope>
+        get() = when {
+            isSystemAdmin -> TelemetryAttributeScope.entries
+            canControlSecurityAndManage -> listOf(
+                TelemetryAttributeScope.CLIENT_SCOPE,
+                TelemetryAttributeScope.SHARED_SCOPE
+            )
+            else -> emptyList()
         }
 }
 
@@ -140,9 +160,27 @@ class DeviceDetailViewModel(
         viewModelScope.launch {
             authRepository.sessionState.collect { state ->
                 val user = (state as? SessionState.Authenticated)?.user
-                _uiState.update { it.copy(user = user) }
+                _uiState.update { current ->
+                    val next = current.copy(user = user)
+                    when {
+                        !next.canViewTechnicalAttributes -> next.copy(
+                            scopeAttributes = null,
+                            attributesError = null,
+                            isLoadingAttributes = false
+                        )
+                        next.selectedAttributeScope !in next.allowedAttributeScopes -> next.copy(
+                            selectedAttributeScope = TelemetryAttributeScope.CLIENT_SCOPE,
+                            scopeAttributes = null,
+                            attributesError = null
+                        )
+                        else -> next
+                    }
+                }
                 if (user == null) {
                     stopRealtimeSubscription()
+                    attributesJob?.cancel()
+                } else if (!_uiState.value.canViewTechnicalAttributes) {
+                    attributesJob?.cancel()
                 }
             }
         }
@@ -150,17 +188,19 @@ class DeviceDetailViewModel(
         observeRealtimeStreams()
         refreshDeviceDetail(silent = false)
         loadTelemetryHistory(_uiState.value.selectedHistoryRange)
-        loadDeviceAttributes(_uiState.value.selectedAttributeScope)
         loadRpcSupport()
         startLiveTicker()
     }
 
-    /** Refreshes device detail, history, attributes, and control configuration together. */
+    /** Refreshes device detail, history, attributes (if authorized & opened), and control configuration together. */
     fun refreshAll() {
         refreshDeviceDetail(silent = false)
         loadTelemetryHistory()
-        loadDeviceAttributes()
-        if (_uiState.value.rpcSupport == null) {
+        val state = _uiState.value
+        if (state.canViewTechnicalAttributes && (state.scopeAttributes != null || state.attributesError != null)) {
+            loadDeviceAttributes()
+        }
+        if (state.rpcSupport == null) {
             loadRpcSupport()
         } else {
             loadSduiAttributeBindings()
@@ -218,7 +258,10 @@ class DeviceDetailViewModel(
                     _uiState.update { state ->
                         state.copy(
                             sduiClientAttributes = res.data.attributes,
-                            scopeAttributes = if (state.selectedAttributeScope == TelemetryAttributeScope.CLIENT_SCOPE) {
+                            scopeAttributes = if (state.canViewTechnicalAttributes &&
+                                state.scopeAttributes != null &&
+                                state.selectedAttributeScope == TelemetryAttributeScope.CLIENT_SCOPE
+                            ) {
                                 res.data
                             } else {
                                 state.scopeAttributes
@@ -233,7 +276,10 @@ class DeviceDetailViewModel(
                     _uiState.update { state ->
                         state.copy(
                             sduiSharedAttributes = res.data.attributes,
-                            scopeAttributes = if (state.selectedAttributeScope == TelemetryAttributeScope.SHARED_SCOPE) {
+                            scopeAttributes = if (state.canViewTechnicalAttributes &&
+                                state.scopeAttributes != null &&
+                                state.selectedAttributeScope == TelemetryAttributeScope.SHARED_SCOPE
+                            ) {
                                 res.data
                             } else {
                                 state.scopeAttributes
@@ -500,8 +546,17 @@ class DeviceDetailViewModel(
         }
     }
 
+    fun ensureTechnicalAttributesLoaded() {
+        val state = _uiState.value
+        if (!state.canViewTechnicalAttributes) return
+        if (state.scopeAttributes == null && !state.isLoadingAttributes) {
+            loadDeviceAttributes(state.selectedAttributeScope)
+        }
+    }
+
     fun selectAttributeScope(scope: TelemetryAttributeScope) {
         val state = _uiState.value
+        if (scope !in state.allowedAttributeScopes) return
         if (state.selectedAttributeScope == scope && state.scopeAttributes != null && state.attributesError == null) return
         val scopeChanged = state.selectedAttributeScope != scope
         _uiState.update {
@@ -515,26 +570,43 @@ class DeviceDetailViewModel(
     }
 
     fun loadDeviceAttributes(scope: TelemetryAttributeScope = _uiState.value.selectedAttributeScope) {
+        val state = _uiState.value
+        if (!state.canViewTechnicalAttributes) {
+            attributesJob?.cancel()
+            _uiState.update { it.copy(scopeAttributes = null, attributesError = null, isLoadingAttributes = false) }
+            return
+        }
+        val effectiveScope = if (scope in state.allowedAttributeScopes) {
+            scope
+        } else {
+            TelemetryAttributeScope.CLIENT_SCOPE
+        }
+        if (effectiveScope != state.selectedAttributeScope) {
+            _uiState.update { it.copy(selectedAttributeScope = effectiveScope) }
+        }
         attributesJob?.cancel()
         attributesJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingAttributes = true, attributesError = null) }
             try {
-                when (val res = deviceRepository.getDeviceAttributes(deviceId = deviceId, scope = scope)) {
+                when (val res = deviceRepository.getDeviceAttributes(deviceId = deviceId, scope = effectiveScope)) {
                     is NetworkResult.Success -> {
-                        _uiState.update { state ->
-                            state.copy(
+                        _uiState.update { current ->
+                            if (!current.canViewTechnicalAttributes || effectiveScope !in current.allowedAttributeScopes) {
+                                return@update current.copy(isLoadingAttributes = false, scopeAttributes = null)
+                            }
+                            current.copy(
                                 isLoadingAttributes = false,
                                 scopeAttributes = res.data,
                                 attributesError = null,
-                                sduiClientAttributes = if (scope == TelemetryAttributeScope.CLIENT_SCOPE) {
+                                sduiClientAttributes = if (effectiveScope == TelemetryAttributeScope.CLIENT_SCOPE) {
                                     res.data.attributes
                                 } else {
-                                    state.sduiClientAttributes
+                                    current.sduiClientAttributes
                                 },
-                                sduiSharedAttributes = if (scope == TelemetryAttributeScope.SHARED_SCOPE) {
+                                sduiSharedAttributes = if (effectiveScope == TelemetryAttributeScope.SHARED_SCOPE) {
                                     res.data.attributes
                                 } else {
-                                    state.sduiSharedAttributes
+                                    current.sduiSharedAttributes
                                 }
                             )
                         }

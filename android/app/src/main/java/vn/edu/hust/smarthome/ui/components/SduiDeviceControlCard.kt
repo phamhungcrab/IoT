@@ -249,10 +249,10 @@ fun SduiDeviceControlCard(
                     )
                     val version = support.firmwareVersion?.trim()?.takeIf { it.isNotEmpty() }
                     Text(
-                        text = if (version == null) {
-                            "Đồng bộ trực tiếp với thiết bị"
-                        } else {
+                        text = if (isHomeAdmin && version != null) {
                             "Phiên bản phần mềm $version"
+                        } else {
+                            "Đồng bộ trực tiếp với thiết bị"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant

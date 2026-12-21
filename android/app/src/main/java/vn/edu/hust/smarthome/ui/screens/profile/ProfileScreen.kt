@@ -215,7 +215,9 @@ fun ProfileScreen(
                             if (!user.createdAt.isNullOrBlank()) {
                                 ProfileInfoRow("Ngày tham gia", formatDateOnly(user.createdAt))
                             }
-                            ProfileInfoRow("Mã tài khoản", "#${user.id}")
+                            if (user.isSystemAdmin) {
+                                ProfileInfoRow("Mã tài khoản", "#${user.id}")
+                            }
 
                             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
 
@@ -271,6 +273,8 @@ fun ProfileScreen(
                             }
 
                             if (onOpenHomesAndRooms != null) {
+                                val canManageAnyHome = user.isSystemAdmin ||
+                                    user.homes.any { it.homeRole.isHomeAdmin }
                                 OutlinedButton(
                                     onClick = onOpenHomesAndRooms,
                                     modifier = Modifier
@@ -283,7 +287,7 @@ fun ProfileScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                                    Text("Quản lý Nhà & Phòng")
+                                    Text(if (canManageAnyHome) "Quản lý Nhà & Phòng" else "Xem Nhà & Phòng")
                                 }
                             }
                         }

@@ -1,6 +1,8 @@
 package vn.edu.hust.smarthome.ui.screens.dashboard
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +23,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MeetingRoom
@@ -37,6 +42,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +59,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -99,6 +108,10 @@ fun DashboardScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val user = uiState.user
     val lifecycleOwner = LocalLifecycleOwner.current
+    var roomsSectionExpanded by rememberSaveable(uiState.selectedHomeId) { mutableStateOf(true) }
+    var showAllRooms by rememberSaveable(uiState.selectedHomeId) { mutableStateOf(false) }
+    var devicesSectionExpanded by rememberSaveable(uiState.selectedHomeId) { mutableStateOf(true) }
+    var showAllDevices by rememberSaveable(uiState.selectedHomeId) { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -539,30 +552,20 @@ fun DashboardScreen(
 
             if (uiState.rooms.isNotEmpty()) {
                 item(key = "derived_rooms_section") {
-                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
-                        Text(
-                            text = "Phòng trong nhà (${uiState.rooms.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = scheme.onSurface
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-                        ) {
-                            uiState.rooms.forEach { room ->
-                                QuickRoomCard(
-                                    room = room,
-                                    onClick = {
-                                        if (room.roomId != null) {
-                                            onOpenDevicesForRoom(room.roomId)
-                                        } else {
-                                            onOpenAllDevices()
-                                        }
-                                    }
-                                )
+                    CollapsibleRoomsListCard(
+                        rooms = uiState.rooms,
+                        isExpanded = roomsSectionExpanded,
+                        showAll = showAllRooms,
+                        onToggleExpanded = { roomsSectionExpanded = !roomsSectionExpanded },
+                        onToggleShowAll = { showAllRooms = !showAllRooms },
+                        onRoomClick = { room ->
+                            if (room.roomId != null) {
+                                onOpenDevicesForRoom(room.roomId)
+                            } else {
+                                onOpenAllDevices()
                             }
                         }
-                    }
+                    )
                 }
             }
 
@@ -594,35 +597,96 @@ fun DashboardScreen(
                     }
                 }
                 else -> {
+                    val uniqueDevices = uiState.devices.distinctBy { it.id }
                     item(key = "devices_header") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Thiết bị trong nhà",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = scheme.onSurface
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { devicesSectionExpanded = !devicesSectionExpanded }
+                                    .defaultMinSize(minHeight = SpacingTokens.TouchMin),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
+                            ) {
+                                Text(
+                                    text = "Thiết bị trong nhà (${uniqueDevices.size})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    imageVector = if (devicesSectionExpanded) {
+                                        Icons.Default.ExpandLess
+                                    } else {
+                                        Icons.Default.ExpandMore
+                                    },
+                                    contentDescription = if (devicesSectionExpanded) {
+                                        "Thu gọn danh sách thiết bị"
+                                    } else {
+                                        "Mở rộng danh sách thiết bị"
+                                    },
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             TextButton(
                                 onClick = onOpenAllDevices,
                                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                             ) {
-                                Text("Xem tất cả (${uiState.devices.size})")
+                                Text("Xem tất cả")
                             }
                         }
                     }
 
-                    val uniqueDevices = uiState.devices.distinctBy { it.id }
-                    items(
-                        items = uniqueDevices,
-                        key = { "dash_device_${it.id}" }
-                    ) { device ->
-                        DeviceSummaryCard(
-                            device = device,
-                            onClick = { onOpenDeviceDetail(device.id) }
-                        )
+                    if (devicesSectionExpanded) {
+                        val visibleDevices = if (showAllDevices || uniqueDevices.size <= DASHBOARD_MAX_PREVIEW_DEVICES) {
+                            uniqueDevices
+                        } else {
+                            uniqueDevices.take(DASHBOARD_MAX_PREVIEW_DEVICES)
+                        }
+                        items(
+                            items = visibleDevices,
+                            key = { "dash_device_${it.id}" }
+                        ) { device ->
+                            DeviceSummaryCard(
+                                device = device,
+                                onClick = { onOpenDeviceDetail(device.id) }
+                            )
+                        }
+                        if (uniqueDevices.size > DASHBOARD_MAX_PREVIEW_DEVICES) {
+                            val hiddenCount = uniqueDevices.size - DASHBOARD_MAX_PREVIEW_DEVICES
+                            item(key = "dash_devices_toggle_more") {
+                                OutlinedButton(
+                                    onClick = { showAllDevices = !showAllDevices },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                                ) {
+                                    Icon(
+                                        imageVector = if (showAllDevices) {
+                                            Icons.Default.ExpandLess
+                                        } else {
+                                            Icons.Default.ExpandMore
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        if (showAllDevices) {
+                                            "Thu gọn"
+                                        } else {
+                                            "Xem thêm ($hiddenCount thiết bị)"
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -631,7 +695,184 @@ fun DashboardScreen(
     }
 }
 
+private const val DASHBOARD_MAX_PREVIEW_ROOMS = 4
+private const val DASHBOARD_MAX_PREVIEW_DEVICES = 5
 
+@Composable
+private fun CollapsibleRoomsListCard(
+    rooms: List<DerivedRoomSummary>,
+    isExpanded: Boolean,
+    showAll: Boolean,
+    onToggleExpanded: () -> Unit,
+    onToggleShowAll: () -> Unit,
+    onRoomClick: (DerivedRoomSummary) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val semantic = SmartHomeThemeTokens.semanticColors
+    val orderedRooms = remember(rooms) {
+        rooms.sortedWith(
+            compareByDescending<DerivedRoomSummary> { it.totalDevices > 0 }
+                .thenBy { it.roomId == null }
+                .thenBy { it.displayName.lowercase() }
+        )
+    }
+    val visibleRooms = if (showAll || orderedRooms.size <= DASHBOARD_MAX_PREVIEW_ROOMS) {
+        orderedRooms
+    } else {
+        orderedRooms.take(DASHBOARD_MAX_PREVIEW_ROOMS)
+    }
+
+    Card(
+        shape = CornerTokens.Card,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpanded)
+                    .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    .padding(horizontal = SpacingTokens.md, vertical = SpacingTokens.sm),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MeetingRoom,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Phòng trong nhà (${orderedRooms.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = if (isExpanded) "Thu gọn" else "Mở rộng",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.primary
+                    )
+                    Icon(
+                        imageVector = if (isExpanded) {
+                            Icons.Default.ExpandLess
+                        } else {
+                            Icons.Default.ExpandMore
+                        },
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+                    visibleRooms.forEachIndexed { index, room ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onRoomClick(room) }
+                                .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                                .padding(horizontal = SpacingTokens.md, vertical = SpacingTokens.sm),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                            ) {
+                                Text(
+                                    text = "Phòng:",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = room.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "${room.onlineDevices}/${room.totalDevices} trực tuyến",
+                                    style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                                    color = if (room.onlineDevices > 0) {
+                                        semantic.online
+                                    } else {
+                                        scheme.onSurfaceVariant
+                                    }
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (index < visibleRooms.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = SpacingTokens.md),
+                                color = scheme.outlineVariant.copy(alpha = 0.45f)
+                            )
+                        }
+                    }
+
+                    if (orderedRooms.size > DASHBOARD_MAX_PREVIEW_ROOMS) {
+                        val hiddenCount = orderedRooms.size - DASHBOARD_MAX_PREVIEW_ROOMS
+                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+                        TextButton(
+                            onClick = onToggleShowAll,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                        ) {
+                            Icon(
+                                imageVector = if (showAll) {
+                                    Icons.Default.ExpandLess
+                                } else {
+                                    Icons.Default.ExpandMore
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                if (showAll) {
+                                    "Thu gọn danh sách"
+                                } else {
+                                    "Xem thêm ($hiddenCount phòng)"
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun LiveStatCard(
@@ -676,52 +917,6 @@ private fun LiveStatCard(
                 style = MaterialTheme.typography.titleMedium.tabularFigures(),
                 fontWeight = FontWeight.Bold,
                 color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickRoomCard(
-    room: DerivedRoomSummary,
-    onClick: () -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    Card(
-        onClick = onClick,
-        modifier = Modifier.defaultMinSize(minWidth = 152.dp, minHeight = SpacingTokens.TouchMin),
-        shape = CornerTokens.Card,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
-        border = BorderStroke(1.dp, scheme.outlineVariant)
-    ) {
-        Column(
-            modifier = Modifier.padding(SpacingTokens.sm),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.MeetingRoom,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = room.displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                text = "${room.onlineDevices}/${room.totalDevices} trực tuyến",
-                style = MaterialTheme.typography.bodySmall.tabularFigures(),
-                color = scheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

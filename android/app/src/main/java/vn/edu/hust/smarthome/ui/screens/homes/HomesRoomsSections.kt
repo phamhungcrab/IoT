@@ -1,6 +1,7 @@
 package vn.edu.hust.smarthome.ui.screens.homes
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,10 +17,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MeetingRoom
@@ -41,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -559,18 +564,33 @@ internal fun PendingHomeJoinRequestCard(
     }
 }
 
+private const val MAX_PREVIEW_SECTION_ITEMS = 4
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HomeMemberRowCard(
-    member: HomeMember,
+internal fun CollapsibleMembersCard(
+    members: List<HomeMember>,
     currentUserId: Long?,
     canManageMembers: Boolean,
     isBusy: Boolean,
-    onToggleRole: () -> Unit,
-    onRemove: () -> Unit
+    showAll: Boolean,
+    onToggleShowAll: () -> Unit,
+    onToggleRole: (HomeMember) -> Unit,
+    onRemove: (HomeMember) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val isSelf = currentUserId == member.userId
+    val orderedMembers = remember(members) {
+        members.sortedWith(
+            compareByDescending<HomeMember> { it.isPrimaryAdmin }
+                .thenByDescending { it.homeRole.isHomeAdmin }
+                .thenBy { it.fullName.lowercase() }
+        )
+    }
+    val visibleMembers = if (showAll || orderedMembers.size <= MAX_PREVIEW_SECTION_ITEMS) {
+        orderedMembers
+    } else {
+        orderedMembers.take(MAX_PREVIEW_SECTION_ITEMS)
+    }
 
     Card(
         shape = CornerTokens.Card,
@@ -578,79 +598,117 @@ internal fun HomeMemberRowCard(
         border = BorderStroke(1.dp, scheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(SpacingTokens.md),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isSelf) "${member.fullName} (Bạn)" else member.fullName,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val sub = buildString {
-                        append("@${member.username}")
-                        if (member.isPrimaryAdmin) append(" • Chủ nhà chính")
-                    }
-                    Text(
-                        text = sub,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                HomeRoleBadge(role = member.homeRole)
-            }
-
-            if (canManageMembers && !member.isPrimaryAdmin) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            visibleMembers.forEachIndexed { index, member ->
+                val isSelf = currentUserId == member.userId
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = SpacingTokens.md, vertical = SpacingTokens.sm),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
                 ) {
-                    TextButton(
-                        onClick = onToggleRole,
-                        enabled = !isBusy,
-                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.SwapHoriz,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            if (member.homeRole.isHomeAdmin) {
-                                "Đổi thành Thành viên"
-                            } else {
-                                "Đổi thành Chủ nhà"
-                            }
-                        )
-                    }
-                    if (!isSelf) {
-                        TextButton(
-                            onClick = onRemove,
-                            enabled = !isBusy,
-                            colors = ButtonDefaults.textButtonColors(contentColor = scheme.error),
-                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isSelf) "${member.fullName} (Bạn)" else member.fullName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Xóa")
+                            val sub = buildString {
+                                append("@${member.username}")
+                                if (member.isPrimaryAdmin) append(" • Chủ nhà chính")
+                            }
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                        HomeRoleBadge(role = member.homeRole)
+                    }
+
+                    if (canManageMembers && !member.isPrimaryAdmin) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
+                        ) {
+                            TextButton(
+                                onClick = { onToggleRole(member) },
+                                enabled = !isBusy,
+                                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SwapHoriz,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    if (member.homeRole.isHomeAdmin) {
+                                        "Đổi thành Thành viên"
+                                    } else {
+                                        "Đổi thành Chủ nhà"
+                                    }
+                                )
+                            }
+                            if (!isSelf) {
+                                TextButton(
+                                    onClick = { onRemove(member) },
+                                    enabled = !isBusy,
+                                    colors = ButtonDefaults.textButtonColors(contentColor = scheme.error),
+                                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Xóa")
+                                }
+                            }
                         }
                     }
+                }
+                if (index < visibleMembers.lastIndex) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = SpacingTokens.md),
+                        color = scheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                }
+            }
+
+            if (orderedMembers.size > MAX_PREVIEW_SECTION_ITEMS) {
+                val hiddenCount = orderedMembers.size - MAX_PREVIEW_SECTION_ITEMS
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+                TextButton(
+                    onClick = onToggleShowAll,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) {
+                    Icon(
+                        imageVector = if (showAll) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        if (showAll) {
+                            "Thu gọn danh sách"
+                        } else {
+                            "Xem thêm ($hiddenCount thành viên)"
+                        }
+                    )
                 }
             }
         }
@@ -658,93 +716,154 @@ internal fun HomeMemberRowCard(
 }
 
 @Composable
-internal fun RealRoomCard(
-    room: RoomInfo,
+internal fun CollapsibleRoomsCard(
+    rooms: List<RoomInfo>,
     canManageRooms: Boolean,
-    onClick: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
+    showAll: Boolean,
+    onToggleShowAll: () -> Unit,
+    onClick: (RoomInfo) -> Unit,
+    onEdit: (RoomInfo) -> Unit,
+    onDelete: (RoomInfo) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val orderedRooms = remember(rooms) {
+        rooms.sortedWith(
+            compareByDescending<RoomInfo> { it.deviceCount > 0L }
+                .thenBy { it.name.lowercase() }
+        )
+    }
+    val visibleRooms = if (showAll || orderedRooms.size <= MAX_PREVIEW_SECTION_ITEMS) {
+        orderedRooms
+    } else {
+        orderedRooms.take(MAX_PREVIEW_SECTION_ITEMS)
+    }
+
     Card(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = SpacingTokens.TouchMin),
         shape = CornerTokens.Card,
         colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
-        border = BorderStroke(1.dp, scheme.outlineVariant)
+        border = BorderStroke(1.dp, scheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(SpacingTokens.md),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.sm),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.MeetingRoom,
-                    contentDescription = null,
-                    tint = scheme.primary
-                )
-                Column {
-                    Text(
-                        text = room.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val desc = room.description?.takeIf { it.isNotBlank() }
-                    val subtitle = if (desc != null) {
-                        "${room.deviceCount} thiết bị • $desc"
-                    } else {
-                        "${room.deviceCount} thiết bị • Chạm để xem"
+        Column(modifier = Modifier.fillMaxWidth()) {
+            visibleRooms.forEachIndexed { index, room ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onClick(room) }
+                        .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                        .padding(
+                            start = SpacingTokens.md,
+                            end = if (canManageRooms) SpacingTokens.xs else SpacingTokens.md,
+                            top = SpacingTokens.sm,
+                            bottom = SpacingTokens.sm
+                        ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.sm),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MeetingRoom,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = room.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val desc = room.description?.takeIf { it.isNotBlank() }
+                            val subtitle = if (desc != null) {
+                                "${room.deviceCount} thiết bị • $desc"
+                            } else {
+                                "${room.deviceCount} thiết bị"
+                            }
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall.tabularFigures(),
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+
+                    if (canManageRooms) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { onEdit(room) },
+                                modifier = Modifier.defaultMinSize(
+                                    minWidth = SpacingTokens.TouchMin,
+                                    minHeight = SpacingTokens.TouchMin
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Sửa phòng",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDelete(room) },
+                                modifier = Modifier.defaultMinSize(
+                                    minWidth = SpacingTokens.TouchMin,
+                                    minHeight = SpacingTokens.TouchMin
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Xóa phòng",
+                                    tint = scheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                if (index < visibleRooms.lastIndex) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = SpacingTokens.md),
+                        color = scheme.outlineVariant.copy(alpha = 0.5f)
                     )
                 }
             }
 
-            if (canManageRooms) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onEdit,
-                        modifier = Modifier.defaultMinSize(
-                            minWidth = SpacingTokens.TouchMin,
-                            minHeight = SpacingTokens.TouchMin
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Sửa phòng",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.defaultMinSize(
-                            minWidth = SpacingTokens.TouchMin,
-                            minHeight = SpacingTokens.TouchMin
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Xóa phòng",
-                            tint = scheme.error,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+            if (orderedRooms.size > MAX_PREVIEW_SECTION_ITEMS) {
+                val hiddenCount = orderedRooms.size - MAX_PREVIEW_SECTION_ITEMS
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+                TextButton(
+                    onClick = onToggleShowAll,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) {
+                    Icon(
+                        imageVector = if (showAll) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        if (showAll) {
+                            "Thu gọn danh sách"
+                        } else {
+                            "Xem thêm ($hiddenCount phòng)"
+                        }
+                    )
                 }
             }
         }

@@ -1,6 +1,8 @@
 package vn.edu.hust.smarthome.ui.screens.devicedetail
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -26,6 +28,8 @@ import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lightbulb
@@ -67,9 +71,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -90,8 +97,6 @@ import vn.edu.hust.smarthome.domain.model.SecurityTelemetry
 import vn.edu.hust.smarthome.domain.model.SmartDevice
 import vn.edu.hust.smarthome.domain.model.TelemetryAttributeScope
 import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
-import vn.edu.hust.smarthome.ui.components.ConnectionStatusBadge
-import vn.edu.hust.smarthome.ui.components.DeviceTypeBadge
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
 import vn.edu.hust.smarthome.ui.components.RealtimeStatusBadge
 import vn.edu.hust.smarthome.ui.components.SduiBindingResolver
@@ -326,19 +331,26 @@ fun DeviceDetailScreen(
                         }
                     }
 
-                    // Card 2.5 — Thuộc tính từ API /attributes
-                    item(key = "card_scope_attributes") {
-                        DeviceScopeAttributesCard(
-                            selectedScope = uiState.selectedAttributeScope,
-                            data = uiState.scopeAttributes,
-                            isLoading = uiState.isLoadingAttributes,
-                            errorMessage = uiState.attributesError,
-                            onSelectScope = viewModel::selectAttributeScope,
-                            onRetry = { viewModel.loadDeviceAttributes() }
-                        )
+                    // Card 2.5 — Thông số kỹ thuật theo phân quyền:
+                    // MEMBER: ẩn hoàn toàn; Chủ nhà: thu gọn (không có SERVER_SCOPE); Quản trị hệ thống: thu gọn đầy đủ 3 mục.
+                    if (uiState.canViewTechnicalAttributes) {
+                        item(key = "card_scope_attributes") {
+                            DeviceScopeAttributesCard(
+                                deviceId = device.id,
+                                isSystemAdmin = uiState.isSystemAdmin,
+                                allowedScopes = uiState.allowedAttributeScopes,
+                                selectedScope = uiState.selectedAttributeScope,
+                                data = uiState.scopeAttributes,
+                                isLoading = uiState.isLoadingAttributes,
+                                errorMessage = uiState.attributesError,
+                                onExpandLoad = viewModel::ensureTechnicalAttributesLoaded,
+                                onSelectScope = viewModel::selectAttributeScope,
+                                onRetry = { viewModel.loadDeviceAttributes() }
+                            )
+                        }
                     }
 
-                    // Card 3 — Quản lý & Thông tin
+                    // Card 3 — Thông tin thiết bị / Quản lý & Thông tin
                     item(key = "card_management_info") {
                         ManagementAndInfoCard(
                             device = device,
@@ -1083,7 +1095,6 @@ private fun StatusInfoTile(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ManagementAndInfoCard(
     device: SmartDevice,
@@ -1093,8 +1104,26 @@ private fun ManagementAndInfoCard(
     onOpenDeleteDevice: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val semantic = SmartHomeThemeTokens.semanticColors
     val uptimeMs = device.environmentTelemetry?.uptimeMs ?: device.securityTelemetry?.uptimeMs
     val lastUpdated = device.lastTelemetryTs ?: device.lastSeenAt
+    var identityExpanded by remember(device.id) { mutableStateOf(false) }
+
+    val roleLabel = when (device.deviceType) {
+        DeviceType.ENVIRONMENT -> "Môi trường"
+        DeviceType.SECURITY -> "An ninh"
+        DeviceType.OTHER, DeviceType.UNKNOWN -> "Khác"
+    }
+    val (statusLabel, statusColor) = when {
+        device.connectionStatus == ConnectionStatus.ONLINE && device.isTelemetryStale ->
+            "Trực tuyến • Chậm" to semantic.warning
+        device.connectionStatus == ConnectionStatus.ONLINE ->
+            "Trực tuyến" to semantic.online
+        device.connectionStatus == ConnectionStatus.OFFLINE ->
+            "Ngoại tuyến" to semantic.offline
+        else ->
+            "Đang kiểm tra" to scheme.onSurfaceVariant
+    }
 
     Card(
         shape = CornerTokens.Card,
@@ -1117,53 +1146,79 @@ private fun ManagementAndInfoCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Quản lý & Thông tin",
+                    text = if (canManageDevice) "Quản lý & Thông tin" else "Thông tin thiết bị",
                     style = MaterialTheme.typography.titleMedium,
                     color = scheme.onSurface
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Trạng thái kết nối",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
-                ) {
-                    ConnectionStatusBadge(
-                        status = device.connectionStatus,
-                        isStale = device.isTelemetryStale
-                    )
-                    DeviceTypeBadge(deviceType = device.deviceType)
-                }
-            }
-
+            KeyValueRow("Vai trò", roleLabel)
             KeyValueRow(
                 "Phòng",
                 device.roomName?.takeIf { it.isNotBlank() } ?: "Chưa xếp phòng"
             )
-            if (!device.serialNumber.isNullOrBlank()) {
-                KeyValueRow("Số sê-ri", device.serialNumber)
-            }
-            KeyValueRow("Mã thiết bị", device.id)
+            KeyValueRow("Trạng thái", statusLabel, valueColor = statusColor)
             KeyValueRow("Cập nhật gần nhất", formatDateTimeFriendly(lastUpdated))
             uptimeMs?.let { ms ->
                 KeyValueRow("Thời gian hoạt động", formatUptime(ms))
             }
-            if (!device.provisionedAt.isNullOrBlank()) {
-                KeyValueRow("Ngày kích hoạt", formatDateTimeFriendly(device.provisionedAt))
-            } else if (!device.createdAt.isNullOrBlank()) {
-                KeyValueRow("Ngày thêm thiết bị", formatDateOnly(device.createdAt))
-            }
 
             if (canManageDevice) {
+                if (!device.provisionedAt.isNullOrBlank()) {
+                    KeyValueRow("Ngày kích hoạt", formatDateTimeFriendly(device.provisionedAt))
+                } else if (!device.createdAt.isNullOrBlank()) {
+                    KeyValueRow("Ngày thêm thiết bị", formatDateOnly(device.createdAt))
+                }
+
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+
+                Surface(
+                    shape = CornerTokens.Input,
+                    color = scheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { identityExpanded = !identityExpanded }
+                                .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                                .padding(horizontal = SpacingTokens.sm, vertical = SpacingTokens.xs),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Thông tin định danh",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = scheme.onSurfaceVariant
+                            )
+                            Icon(
+                                imageVector = if (identityExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (identityExpanded) "Thu gọn" else "Mở rộng",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        AnimatedVisibility(visible = identityExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = SpacingTokens.sm,
+                                        end = SpacingTokens.sm,
+                                        bottom = SpacingTokens.sm
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                            ) {
+                                if (!device.serialNumber.isNullOrBlank()) {
+                                    KeyValueRow("Số sê-ri", device.serialNumber)
+                                }
+                                KeyValueRow("Mã thiết bị", device.id)
+                            }
+                        }
+                    }
+                }
+
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
                 FilledTonalButton(
                     onClick = onOpenRenameAndMove,
@@ -1216,7 +1271,11 @@ private fun ManagementAndInfoCard(
 }
 
 @Composable
-private fun KeyValueRow(label: String, value: String) {
+private fun KeyValueRow(
+    label: String,
+    value: String,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface
+) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1233,7 +1292,7 @@ private fun KeyValueRow(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.bodySmall.tabularFigures(),
             fontWeight = FontWeight.Medium,
-            color = scheme.onSurface,
+            color = valueColor,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(1f)
         )
@@ -1355,65 +1414,147 @@ private fun TelemetryAttributeScope.friendlyScopeLabel(): String = when (this) {
     TelemetryAttributeScope.SERVER_SCOPE -> "Từ máy chủ"
 }
 
-private val INTERNAL_TRANSPORT_ATTRIBUTE_KEYS = setOf(
-    "mqtt_protocol",
-    "mqtt_transport",
-    "auth_source"
+private val OWNER_HIDDEN_ATTRIBUTE_KEYS = setOf(
+    "env",
+    "node_id",
+    "nodeid",
+    "tb_device_name",
+    "tbdevicename",
+    "tb_device_id",
+    "tbdeviceid",
+    "tls_enabled",
+    "tlsenabled",
+    "auth_source",
+    "authsource",
+    "fw_title",
+    "fwtitle",
+    "current_fw_title",
+    "currentfwtitle",
+    "fw_error",
+    "fwerror",
+    "temp_sensor",
+    "tempsensor",
+    "light_sensor",
+    "lightsensor",
+    "cert_serial_number",
+    "certserialnumber",
+    "home_id",
+    "homeid",
+    "room_id",
+    "roomid",
+    "model_code",
+    "modelcode",
+    "serial_number",
+    "serialnumber",
+    "active",
+    "role",
+    "last_activity_time",
+    "lastactivitytime",
+    "last_connect_time",
+    "lastconnecttime",
+    "last_disconnect_time",
+    "lastdisconnecttime",
+    "inactivity_alarm_time",
+    "inactivityalarmtime",
+    "inactivity_timeout",
+    "inactivitytimeout",
+    "ota_package_id",
+    "otapackageid",
+    "manifest_hash",
+    "manifesthash"
 )
 
-private fun friendlyAttributeLabel(key: String): String = when (key.trim()) {
-    "firmware_version", "current_fw_version" -> "Phiên bản phần mềm"
-    "current_fw_title" -> "Tên phần mềm"
-    "fw_state" -> "Trạng thái cập nhật"
-    "fw_error" -> "Lỗi cập nhật"
-    "temp_sensor" -> "Cảm biến nhiệt độ"
-    "light_sensor" -> "Cảm biến ánh sáng"
-    "light_on_lux" -> "Ngưỡng bật đèn"
-    "light_off_lux" -> "Ngưỡng tắt đèn"
-    "fan_on_temp_c" -> "Ngưỡng bật quạt"
-    "fan_off_temp_c" -> "Ngưỡng tắt quạt"
-    "thresholds_sync_status" -> "Đồng bộ ngưỡng"
+private fun isOwnerHiddenAttributeKey(key: String): Boolean {
+    val norm = key.trim().lowercase(Locale.ROOT)
+    return norm.startsWith("mqtt") || norm in OWNER_HIDDEN_ATTRIBUTE_KEYS
+}
+
+private fun friendlyAttributeLabel(key: String): String = when (key.trim().lowercase(Locale.ROOT)) {
+    "firmware_version", "current_fw_version", "firmwareversion", "currentfwversion" -> "Phiên bản phần mềm"
+    "fw_title", "current_fw_title", "fwtitle", "currentfwtitle" -> "Tên phần mềm"
+    "fw_state", "fwstate" -> "Trạng thái cập nhật"
+    "fw_error", "fwerror" -> "Lỗi cập nhật"
+    "fw_checksum", "fwchecksum" -> "Mã kiểm tra phần mềm"
+    "fw_checksum_algorithm", "fwchecksumalgorithm" -> "Thuật toán kiểm tra"
+    "fw_size", "fwsize" -> "Dung lượng phần mềm"
+    "fw_tag", "fwtag" -> "Nhãn phần mềm"
+    "target_fw_title", "targetfwtitle" -> "Phần mềm đích"
+    "target_fw_version", "targetfwversion" -> "Phiên bản đích"
+    "temp_sensor", "tempsensor" -> "Cảm biến nhiệt độ"
+    "light_sensor", "lightsensor" -> "Cảm biến ánh sáng"
+    "light_on_lux", "lightonlux" -> "Ngưỡng bật đèn"
+    "light_off_lux", "lightofflux" -> "Ngưỡng tắt đèn"
+    "fan_on_temp_c", "fanontempc" -> "Ngưỡng bật quạt"
+    "fan_off_temp_c", "fanofftempc" -> "Ngưỡng tắt quạt"
+    "thresholds_sync_status", "thresholdssyncstatus" -> "Đồng bộ ngưỡng"
     "active" -> "Trạng thái kết nối"
-    "lastActivityTime" -> "Hoạt động gần nhất"
-    "lastConnectTime" -> "Kết nối gần nhất"
-    "lastDisconnectTime" -> "Ngắt kết nối gần nhất"
-    "inactivityAlarmTime" -> "Cảnh báo mất kết nối"
-    "inactivityTimeout" -> "Thời gian chờ mất kết nối"
-    "tls_enabled" -> "Kết nối bảo mật"
-    "node_id" -> "Mã nút thiết bị"
+    "lastactivitytime", "last_activity_time" -> "Hoạt động gần nhất"
+    "lastconnecttime", "last_connect_time" -> "Kết nối gần nhất"
+    "lastdisconnecttime", "last_disconnect_time" -> "Ngắt kết nối gần nhất"
+    "inactivityalarmtime", "inactivity_alarm_time" -> "Cảnh báo mất kết nối"
+    "inactivitytimeout", "inactivity_timeout" -> "Thời gian chờ mất kết nối"
+    "tls_enabled", "tlsenabled" -> "Kết nối bảo mật"
+    "node_id", "nodeid" -> "Mã nút thiết bị"
     "role" -> "Vai trò thiết bị"
     "env" -> "Môi trường chạy"
-    "tb_device_name" -> "Tên định danh thiết bị"
-    "auth_source" -> "Nguồn xác thực"
-    "mqtt_protocol" -> "Giao thức kết nối"
-    "mqtt_transport" -> "Kênh truyền dữ liệu"
+    "tb_device_name", "tbdevicename" -> "Tên định danh thiết bị"
+    "tb_device_id", "tbdeviceid" -> "Mã liên kết thiết bị"
+    "auth_source", "authsource" -> "Nguồn xác thực"
+    "mqtt_protocol", "mqttprotocol" -> "Giao thức kết nối"
+    "mqtt_transport", "mqtttransport" -> "Kênh truyền dữ liệu"
+    "certserialnumber", "cert_serial_number" -> "Số sê-ri chứng chỉ"
+    "certcn", "cert_cn", "certificatecn", "certificate_cn" -> "Tên chung chứng chỉ"
+    "certfingerprint", "cert_fingerprint" -> "Dấu vân tay chứng chỉ"
+    "certexpiresat", "cert_expires_at" -> "Hạn chứng chỉ"
+    "homeid", "home_id" -> "Mã nhà"
+    "homename", "home_name" -> "Tên nhà"
+    "ownerid", "owner_id" -> "Mã chủ nhà"
+    "roomid", "room_id" -> "Mã phòng"
+    "roomname", "room_name" -> "Tên phòng"
+    "deviceid", "device_id" -> "Mã thiết bị"
+    "devicename", "device_name" -> "Tên thiết bị"
+    "devicetype", "device_type" -> "Loại thiết bị"
+    "modelcode", "model_code" -> "Mã mẫu thiết bị"
+    "serialnumber", "serial_number" -> "Số sê-ri"
+    "clientid", "client_id" -> "Mã phiên kết nối"
+    "provisioned", "isprovisioned", "is_provisioned" -> "Trạng thái kích hoạt"
+    "provisionedat", "provisioned_at" -> "Thời điểm kích hoạt"
+    "createdat", "created_at" -> "Ngày tạo"
+    "updatedat", "updated_at" -> "Ngày cập nhật"
+    "ip_address", "ipaddress", "ip" -> "Địa chỉ IP"
+    "wifi_ssid", "wifissid", "ssid" -> "Mạng Wi-Fi"
+    "rssi", "wifi_rssi", "wifirssi" -> "Cường độ tín hiệu"
+    "uptime", "uptime_ms", "uptimems" -> "Thời gian hoạt động"
+    "ota_package_id", "otapackageid" -> "Mã gói cập nhật"
+    "manifest_hash", "manifesthash" -> "Mã kiểm tra cấu hình"
     else -> key.trim().replace('_', ' ')
 }
 
 private fun formatAttributeValue(key: String, raw: String): String {
     val trimmed = raw.trim()
     val lower = trimmed.lowercase(Locale.ROOT)
-    when (key.trim()) {
+    when (key.trim().lowercase(Locale.ROOT)) {
         "active" -> return when (lower) {
             "true" -> "Trực tuyến"
             "false" -> "Ngoại tuyến"
             else -> trimmed
         }
-        "tls_enabled" -> return when (lower) {
+        "tls_enabled", "tlsenabled" -> return when (lower) {
             "true" -> "Đã bật"
             "false" -> "Đã tắt"
             else -> trimmed
         }
-        "thresholds_sync_status" -> return when (lower) {
+        "thresholds_sync_status", "thresholdssyncstatus" -> return when (lower) {
             "applied" -> "Đã áp dụng"
             "synced", "ok" -> "Đã đồng bộ"
             "pending" -> "Đang đồng bộ"
             "failed", "error" -> "Lỗi đồng bộ"
             else -> trimmed
         }
-        "role" -> return when (lower) {
+        "role", "device_type", "devicetype" -> return when (lower) {
             "environment", "env" -> "Môi trường"
             "security", "sec" -> "An ninh"
+            "other" -> "Khác"
             else -> trimmed
         }
         "env" -> return when (lower) {
@@ -1423,21 +1564,21 @@ private fun formatAttributeValue(key: String, raw: String): String {
             "prod", "production" -> "Chính thức"
             else -> trimmed
         }
-        "auth_source" -> return when (lower) {
+        "auth_source", "authsource" -> return when (lower) {
             "nvs_provisioned" -> "Đã kích hoạt trên thiết bị"
             "factory" -> "Mặc định nhà sản xuất"
             else -> trimmed.replace('_', ' ')
         }
-        "mqtt_protocol" -> return when (lower) {
+        "mqtt_protocol", "mqttprotocol" -> return when (lower) {
             "wss", "tls", "mqtts" -> "Kết nối mã hóa bảo mật"
             "ws", "tcp" -> "Kết nối tiêu chuẩn"
             else -> trimmed
         }
-        "mqtt_transport" -> return when (lower) {
+        "mqtt_transport", "mqtttransport" -> return when (lower) {
             "thingsboard_v1" -> "Chuẩn hệ thống v1"
             else -> trimmed.replace('_', ' ')
         }
-        "fw_state" -> return when (lower) {
+        "fw_state", "fwstate" -> return when (lower) {
             "updated" -> "Đã cập nhật"
             "installed" -> "Đã cài đặt"
             "idle" -> "Sẵn sàng"
@@ -1446,23 +1587,27 @@ private fun formatAttributeValue(key: String, raw: String): String {
             "failed" -> "Cập nhật thất bại"
             else -> trimmed
         }
-        "lastActivityTime", "lastConnectTime", "lastDisconnectTime", "inactivityAlarmTime" -> {
+        "lastactivitytime", "last_activity_time",
+        "lastconnecttime", "last_connect_time",
+        "lastdisconnecttime", "last_disconnect_time",
+        "inactivityalarmtime", "inactivity_alarm_time" -> {
             val epochMs = trimmed.toLongOrNull()
+            if (epochMs == 0L) return "Chưa có"
             if (epochMs != null && epochMs > 1_000_000_000_000L) {
                 return formatDateTimeFriendly(Instant.ofEpochMilli(epochMs).toString())
             }
         }
-        "inactivityTimeout" -> {
+        "inactivitytimeout", "inactivity_timeout", "uptime_ms", "uptimems" -> {
             val ms = trimmed.toLongOrNull()
             if (ms != null && ms > 0L) {
                 return formatUptime(ms)
             }
         }
-        "light_on_lux", "light_off_lux" -> {
+        "light_on_lux", "lightonlux", "light_off_lux", "lightofflux" -> {
             val v = trimmed.toDoubleOrNull()
             if (v != null && v.isFinite()) return formatLightLux(v)
         }
-        "fan_on_temp_c", "fan_off_temp_c" -> {
+        "fan_on_temp_c", "fanontempc", "fan_off_temp_c", "fanofftempc" -> {
             val v = trimmed.toDoubleOrNull()
             if (v != null && v.isFinite()) return String.format(Locale.US, "%.1f °C", v)
         }
@@ -1477,135 +1622,197 @@ private fun formatAttributeValue(key: String, raw: String): String {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeviceScopeAttributesCard(
+    deviceId: String,
+    isSystemAdmin: Boolean,
+    allowedScopes: List<TelemetryAttributeScope>,
     selectedScope: TelemetryAttributeScope,
     data: DeviceScopeAttributes?,
     isLoading: Boolean,
     errorMessage: String?,
+    onExpandLoad: () -> Unit,
     onSelectScope: (TelemetryAttributeScope) -> Unit,
     onRetry: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    var expanded by remember(deviceId) { mutableStateOf(false) }
+
+    val cardTitle = if (isSystemAdmin) {
+        "Thông số kỹ thuật (Quản trị)"
+    } else {
+        "Thông số kỹ thuật"
+    }
+    val cardSubtitle = if (isSystemAdmin) {
+        "Thuộc tính thiết bị, cấu hình & máy chủ"
+    } else {
+        "Nhấn để xem phiên bản & ngưỡng thiết bị"
+    }
+
     Card(
         shape = CornerTokens.Card,
         colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
         border = BorderStroke(1.dp, scheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(SpacingTokens.md),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val nextExpanded = !expanded
+                        expanded = nextExpanded
+                        if (nextExpanded) {
+                            onExpandLoad()
+                        }
+                    }
+                    .defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    .padding(SpacingTokens.md),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Info,
+                        imageVector = Icons.Default.Tune,
                         contentDescription = null,
                         tint = scheme.primary
                     )
-                    Text(
-                        text = "Thuộc tính thiết bị",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurface
-                    )
-                }
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
-            ) {
-                TelemetryAttributeScope.entries.forEach { scope ->
-                    FilterChip(
-                        selected = selectedScope == scope,
-                        onClick = { onSelectScope(scope) },
-                        label = { Text(scope.friendlyScopeLabel()) },
-                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                    )
-                }
-            }
-
-            val rawAttrs = data?.attributes.orEmpty()
-            val attrs = remember(rawAttrs) {
-                val fwVer = rawAttrs["firmware_version"]?.trim()
-                val filtered = rawAttrs.filterKeys { key ->
-                    if (key in INTERNAL_TRANSPORT_ATTRIBUTE_KEYS) return@filterKeys false
-                    if (key == "current_fw_version" && !fwVer.isNullOrEmpty() && rawAttrs[key]?.trim() == fwVer) {
-                        return@filterKeys false
-                    }
-                    true
-                }
-                filtered
-            }
-            if (!errorMessage.isNullOrBlank()) {
-                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)) {
-                    Text(
-                        text = errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.error
-                    )
-                    TextButton(
-                        onClick = onRetry,
-                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                    ) {
-                        Text(stringResource(R.string.ui_action_retry))
+                    Column {
+                        Text(
+                            text = cardTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurface
+                        )
+                        Text(
+                            text = cardSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant
+                        )
                     }
                 }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                ) {
+                    if (expanded && isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    }
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) "Thu gọn" else "Mở rộng",
+                        tint = scheme.onSurfaceVariant
+                    )
+                }
             }
 
-            when {
-                attrs.isEmpty() && isLoading -> {
-                    Text(
-                        text = "Đang tải thuộc tính…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-                attrs.isEmpty() && errorMessage.isNullOrBlank() -> {
-                    Text(
-                        text = "Không có thuộc tính trong mục ${selectedScope.friendlyScopeLabel()}.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-                attrs.isNotEmpty() -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)) {
-                        attrs.entries.sortedBy { it.key }.forEachIndexed { idx, (key, value) ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Text(
-                                    text = friendlyAttributeLabel(key),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(0.45f)
-                                )
-                                Spacer(modifier = Modifier.width(SpacingTokens.sm))
-                                Text(
-                                    text = formatAttributeValue(key, value),
-                                    style = MaterialTheme.typography.bodySmall.tabularFigures(),
-                                    fontWeight = FontWeight.Medium,
-                                    color = scheme.onSurface,
-                                    textAlign = TextAlign.End,
-                                    modifier = Modifier.weight(0.55f)
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = SpacingTokens.md,
+                            end = SpacingTokens.md,
+                            bottom = SpacingTokens.md
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+                ) {
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+
+                    if (allowedScopes.size > 1) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
+                        ) {
+                            allowedScopes.forEach { scope ->
+                                FilterChip(
+                                    selected = selectedScope == scope,
+                                    onClick = { onSelectScope(scope) },
+                                    label = { Text(scope.friendlyScopeLabel()) },
+                                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                 )
                             }
-                            if (idx < attrs.size - 1) {
-                                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+                        }
+                    }
+
+                    val rawAttrs = data?.attributes.orEmpty()
+                    val attrs = remember(rawAttrs, isSystemAdmin) {
+                        val fwVer = rawAttrs["firmware_version"]?.trim()
+                        rawAttrs.filterKeys { key ->
+                            if (!isSystemAdmin && isOwnerHiddenAttributeKey(key)) return@filterKeys false
+                            if (key.equals("current_fw_version", ignoreCase = true) &&
+                                !fwVer.isNullOrEmpty() &&
+                                rawAttrs[key]?.trim() == fwVer
+                            ) {
+                                return@filterKeys false
+                            }
+                            true
+                        }
+                    }
+
+                    if (!errorMessage.isNullOrBlank()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)) {
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.error
+                            )
+                            TextButton(
+                                onClick = onRetry,
+                                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                            ) {
+                                Text(stringResource(R.string.ui_action_retry))
+                            }
+                        }
+                    }
+
+                    when {
+                        attrs.isEmpty() && isLoading -> {
+                            Text(
+                                text = "Đang tải thông số kỹ thuật…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant
+                            )
+                        }
+                        attrs.isEmpty() && errorMessage.isNullOrBlank() -> {
+                            Text(
+                                text = "Không có thông số trong mục ${selectedScope.friendlyScopeLabel()}.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant
+                            )
+                        }
+                        attrs.isNotEmpty() -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)) {
+                                attrs.entries.sortedBy { friendlyAttributeLabel(it.key) }.forEachIndexed { idx, (key, value) ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Text(
+                                            text = friendlyAttributeLabel(key),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = scheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(0.48f)
+                                        )
+                                        Spacer(modifier = Modifier.width(SpacingTokens.sm))
+                                        Text(
+                                            text = formatAttributeValue(key, value),
+                                            style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                                            fontWeight = FontWeight.Medium,
+                                            color = scheme.onSurface,
+                                            textAlign = TextAlign.End,
+                                            modifier = Modifier.weight(0.52f)
+                                        )
+                                    }
+                                    if (idx < attrs.size - 1) {
+                                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+                                    }
+                                }
                             }
                         }
                     }

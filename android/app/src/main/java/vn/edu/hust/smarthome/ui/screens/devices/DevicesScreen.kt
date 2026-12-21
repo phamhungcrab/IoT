@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as lazyRowItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -65,6 +68,7 @@ import vn.edu.hust.smarthome.R
 import vn.edu.hust.smarthome.core.ble.BleProvisioningClient
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
+import vn.edu.hust.smarthome.domain.model.DerivedRoomSummary
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.ui.components.ConnectivityBanner
 import vn.edu.hust.smarthome.ui.components.DeviceSummaryCard
@@ -222,30 +226,48 @@ fun DevicesScreen(
                         }
                     }
 
-                    // Room filter chips prominent at top for Homeowner room browsing
+                    // Room filter chips in a compact single-row horizontal scrollable LazyRow
                     if (uiState.knownRooms.isNotEmpty() || uiState.filterRoomId != null) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        val orderedRooms = remember(uiState.knownRooms) {
+                            uiState.knownRooms
+                                .filter { it.roomId != null }
+                                .distinctBy { it.roomId }
+                                .sortedWith(
+                                    compareByDescending<DerivedRoomSummary> { it.totalDevices > 0 }
+                                        .thenBy { it.displayName.lowercase() }
+                                )
+                        }
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            FilterChip(
-                                selected = uiState.filterRoomId == null,
-                                onClick = { viewModel.setRoomFilter(null) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.MeetingRoom,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = { Text("Tất cả phòng") },
-                                modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                            )
-                            uiState.knownRooms.forEach { room ->
-                                val rId = room.roomId ?: return@forEach
+                            item(key = "room_filter_all") {
+                                FilterChip(
+                                    selected = uiState.filterRoomId == null,
+                                    onClick = { viewModel.setRoomFilter(null) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.MeetingRoom,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "Tất cả phòng",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                                )
+                            }
+                            lazyRowItems(
+                                items = orderedRooms,
+                                key = { "room_filter_${it.roomId}" }
+                            ) { room ->
+                                val rId = room.roomId ?: return@lazyRowItems
                                 FilterChip(
                                     selected = uiState.filterRoomId == rId,
                                     onClick = {
@@ -253,19 +275,33 @@ fun DevicesScreen(
                                             if (uiState.filterRoomId == rId) null else rId
                                         )
                                     },
-                                    label = { Text(room.displayName) },
+                                    label = {
+                                        Text(
+                                            text = room.displayName,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                 )
                             }
                             if (uiState.filterRoomId != null &&
-                                uiState.knownRooms.none { it.roomId == uiState.filterRoomId }
+                                orderedRooms.none { it.roomId == uiState.filterRoomId }
                             ) {
-                                FilterChip(
-                                    selected = true,
-                                    onClick = { viewModel.setRoomFilter(null) },
-                                    label = { Text("Phòng đã chọn ✕") },
-                                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                                )
+                                item(key = "room_filter_selected_fallback") {
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = { viewModel.setRoomFilter(null) },
+                                        label = {
+                                            Text(
+                                                text = "Phòng đã chọn ✕",
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                                    )
+                                }
                             }
                         }
                     }
@@ -436,7 +472,6 @@ fun DevicesScreen(
                                 icon = Icons.Default.Home,
                                 title = stringResource(R.string.ui_dashboard_no_home_title),
                                 description = "Tài khoản @${user.username} chưa tham gia nhà nào. Hãy nhập mã mời hoặc nhờ Chủ nhà thêm bạn để bắt đầu sử dụng.",
-                                supportingMetadata = "Mã tài khoản: #${user.id}",
                                 actionLabel = stringResource(R.string.ui_dashboard_refresh_profile),
                                 onAction = viewModel::refreshProfileAndDevices
                             )

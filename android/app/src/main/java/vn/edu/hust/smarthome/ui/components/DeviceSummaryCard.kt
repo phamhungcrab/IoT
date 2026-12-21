@@ -3,8 +3,6 @@ package vn.edu.hust.smarthome.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -15,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shield
@@ -31,21 +28,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.EnvironmentTelemetry
 import vn.edu.hust.smarthome.domain.model.SecurityTelemetry
+import vn.edu.hust.smarthome.domain.model.SensorHealth
 import vn.edu.hust.smarthome.domain.model.SmartDevice
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
 import vn.edu.hust.smarthome.ui.theme.SmartHomeThemeTokens
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
 import vn.edu.hust.smarthome.ui.theme.tabularFigures
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeviceSummaryCard(
     device: SmartDevice,
@@ -99,19 +98,31 @@ fun DeviceSummaryCard(
                 )
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
             ) {
-                DeviceTypeBadge(deviceType = device.deviceType)
-                SemanticPillBadge(
-                    label = roomTitle,
-                    icon = Icons.Default.MeetingRoom,
-                    containerColor = scheme.surfaceContainerHigh,
-                    contentColor = scheme.onSurfaceVariant
+                DeviceMetadataRow(
+                    label = "Vai trò",
+                    value = formatDeviceRoleLabel(device.deviceType)
                 )
-                device.environmentTelemetry?.let { env ->
-                    SensorHealthBadge(health = env.sensorHealth)
+                DeviceMetadataRow(
+                    label = "Phòng",
+                    value = roomTitle
+                )
+                val sensorHealth = device.environmentTelemetry?.sensorHealth
+                if (sensorHealth != null && sensorHealth != SensorHealth.UNKNOWN) {
+                    val (healthLabel, healthColor) = when (sensorHealth) {
+                        SensorHealth.OK -> "Ổn định" to semantic.online
+                        SensorHealth.DEGRADED -> "Tín hiệu yếu" to semantic.warning
+                        SensorHealth.FAULT -> "Cần kiểm tra" to semantic.alert
+                        SensorHealth.UNKNOWN -> "" to scheme.onSurface
+                    }
+                    DeviceMetadataRow(
+                        label = "Cảm biến",
+                        value = healthLabel,
+                        valueColor = healthColor
+                    )
                 }
             }
 
@@ -136,6 +147,44 @@ fun DeviceSummaryCard(
                 )
             }
         }
+    }
+}
+
+private fun formatDeviceRoleLabel(deviceType: DeviceType): String = when (deviceType) {
+    DeviceType.ENVIRONMENT -> "Môi trường"
+    DeviceType.SECURITY -> "An ninh"
+    DeviceType.OTHER -> "Khác"
+    DeviceType.UNKNOWN -> "Thiết bị thông minh"
+}
+
+@Composable
+private fun DeviceMetadataRow(
+    label: String,
+    value: String,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "$label:",
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.width(SpacingTokens.sm))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
