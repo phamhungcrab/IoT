@@ -16,30 +16,6 @@ public final class RpcManifestParser {
     private RpcManifestParser() {
     }
 
-    public static RpcManifest parse(Object rawSchema) {
-        if (rawSchema == null) {
-            return null;
-        }
-
-        try {
-            return switch (rawSchema) {
-                case RpcManifest manifest -> manifest;
-                case JsonElement element -> element.isJsonObject()
-                        ? JSON_MAPPER.readValue(element.toString(), RpcManifest.class)
-                        : null;
-                case Map<?, ?> map -> map.isEmpty()
-                        ? null
-                        : JSON_MAPPER.convertValue(map, RpcManifest.class);
-                case String str when !str.isBlank() -> JSON_MAPPER.readValue(str, RpcManifest.class);
-                default -> null;
-            };
-        } catch (RuntimeException ex) {
-            throw new IllegalStateException(
-                    "Failed to deserialize OTA_PACKAGE rpc_schema into RpcManifest: " + ex.getMessage(), ex
-            );
-        }
-    }
-
     public static Map<String, Object> parseToMap(Object rawSchema) {
         if (rawSchema == null) {
             return null;

@@ -37,6 +37,7 @@ import java.util.stream.Collectors;
 public class ThingsboardService implements ThingsboardGateway {
 
     private static final String TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    private static final long FIXED_RPC_CALL_TIMEOUT_MS = 10_000L;
 
     @FunctionalInterface
     private interface TbCallable<T> {
@@ -406,11 +407,11 @@ public class ThingsboardService implements ThingsboardGateway {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("method", command.method());
         body.put("params", Optional.ofNullable(command.params()).orElse(new LinkedHashMap<>()));
-        body.put("timeout", command.timeoutMs());
+        body.put("timeout", (int) FIXED_RPC_CALL_TIMEOUT_MS);
 
         String payload = jsonMapper.writeValueAsString(body);
         String operation = command.twoWay() ? "handleTwoWayDeviceRPCRequestV2" : "handleOneWayDeviceRPCRequestV2";
-        long callTimeoutMs = properties.getThingsboard().getCallTimeoutMs();
+        long callTimeoutMs = FIXED_RPC_CALL_TIMEOUT_MS;
         try {
             String rawResponse = executeWithTimeout(operation, callTimeoutMs, () ->
                     command.twoWay()

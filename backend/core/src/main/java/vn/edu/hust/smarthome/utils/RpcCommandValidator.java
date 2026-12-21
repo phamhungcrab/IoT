@@ -30,6 +30,71 @@ public class RpcCommandValidator {
         validateCrossFieldRules(spec.crossFieldRules(), params);
     }
 
+    public void validateParams(Map<String, Object> methodSpec, Map<String, Object> rawParams) {
+        Map<String, Object> params = rawParams != null ? rawParams : Map.of();
+        if (methodSpec == null) {
+            return;
+        }
+
+        if (methodSpec.get("params_schema") instanceof Map<?, ?> schemaMap) {
+            if (schemaMap.get("required") instanceof List<?> requiredList) {
+                List<String> required = requiredList.stream()
+                        .filter(String.class::isInstance)
+                        .map(String.class::cast)
+                        .toList();
+                validateRequired(required, params);
+            }
+            if (schemaMap.get("minProperties") instanceof Number minPropsNum) {
+                validateMinProperties(minPropsNum.intValue(), params);
+            }
+            Map<?, ?> definedProps = schemaMap.get("properties") instanceof Map<?, ?> p ? p : Map.of();
+            if (Boolean.FALSE.equals(schemaMap.get("additionalProperties"))) {
+                for (String key : params.keySet()) {
+                    if (!definedProps.containsKey(key)) {
+                        throw new BadRequestException("rpc.error.invalid_params", "unknown property '" + key + "'");
+                    }
+                }
+            }
+            for (Map.Entry<String, Object> entry : params.entrySet()) {
+                String key = entry.getKey();
+                Object rawPropSpec = definedProps.get(key);
+                if (!(rawPropSpec instanceof Map<?, ?> propSpecMap)) {
+                    continue;
+                }
+                Object value = entry.getValue();
+                if (value == null) {
+                    throw new BadRequestException("rpc.error.invalid_params", "field '" + key + "' must not be null");
+                }
+                String type = propSpecMap.get("type") instanceof String t ? t : null;
+                Double minimum = propSpecMap.get("minimum") instanceof Number min ? min.doubleValue() : null;
+                Double maximum = propSpecMap.get("maximum") instanceof Number max ? max.doubleValue() : null;
+                List<String> enumValues = propSpecMap.get("enum") instanceof List<?> rawEnum
+                        ? rawEnum.stream().map(String::valueOf).toList()
+                        : null;
+                validatePropertyValue(key, new ParamPropertySpec(type, minimum, maximum, enumValues, null), value);
+            }
+        }
+
+        if (methodSpec.get("cross_field_rules") instanceof List<?> rawRules) {
+            List<CrossFieldRuleSpec> rules = rawRules.stream()
+                    .filter(Map.class::isInstance)
+                    .map(Map.class::cast)
+                    .map(ruleMap -> new CrossFieldRuleSpec(
+                            asString(ruleMap.get("rule_id")),
+                            asString(ruleMap.get("left_field")),
+                            asString(ruleMap.get("op")),
+                            asString(ruleMap.get("right_field")),
+                            asString(ruleMap.get("message"))
+                    ))
+                    .toList();
+            validateCrossFieldRules(rules, params);
+        }
+    }
+
+    private static String asString(Object value) {
+        return value != null ? String.valueOf(value) : null;
+    }
+
     private void validateRequired(List<String> required, Map<String, Object> params) {
         if (required == null || required.isEmpty()) {
             return;

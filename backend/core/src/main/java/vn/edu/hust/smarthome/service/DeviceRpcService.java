@@ -6,8 +6,6 @@ import org.springframework.stereotype.Service;
 import vn.edu.hust.smarthome.common.api.exception.BadRequestException;
 import vn.edu.hust.smarthome.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.smarthome.config.SmarthomeProperties;
-import vn.edu.hust.smarthome.dto.manifest.RpcManifest;
-import vn.edu.hust.smarthome.dto.manifest.RpcManifest.RpcMethodSpec;
 import vn.edu.hust.smarthome.dto.rpc.DeviceRpcSupportResponse;
 import vn.edu.hust.smarthome.dto.rpc.RpcCommandRequest;
 import vn.edu.hust.smarthome.dto.rpc.RpcCommandResponse;
@@ -67,27 +65,31 @@ public class DeviceRpcService {
         DeviceEntity device = findDeviceOrThrow(request.deviceId());
         DeviceRpcSupportResponse support = resolveRpcSupport(device);
 
-        RpcManifest manifest = RpcManifestParser.parse(support.rpcSchema());
+        Map<String, Object> rpcSchema = RpcManifestParser.parseToMap(support.rpcSchema());
+        if (rpcSchema == null || rpcSchema.isEmpty()) {
+            throw new ResourceNotFoundException("rpc.error.schema_not_found", device.getId());
+        }
 
-        log.info("Manifest file: {}", manifest.toString());
+        Map<String, Object> methodSpec = resolveMethodSpec(rpcSchema, request.method());
+        String methodName = Optional.ofNullable(extractString(methodSpec, "method"))
+                .orElse(request.method().trim());
 
-        RpcMethodSpec methodSpec = resolveMethodSpec(manifest, request.method());
-
-        if (methodSpec.isInternal()) {
+        if ("internal".equalsIgnoreCase(extractString(methodSpec, "visibility"))) {
             throw new ForbiddenException("rpc.error.method_internal", request.method());
         }
 
-        enforceMinRole(currentUser, device.getId(), methodSpec.minRole());
+        enforceMinRole(currentUser, device.getId(), extractString(methodSpec, "min_role"));
 
         Map<String, Object> params = Optional.ofNullable(request.params()).orElseGet(LinkedHashMap::new);
         rpcCommandValidator.validateParams(methodSpec, params);
 
         // Gửi lệnh điều khiển
-        boolean twoWay = methodSpec.isMethodTwoway();
+        String direction = extractString(methodSpec, "direction");
+        boolean twoWay = direction == null || "two_way".equalsIgnoreCase(direction);
         int timeoutMs = properties.getThingsboard().getRpcTimeoutMs();
 
         TbRpcResult result = thingsboardGateway.sendDeviceRpc(
-                new TbRpcCommand(device.getTbDeviceId(), methodSpec.method(), params, timeoutMs, twoWay)
+                new TbRpcCommand(device.getTbDeviceId(), methodName, params, timeoutMs, twoWay)
         );
 
         ControlStatus status = resolveControlStatus(twoWay, methodSpec, result);
@@ -98,7 +100,7 @@ public class DeviceRpcService {
         ControlLogEntity savedLog = controlLogRepository.save(ControlLogEntity.builder()
                 .device(device)
                 .user(actor)
-                .rpcMethod(methodSpec.method())
+                .rpcMethod(methodName)
                 .requestParams(params)
                 .responsePayload(responsePayloadToStore)
                 .status(status)
@@ -106,7 +108,7 @@ public class DeviceRpcService {
                 .build());
 
         if (status == ControlStatus.TIMEOUT) {
-            throw new GatewayTimeoutException("rpc.error.timeout", methodSpec.method(), device.getId());
+            throw new GatewayTimeoutException("rpc.error.timeout", methodName, device.getId());
         }
         if (status == ControlStatus.ERROR) {
             throw new BadGatewayException("rpc.error.upstream_failed", result.errorMessage());
@@ -115,7 +117,7 @@ public class DeviceRpcService {
         return RpcCommandResponse.builder()
                 .controlLogId(savedLog.getId())
                 .deviceId(device.getId())
-                .method(methodSpec.method())
+                .method(methodName)
                 .status(status)
                 .requestParams(params)
                 .responsePayload(result.responsePayload() != null ? result.responsePayload() : Map.of())
@@ -178,22 +180,36 @@ public class DeviceRpcService {
         return response;
     }
 
-    private RpcMethodSpec resolveMethodSpec(RpcManifest manifest, String requestedMethod) {
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> resolveMethodSpec(Map<String, Object> rpcSchema, String requestedMethod) {
         String target = requestedMethod != null ? requestedMethod.trim() : "";
-        if (manifest == null || manifest.rpcMethods() == null) {
+        if (rpcSchema == null || !(rpcSchema.get("rpc_methods") instanceof List<?> methods)) {
             throw new BadRequestException("rpc.error.method_not_supported", target);
         }
-        return manifest.rpcMethods().stream()
-                .filter(spec -> spec != null && matchesMethod(spec, target))
+        return methods.stream()
+                .filter(Map.class::isInstance)
+                .map(entry -> (Map<String, Object>) entry)
+                .filter(spec -> matchesMethod(spec, target))
                 .findFirst()
                 .orElseThrow(() -> new BadRequestException("rpc.error.method_not_supported", target));
     }
 
-    private boolean matchesMethod(RpcMethodSpec spec, String target) {
-        if (target.equals(spec.method())) {
+    private boolean matchesMethod(Map<String, Object> spec, String target) {
+        if (target.equals(extractString(spec, "method"))) {
             return true;
         }
-        return spec.aliases() != null && spec.aliases().contains(target);
+        if (spec.get("aliases") instanceof List<?> aliases) {
+            return aliases.stream().filter(String.class::isInstance).anyMatch(target::equals);
+        }
+        return false;
+    }
+
+    private static String extractString(Map<String, Object> map, String key) {
+        if (map == null || key == null) {
+            return null;
+        }
+        Object val = map.get(key);
+        return val != null ? String.valueOf(val) : null;
     }
 
     private void enforceMinRole(UserPrincipal currentUser, String deviceId, String minRole) {
@@ -206,21 +222,21 @@ public class DeviceRpcService {
         }
     }
 
-    private ControlStatus resolveControlStatus(boolean twoWay, RpcMethodSpec spec, TbRpcResult result) {
+    private ControlStatus resolveControlStatus(boolean twoWay, Map<String, Object> spec, TbRpcResult result) {
         if (result.timedOut()) {
             return ControlStatus.TIMEOUT;
         }
         if (!result.success()) {
             return ControlStatus.ERROR;
         }
-        if (twoWay
-                && spec.responseSchema() != null
-                && spec.responseSchema().successField() != null
-                && !spec.responseSchema().successField().isBlank()
-                && result.responsePayload() != null) {
-            Object ok = result.responsePayload().get(spec.responseSchema().successField());
-            if (Boolean.FALSE.equals(ok)) {
-                return ControlStatus.REJECTED;
+        if (twoWay && result.responsePayload() != null && spec.get("response_schema") instanceof Map<?, ?> respSchema) {
+            Object rawSuccessField = respSchema.get("success_field");
+            String successField = rawSuccessField != null ? String.valueOf(rawSuccessField) : null;
+            if (successField != null && !successField.isBlank()) {
+                Object ok = result.responsePayload().get(successField);
+                if (Boolean.FALSE.equals(ok)) {
+                    return ControlStatus.REJECTED;
+                }
             }
         }
         return ControlStatus.APPLIED;

@@ -96,10 +96,10 @@ smarthome:
     mqtt-host: ${TB_MQTT_HOST}
     mqtt-port: ${TB_MQTT_PORT}
     mqtt-scheme: ${TB_MQTT_SCHEME}
-    rpc-timeout-ms: 10000
+    rpc-timeout-ms: 9000
     connect-timeout-ms: 5000
     read-timeout-ms: 5000
-    call-timeout-ms: 10000
+    call-timeout-ms: 9000
     rpc-timeout-buffer-ms: 3000
   pki:
     root-ca-cert-path: ${PKI_ROOT_CA_CERT_PATH}
