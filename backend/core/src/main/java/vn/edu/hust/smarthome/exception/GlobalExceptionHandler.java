@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import vn.edu.hust.smarthome.common.api.exception.BadRequestException;
 import vn.edu.hust.smarthome.common.api.exception.DuplicateResourceException;
 import vn.edu.hust.smarthome.common.api.exception.ResourceNotFoundException;
@@ -117,6 +118,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({
             HttpMessageNotReadableException.class,
             MissingServletRequestParameterException.class,
+            MissingServletRequestPartException.class,
             MultipartException.class
     })
     public ResponseEntity<ApiResponse<Void>> handleMalformedRequest(Exception ex) {

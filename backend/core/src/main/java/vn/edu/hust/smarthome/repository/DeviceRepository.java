@@ -43,6 +43,9 @@ public interface DeviceRepository extends JpaRepository<DeviceEntity, String>, J
 
     List<DeviceEntity> findByIssuerCertSerial(String issuerCertSerial);
 
+    @Query("SELECT d.id FROM DeviceEntity d WHERE d.modelCode = :modelCode")
+    List<String> findIdsByModelCode(@Param("modelCode") String modelCode);
+
     long countByRoomId(Long roomId);
 
     @Query("SELECT d.room.id, COUNT(d) FROM DeviceEntity d WHERE d.room.id IN :roomIds GROUP BY d.room.id")

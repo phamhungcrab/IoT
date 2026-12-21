@@ -16,6 +16,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import vn.edu.hust.smarthome.common.api.exception.BadRequestException;
 import vn.edu.hust.smarthome.common.api.exception.DuplicateResourceException;
+import vn.edu.hust.smarthome.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.smarthome.config.SmarthomeProperties;
 import vn.edu.hust.smarthome.exception.ThingsboardApiException;
 import vn.edu.hust.smarthome.utils.RpcManifestParser;
@@ -43,6 +44,12 @@ public class ThingsboardService implements ThingsboardGateway {
 
     private static final String TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     private static final long FIXED_RPC_CALL_TIMEOUT_MS = 10_000L;
+    private static final List<String> MANIFEST_ATTRIBUTE_KEYS = List.of(
+            "rpc_schema",
+            "manifest_hash",
+            "manifest_updated_at"
+    );
+    private static final int MAX_OTA_PACKAGE_PAGES = 50;
 
     @FunctionalInterface
     private interface TbCallable<T> {
@@ -411,6 +418,174 @@ public class ThingsboardService implements ThingsboardGateway {
     }
 
     @Override
+    public TbManifestUpdateResult updateOtaPackageManifest(TbManifestUpdateCommand command) {
+        DeviceProfileInfo expectedProfile = resolveDeviceProfile(command.tbProfileType());
+        String expectedProfileId = expectedProfile.getId().getId().toString();
+
+        OtaPackageInfo target;
+        if (command.otaPackageId() != null && !command.otaPackageId().isBlank()) {
+            String pkgId = parseOtaPackageUuid(command.otaPackageId());
+            target = executeNullableOnNotFound("getOtaPackageInfoById", () ->
+                    tbClient.getOtaPackageInfoById(
+                            ThingsboardApi.GetOtaPackageInfoByIdArgs.builder()
+                                    .otaPackageId(pkgId)
+                                    .build()
+                    )
+            );
+            if (target == null || target.getId() == null) {
+                throw new ResourceNotFoundException("ota.error.package_not_found_by_id", pkgId);
+            }
+            if (target.getType() != OtaPackageType.FIRMWARE) {
+                throw new BadRequestException("ota.error.invalid_package_type", pkgId);
+            }
+            verifyPackageIdentity(pkgId, target, expectedProfileId, command.title(), command.version());
+        } else {
+            target = findExactOtaPackage(expectedProfileId, command.title(), command.version());
+            if (target == null || target.getId() == null) {
+                throw new ResourceNotFoundException(
+                        "ota.error.package_not_found",
+                        new Object[]{command.title(), command.version()}
+                );
+            }
+        }
+
+        String otaPackageId = target.getId().getId().toString();
+        String deviceProfileId = target.getDeviceProfileId() != null && target.getDeviceProfileId().getId() != null
+                ? target.getDeviceProfileId().getId().toString()
+                : expectedProfileId;
+
+        Instant updatedAt = Instant.now();
+        Map<String, Object> serverAttrs = new LinkedHashMap<>();
+        serverAttrs.put("rpc_schema", command.rpcSchema());
+        serverAttrs.put("manifest_hash", command.manifestHash());
+        serverAttrs.put("model_code", command.modelCode());
+        serverAttrs.put("firmware_version", command.version());
+        serverAttrs.put("manifest_updated_at", updatedAt.toString());
+        if (command.tag() != null && !command.tag().isBlank()) {
+            serverAttrs.put("release_tag", command.tag());
+        }
+        if (command.releaseNotes() != null && !command.releaseNotes().isBlank()) {
+            serverAttrs.put("release_notes", command.releaseNotes());
+        }
+
+        String attrsJson = jsonMapper.writeValueAsString(serverAttrs);
+        executeWithTimeout("saveEntityAttributesV1", standardTimeoutMs(), () ->
+                tbClient.saveEntityAttributesV1(
+                        ThingsboardApi.SaveEntityAttributesV1Args.builder()
+                                .entityType("OTA_PACKAGE")
+                                .entityId(otaPackageId)
+                                .scope("SERVER_SCOPE")
+                                .body(attrsJson)
+                                .build()
+                )
+        );
+
+        return new TbManifestUpdateResult(
+                otaPackageId,
+                deviceProfileId,
+                target.getTitle() != null ? target.getTitle() : command.title(),
+                target.getVersion() != null ? target.getVersion() : command.version(),
+                target.getTag(),
+                updatedAt
+        );
+    }
+
+    @Override
+    public TbManifestDeleteResult deleteOtaPackageManifest(TbManifestDeleteCommand command) {
+        OtaPackageInfo target;
+        String fallbackProfileId = null;
+
+        if (command.otaPackageId() != null && !command.otaPackageId().isBlank()) {
+            String pkgId = parseOtaPackageUuid(command.otaPackageId());
+            target = executeNullableOnNotFound("getOtaPackageInfoById", () ->
+                    tbClient.getOtaPackageInfoById(
+                            ThingsboardApi.GetOtaPackageInfoByIdArgs.builder()
+                                    .otaPackageId(pkgId)
+                                    .build()
+                    )
+            );
+            if (target == null || target.getId() == null) {
+                throw new ResourceNotFoundException("ota.error.package_not_found_by_id", pkgId);
+            }
+            if (target.getType() != OtaPackageType.FIRMWARE) {
+                throw new BadRequestException("ota.error.invalid_package_type", pkgId);
+            }
+            String expectedProfileId = null;
+            if (command.tbProfileType() != null && !command.tbProfileType().isBlank()) {
+                DeviceProfileInfo expectedProfile = resolveDeviceProfile(command.tbProfileType());
+                expectedProfileId = expectedProfile.getId().getId().toString();
+                fallbackProfileId = expectedProfileId;
+            }
+            verifyPackageIdentity(pkgId, target, expectedProfileId, command.title(), command.version());
+        } else {
+            DeviceProfileInfo profile = resolveDeviceProfile(command.tbProfileType());
+            fallbackProfileId = profile.getId().getId().toString();
+            target = findExactOtaPackage(fallbackProfileId, command.title(), command.version());
+            if (target == null || target.getId() == null) {
+                throw new ResourceNotFoundException(
+                        "ota.error.package_not_found",
+                        new Object[]{command.title(), command.version()}
+                );
+            }
+        }
+
+        String otaPackageId = target.getId().getId().toString();
+        String deviceProfileId = target.getDeviceProfileId() != null && target.getDeviceProfileId().getId() != null
+                ? target.getDeviceProfileId().getId().toString()
+                : fallbackProfileId;
+
+        Map<String, Object> attrMap = Optional.ofNullable(
+                        executeNullableOnNotFound("getAttributesByScope(OTA_PACKAGE)", () ->
+                                tbClient.getAttributesByScope(
+                                        ThingsboardApi.GetAttributesByScopeArgs.builder()
+                                                .entityType("OTA_PACKAGE")
+                                                .entityId(otaPackageId)
+                                                .scope("SERVER_SCOPE")
+                                                .keys("rpc_schema,manifest_hash,model_code")
+                                                .build()
+                                )
+                        )
+                )
+                .stream()
+                .flatMap(List::stream)
+                .filter(attr -> attr.getKey() != null && attr.getValue() != null)
+                .collect(Collectors.toMap(
+                        AttributeData::getKey,
+                        AttributeData::getValue,
+                        (existing, replacement) -> replacement,
+                        LinkedHashMap::new
+                ));
+
+        if (!attrMap.containsKey("rpc_schema") || attrMap.get("rpc_schema") == null) {
+            throw new ResourceNotFoundException("ota.error.manifest_not_found", otaPackageId);
+        }
+
+        String resolvedModelCode = resolveModelCode(command.modelCode(), attrMap);
+
+        String keysToDelete = String.join(",", MANIFEST_ATTRIBUTE_KEYS);
+        executeWithTimeout("deleteEntityAttributes", standardTimeoutMs(), () ->
+                tbClient.deleteEntityAttributes(
+                        ThingsboardApi.DeleteEntityAttributesArgs.builder()
+                                .entityType("OTA_PACKAGE")
+                                .entityId(otaPackageId)
+                                .scope("SERVER_SCOPE")
+                                .keys(keysToDelete)
+                                .build()
+                )
+        );
+
+        return new TbManifestDeleteResult(
+                otaPackageId,
+                deviceProfileId,
+                resolvedModelCode,
+                target.getTitle(),
+                target.getVersion(),
+                MANIFEST_ATTRIBUTE_KEYS,
+                Instant.now()
+        );
+    }
+
+    @Override
     public TbRpcResult sendDeviceRpc(TbRpcCommand command) {
         long startNanos = System.nanoTime();
         long rpcTimeoutMs = properties.getThingsboard().getRpcTimeoutMs();
@@ -624,6 +799,109 @@ public class ThingsboardService implements ThingsboardGateway {
                 .filter(pkg -> targetVersion.equals(pkg.getVersion()))
                 .findFirst()
                 .orElse(null);
+    }
+
+    private OtaPackageInfo findExactOtaPackage(String deviceProfileId, String title, String version) {
+        String targetTitle = title.trim();
+        String targetVersion = version.trim();
+        for (int page = 0; page < MAX_OTA_PACKAGE_PAGES; page++) {
+            final int currentPage = page;
+            PageDataOtaPackageInfo pageData = executeWithTimeout(
+                    "getOtaPackagesByDeviceProfileAndType",
+                    standardTimeoutMs(),
+                    () -> tbClient.getOtaPackagesByDeviceProfileAndType(
+                            ThingsboardApi.GetOtaPackagesByDeviceProfileAndTypeArgs.builder()
+                                    .deviceProfileId(deviceProfileId)
+                                    .type("FIRMWARE")
+                                    .pageSize(100)
+                                    .page(currentPage)
+                                    .textSearch(targetTitle)
+                                    .sortProperty("createdTime")
+                                    .sortOrder("DESC")
+                                    .build()
+                    )
+            );
+            List<OtaPackageInfo> packages = (pageData != null && pageData.getData() != null)
+                    ? pageData.getData()
+                    : Collections.emptyList();
+            for (OtaPackageInfo pkg : packages) {
+                if (targetTitle.equals(pkg.getTitle()) && targetVersion.equals(pkg.getVersion())) {
+                    return pkg;
+                }
+            }
+            if (pageData == null || !Boolean.TRUE.equals(pageData.getHasNext())) {
+                break;
+            }
+        }
+        return null;
+    }
+
+    private String parseOtaPackageUuid(String rawId) {
+        String trimmed = rawId.trim();
+        try {
+            return UUID.fromString(trimmed).toString();
+        } catch (IllegalArgumentException ex) {
+            throw new BadRequestException("ota.error.invalid_package_id", trimmed);
+        }
+    }
+
+    private void verifyPackageIdentity(
+            String pkgId,
+            OtaPackageInfo target,
+            String expectedProfileId,
+            String expectedTitle,
+            String expectedVersion
+    ) {
+        if (expectedProfileId != null && !expectedProfileId.isBlank()) {
+            String actualProfileId = target.getDeviceProfileId() != null && target.getDeviceProfileId().getId() != null
+                    ? target.getDeviceProfileId().getId().toString()
+                    : null;
+            if (!expectedProfileId.equals(actualProfileId)) {
+                throw new BadRequestException(
+                        "ota.error.manifest_identity_mismatch",
+                        pkgId,
+                        "device_profile_id expected " + expectedProfileId + " but got " + actualProfileId
+                );
+            }
+        }
+        if (expectedTitle != null && !expectedTitle.isBlank() && !expectedTitle.equals(target.getTitle())) {
+            throw new BadRequestException(
+                    "ota.error.manifest_identity_mismatch",
+                    pkgId,
+                    "title expected '" + expectedTitle + "' but got '" + target.getTitle() + "'"
+            );
+        }
+        if (expectedVersion != null && !expectedVersion.isBlank() && !expectedVersion.equals(target.getVersion())) {
+            throw new BadRequestException(
+                    "ota.error.manifest_identity_mismatch",
+                    pkgId,
+                    "version expected '" + expectedVersion + "' but got '" + target.getVersion() + "'"
+            );
+        }
+    }
+
+    private String resolveModelCode(String requestedModelCode, Map<String, Object> attrMap) {
+        if (requestedModelCode != null && !requestedModelCode.isBlank()) {
+            return requestedModelCode;
+        }
+        Object attrModelCode = attrMap.get("model_code");
+        if (attrModelCode != null) {
+            String text = String.valueOf(attrModelCode).trim();
+            if (!text.isEmpty() && !"null".equalsIgnoreCase(text)) {
+                return text;
+            }
+        }
+        Map<String, Object> schemaMap = RpcManifestParser.parseToMap(attrMap.get("rpc_schema"));
+        if (schemaMap != null && schemaMap.get("identity") instanceof Map<?, ?> identity) {
+            Object raw = identity.get("model_code");
+            if (raw != null) {
+                String text = String.valueOf(raw).trim();
+                if (!text.isEmpty() && !"null".equalsIgnoreCase(text)) {
+                    return text;
+                }
+            }
+        }
+        return null;
     }
 
     private <T> T executeWithTimeout(String operation, long timeoutMs, TbCallable<T> callable) {

@@ -86,6 +86,49 @@ public interface ThingsboardGateway {
     ) {
     }
 
+    record TbManifestUpdateCommand(
+            String otaPackageId,
+            String tbProfileType,
+            String modelCode,
+            String title,
+            String version,
+            String tag,
+            String releaseNotes,
+            Map<String, Object> rpcSchema,
+            String manifestHash
+    ) {
+    }
+
+    record TbManifestUpdateResult(
+            String otaPackageId,
+            String deviceProfileId,
+            String title,
+            String version,
+            String tag,
+            Instant updatedAt
+    ) {
+    }
+
+    record TbManifestDeleteCommand(
+            String otaPackageId,
+            String tbProfileType,
+            String modelCode,
+            String title,
+            String version
+    ) {
+    }
+
+    record TbManifestDeleteResult(
+            String otaPackageId,
+            String deviceProfileId,
+            String modelCode,
+            String title,
+            String version,
+            List<String> deletedKeys,
+            Instant deletedAt
+    ) {
+    }
+
     TbProvisionResult provisionDevice(TbProvisionCommand command);
 
     String rotateAccessToken(String tbDeviceId);
@@ -107,6 +150,10 @@ public interface ThingsboardGateway {
     Map<String, Object> getAttributesByScope(String tbDeviceId, String scope, List<String> keys);
 
     TbOtaUploadResult uploadOtaPackage(TbOtaUploadCommand command);
+
+    TbManifestUpdateResult updateOtaPackageManifest(TbManifestUpdateCommand command);
+
+    TbManifestDeleteResult deleteOtaPackageManifest(TbManifestDeleteCommand command);
 
     TbRpcResult sendDeviceRpc(TbRpcCommand command);
 

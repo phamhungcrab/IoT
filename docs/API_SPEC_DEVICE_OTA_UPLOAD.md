@@ -1,7 +1,10 @@
-# Đặc tả API: Upload Gói Firmware OTA & Đính kèm `rpc-manifest.json`
+# Đặc tả API: Quản lý Gói Firmware OTA & `rpc-manifest.json`
 
 > **Prefix chuẩn:** `/smarthome/api/v1`  
-> **Endpoint duy nhất:** `POST /smarthome/api/v1/devices/ota`  
+> **Các Endpoint:**
+> - `POST /smarthome/api/v1/devices/ota` — Upload gói firmware `.bin` mới kèm `rpc-manifest.json`
+> - `PUT /smarthome/api/v1/devices/rpc/manifest` — Cập nhật lại `rpc-manifest.json` mà không cần upload lại firmware
+> - `DELETE /smarthome/api/v1/devices/rpc/manifest` — Gỡ bỏ `rpc_schema` và manifest attributes khỏi gói `OTA_PACKAGE` mà không xóa firmware  
 > **Quy chuẩn JSON:** `snake_case` xuyên suốt, lớp vỏ chuẩn `ApiResponse<T>` đồng nhất với [API_SPEC_AUTH_AND_DEVICE.md](API_SPEC_AUTH_AND_DEVICE.md).
 
 ---
@@ -136,3 +139,196 @@ Sau khi gọi `POST /smarthome/api/v1/devices/ota` thành công, có thể kiể
    GET /api/plugins/telemetry/OTA_PACKAGE/{otaPackageId}/values/attributes/SERVER_SCOPE
    ```
    Xác nhận trả về đầy đủ các khóa `rpc_schema`, `manifest_hash`, `model_code`, `firmware_version`.
+
+---
+
+## 5. `PUT /smarthome/api/v1/devices/rpc/manifest` — Cập nhật `rpc-manifest.json` không cần upload lại firmware
+
+Cho phép `ROLE_ADMIN` cập nhật lại `SERVER_SCOPE` attributes (`rpc_schema`, `manifest_hash`, `model_code`, `firmware_version`, `manifest_updated_at`, và tùy chọn `release_tag`, `release_notes`) trên một gói `OTA_PACKAGE` (`type = FIRMWARE`) đã tồn tại mà **không chạm vào tệp nhị phân `.bin`**. Sau khi ghi thành công lên ThingsBoard CE, Backend **xóa ngay cache Redis `rpc:schema:{deviceId}`** cho toàn bộ thiết bị thuộc `identity.model_code`.
+
+> **Bảo toàn dữ liệu:** Không ghi đè `uploaded_at` ban đầu, không xóa `OTA_PACKAGE` nếu gặp lỗi khi gọi ThingsBoard.
+
+### Sơ đồ Luồng Xử lý
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Admin as Kỹ sư Firmware / ROLE_ADMIN
+    participant BE as Backend (DeviceRpcController)
+    participant TB as ThingsBoard CE REST API
+    participant DB as PostgreSQL (devices)
+    participant Redis as Redis Cache
+
+    Admin->>BE: PUT /smarthome/api/v1/devices/rpc/manifest (multipart/form-data)
+    BE->>BE: Validate rpc_manifest + tính manifest_hash (SHA-256)
+    alt Có ota_package_id
+        BE->>TB: GET /api/otaPackage/info/{otaPackageId}
+        BE->>BE: Đối chiếu type=FIRMWARE, deviceProfileId, title, version
+    else Không có ota_package_id
+        BE->>TB: Tra cứu DeviceProfileId theo model_code
+        BE->>TB: Phân trang GET /api/otaPackages/{deviceProfileId}/FIRMWARE tìm khớp chính xác (title, version)
+    end
+    BE->>TB: POST /api/plugins/telemetry/OTA_PACKAGE/{otaPackageId}/attributes/SERVER_SCOPE
+    BE->>DB: SELECT id FROM devices WHERE model_code = ?
+    BE->>Redis: DEL rpc:schema:{deviceId}...
+    BE-->>Admin: 200 OK ApiResponse<RpcManifestUpdateResponse>
+```
+
+### Chi tiết Endpoint
+
+- **Auth:** `Bearer <accessToken>`
+- **RBAC:** Chỉ `ROLE_ADMIN` (`403 Forbidden` với `ROLE_USER`; `401 Unauthorized` nếu thiếu/sai token).
+- **Content-Type:** `multipart/form-data`
+- **Giới hạn dung lượng:** `rpc_manifest <= 256 KB` (`smarthome.ota.max-manifest-size-bytes`).
+
+#### Các trường `multipart/form-data`
+
+| Trường | Loại | Bắt buộc | Mô tả |
+| :--- | :--- | :---: | :--- |
+| `rpc_manifest` | `file` | Có | Tệp JSON tuân thủ [rpc-manifest.schema.json](schemas/rpc-manifest.schema.json). |
+| `ota_package_id` | `string` (UUID) | Không | Chỉ định tường minh gói OTA cần cập nhật. Nếu truyền, Backend bắt buộc đối chiếu `type = FIRMWARE`, `device_profile_id`, `title`, `version` khớp với khối `identity` trong manifest. Nếu bỏ trống, Backend tự tìm gói khớp chính xác `(model_code -> deviceProfileId, firmware_title, firmware_version)`. |
+| `tag` | `string` | Không | Cập nhật `release_tag` trong `SERVER_SCOPE` (bỏ trống sẽ giữ nguyên giá trị cũ). |
+| `release_notes` | `string` | Không | Cập nhật `release_notes` trong `SERVER_SCOPE` (bỏ trống sẽ giữ nguyên giá trị cũ). |
+
+#### Ví dụ `cURL`
+
+```bash
+curl -X PUT "http://localhost:8090/smarthome/api/v1/devices/rpc/manifest" \
+  -H "Authorization: Bearer <ROLE_ADMIN_ACCESS_TOKEN>" \
+  -F "rpc_manifest=@./docs/schemas/examples/env-node-v1.rpc-manifest.json;type=application/json" \
+  -F "release_notes=Cập nhật nhãn hiển thị SDUI không cần upload lại firmware"
+```
+
+#### Response Thành công (`200 OK`)
+
+```json
+{
+  "success": true,
+  "message": "Cập nhật rpc-manifest thành công",
+  "code": 200,
+  "data": {
+    "ota_package_id": "7f3c1e20-1234-11f1-8abc-0242ac120002",
+    "device_profile_id": "2c8a4b10-1234-11f1-8abc-0242ac120001",
+    "model_code": "ENV_NODE_V1",
+    "device_type": "ENVIRONMENT",
+    "firmware_title": "smarthome-env-node",
+    "firmware_version": "1.0.0",
+    "manifest_hash": "a1b2c3d4e5f6...",
+    "tag": "smarthome-env-node 1.0.0",
+    "release_notes": "Cập nhật nhãn hiển thị SDUI không cần upload lại firmware",
+    "updated_at": "2026-12-21T15:50:00Z"
+  },
+  "timestamp": "2026-12-21T15:50:00Z"
+}
+```
+
+#### Bảng Mã Lỗi (`PUT /devices/rpc/manifest`)
+
+| Code | Tình huống phát sinh |
+| :---: | :--- |
+| `400` | Thiếu/rỗng part `rpc_manifest`; vượt ngưỡng dung lượng; JSON/schema/cross-reference không hợp lệ; `ota_package_id` sai định dạng UUID; gói OTA không phải `FIRMWARE`; `identity` lệch với gói OTA chỉ định; không tìm thấy `DeviceProfile`. |
+| `401` | Thiếu hoặc hết hạn JWT `access_token`. |
+| `403` | Tài khoản không có quyền `ROLE_ADMIN`. |
+| `404` | Không tìm thấy gói OTA theo `ota_package_id` hoặc theo cặp `(firmware_title, firmware_version)` trong `DeviceProfile`. |
+| `500` | Lỗi giao tiếp với ThingsBoard CE khi tra cứu hoặc lưu `SERVER_SCOPE` (không xóa gói OTA). |
+
+---
+
+## 6. `DELETE /smarthome/api/v1/devices/rpc/manifest` — Gỡ `rpc_schema` khỏi gói OTA mà không xóa firmware
+
+Cho phép `ROLE_ADMIN` gỡ bỏ các thuộc tính manifest (`rpc_schema`, `manifest_hash`, `manifest_updated_at`) trong `SERVER_SCOPE` của thực thể `OTA_PACKAGE/{otaPackageId}` trên ThingsBoard CE mà **không xóa gói OTA hay tệp nhị phân `.bin`**. Các metadata phát hành khác (`model_code`, `firmware_version`, `uploaded_at`, `release_tag`, `release_notes`) được giữ nguyên. Sau khi xóa thành công, Backend **xóa ngay cache Redis `rpc:schema:{deviceId}`** của các thiết bị thuộc `model_code` tương ứng.
+
+### Sơ đồ Luồng Xử lý
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Admin as Kỹ sư Firmware / ROLE_ADMIN
+    participant BE as Backend (DeviceRpcController)
+    participant TB as ThingsBoard CE REST API
+    participant DB as PostgreSQL (devices)
+    participant Redis as Redis Cache
+
+    Admin->>BE: DELETE /smarthome/api/v1/devices/rpc/manifest?ota_package_id=... (hoặc model_code + firmware_title + firmware_version)
+    BE->>BE: Validate tham số định vị & model_code (nếu có)
+    alt Có ota_package_id
+        BE->>TB: GET /api/otaPackage/info/{otaPackageId}
+        BE->>BE: Kiểm tra type=FIRMWARE (& đối chiếu identity nếu truyền kèm)
+    else Dùng (model_code, firmware_title, firmware_version)
+        BE->>TB: Tra cứu DeviceProfileId & tìm khớp chính xác (title, version)
+    end
+    BE->>TB: GET /api/plugins/telemetry/OTA_PACKAGE/{otaPackageId}/values/attributes/SERVER_SCOPE?keys=rpc_schema,manifest_hash,model_code
+    BE->>BE: Xác nhận tồn tại rpc_schema (nếu thiếu -> 404)
+    BE->>TB: DELETE /api/plugins/telemetry/OTA_PACKAGE/{otaPackageId}/SERVER_SCOPE?keys=rpc_schema,manifest_hash,manifest_updated_at
+    BE->>DB: SELECT id FROM devices WHERE model_code = ?
+    BE->>Redis: DEL rpc:schema:{deviceId}...
+    BE-->>Admin: 200 OK ApiResponse<RpcManifestDeleteResponse>
+```
+
+### Chi tiết Endpoint
+
+- **Auth:** `Bearer <accessToken>`
+- **RBAC:** Chỉ `ROLE_ADMIN` (`403 Forbidden` với `ROLE_USER`; `401 Unauthorized` nếu thiếu/sai token).
+
+#### Query Parameters
+
+Cần cung cấp `ota_package_id` **hoặc** đầy đủ bộ 3 `(model_code, firmware_title, firmware_version)`. Nếu truyền đồng thời cả `ota_package_id` và các trường định danh, Backend sẽ đối chiếu khớp trước khi xóa.
+
+| Tham số | Loại | Bắt buộc | Mô tả |
+| :--- | :--- | :---: | :--- |
+| `ota_package_id` | `string` (UUID) | Điều kiện | Mã UUID của `OTA_PACKAGE` trên ThingsBoard CE. |
+| `model_code` | `string` | Điều kiện | Mã model trong `smarthome.pki.allowed-models` (vd `ENV_NODE_V1`). |
+| `firmware_title` | `string` | Điều kiện | Tên gói firmware (`title`). |
+| `firmware_version` | `string` | Điều kiện | Phiên bản SemVer (`version`). |
+
+#### Ví dụ `cURL`
+
+```bash
+# Cách 1: Xóa theo ota_package_id
+curl -X DELETE "http://localhost:8090/smarthome/api/v1/devices/rpc/manifest?ota_package_id=7f3c1e20-1234-11f1-8abc-0242ac120002" \
+  -H "Authorization: Bearer <ROLE_ADMIN_ACCESS_TOKEN>"
+
+# Cách 2: Xóa theo bộ định danh firmware
+curl -X DELETE "http://localhost:8090/smarthome/api/v1/devices/rpc/manifest?model_code=ENV_NODE_V1&firmware_title=smarthome-env-node&firmware_version=1.0.0" \
+  -H "Authorization: Bearer <ROLE_ADMIN_ACCESS_TOKEN>"
+```
+
+#### Response Thành công (`200 OK`)
+
+```json
+{
+  "success": true,
+  "message": "Xóa rpc-manifest khỏi gói OTA thành công",
+  "code": 200,
+  "data": {
+    "ota_package_id": "7f3c1e20-1234-11f1-8abc-0242ac120002",
+    "device_profile_id": "2c8a4b10-1234-11f1-8abc-0242ac120001",
+    "model_code": "ENV_NODE_V1",
+    "firmware_title": "smarthome-env-node",
+    "firmware_version": "1.0.0",
+    "deleted_keys": [
+      "rpc_schema",
+      "manifest_hash",
+      "manifest_updated_at"
+    ],
+    "deleted_at": "2026-12-21T15:55:00Z"
+  },
+  "timestamp": "2026-12-21T15:55:00Z"
+}
+```
+
+#### Bảng Mã Lỗi (`DELETE /devices/rpc/manifest`)
+
+| Code | Tình huống phát sinh |
+| :---: | :--- |
+| `400` | Thiếu cả `ota_package_id` lẫn bộ `(model_code, firmware_title, firmware_version)`; `model_code` không được hỗ trợ; `ota_package_id` sai định dạng UUID; gói OTA không phải `FIRMWARE`; tham số định danh truyền kèm bị lệch với gói OTA. |
+| `401` | Thiếu hoặc hết hạn JWT `access_token`. |
+| `403` | Tài khoản không có quyền `ROLE_ADMIN`. |
+| `404` | Không tìm thấy gói OTA, hoặc gói OTA tồn tại nhưng hiện không có `rpc_schema` được gắn. |
+| `500` | Lỗi giao tiếp với ThingsBoard CE khi đọc hoặc xóa `SERVER_SCOPE` attributes (gói OTA và `.bin` vẫn được bảo toàn). |
+
+#### Kiểm chứng thủ công sau `DELETE` / `PUT`
+
+1. Sau khi gọi `DELETE`, gọi `GET /api/plugins/telemetry/OTA_PACKAGE/{otaPackageId}/values/attributes/SERVER_SCOPE` trên ThingsBoard CE → xác nhận không còn `rpc_schema`, `manifest_hash`, `manifest_updated_at`, nhưng file `.bin` và `checksum` của gói OTA vẫn nguyên vẹn.
+2. Gọi ngay `GET /smarthome/api/v1/devices/rpc/support?deviceId=<id>` → xác nhận trả về lỗi `404` (`rpc.error.schema_not_found`) tức thì do cache Redis đã bị xóa.
+3. Gọi lại `PUT /smarthome/api/v1/devices/rpc/manifest` → xác nhận có thể gắn lại manifest mới cho chính gói OTA đó mà không cần upload lại `.bin`.

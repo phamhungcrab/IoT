@@ -3,12 +3,16 @@ package vn.edu.hust.smarthome.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 import vn.edu.hust.smarthome.common.api.exception.BadRequestException;
 import vn.edu.hust.smarthome.common.api.exception.ResourceNotFoundException;
 import vn.edu.hust.smarthome.config.SmarthomeProperties;
+import vn.edu.hust.smarthome.dto.manifest.RpcManifest.IdentitySpec;
 import vn.edu.hust.smarthome.dto.rpc.DeviceRpcSupportResponse;
 import vn.edu.hust.smarthome.dto.rpc.RpcCommandRequest;
 import vn.edu.hust.smarthome.dto.rpc.RpcCommandResponse;
+import vn.edu.hust.smarthome.dto.rpc.RpcManifestDeleteResponse;
+import vn.edu.hust.smarthome.dto.rpc.RpcManifestUpdateResponse;
 import vn.edu.hust.smarthome.entity.ControlLogEntity;
 import vn.edu.hust.smarthome.entity.DeviceEntity;
 import vn.edu.hust.smarthome.entity.UserEntity;
@@ -23,12 +27,18 @@ import vn.edu.hust.smarthome.repository.UserRepository;
 import vn.edu.hust.smarthome.security.HomePermissionService;
 import vn.edu.hust.smarthome.security.UserPrincipal;
 import vn.edu.hust.smarthome.service.ThingsboardGateway.TbDeviceFirmwareSchema;
+import vn.edu.hust.smarthome.service.ThingsboardGateway.TbManifestDeleteCommand;
+import vn.edu.hust.smarthome.service.ThingsboardGateway.TbManifestDeleteResult;
+import vn.edu.hust.smarthome.service.ThingsboardGateway.TbManifestUpdateCommand;
+import vn.edu.hust.smarthome.service.ThingsboardGateway.TbManifestUpdateResult;
 import vn.edu.hust.smarthome.service.ThingsboardGateway.TbRpcCommand;
 import vn.edu.hust.smarthome.service.ThingsboardGateway.TbRpcResult;
 import vn.edu.hust.smarthome.utils.RedisCacheResolver;
 import vn.edu.hust.smarthome.utils.RpcCommandValidator;
 import vn.edu.hust.smarthome.utils.RpcManifestParser;
+import vn.edu.hust.smarthome.utils.RpcManifestValidator;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -53,12 +63,115 @@ public class DeviceRpcService {
     private final HomePermissionService homePermissionService;
     private final ThingsboardGateway thingsboardGateway;
     private final RpcCommandValidator rpcCommandValidator;
+    private final RpcManifestValidator rpcManifestValidator;
     private final RedisCacheResolver redisCacheResolver;
     private final SmarthomeProperties properties;
 
     public DeviceRpcSupportResponse getSupportedRpc(String deviceId) {
         DeviceEntity device = findDeviceOrThrow(deviceId);
         return resolveRpcSupport(device);
+    }
+
+    public RpcManifestUpdateResponse updateRpcManifest(
+            MultipartFile rpcManifestFile,
+            String otaPackageId,
+            String tag,
+            String releaseNotes
+    ) {
+        if (rpcManifestFile == null || rpcManifestFile.isEmpty()) {
+            throw new BadRequestException("ota.error.manifest_file_required");
+        }
+        long maxManifestBytes = properties.getOta().getMaxManifestSizeBytes();
+        if (rpcManifestFile.getSize() > maxManifestBytes) {
+            throw new BadRequestException("ota.error.manifest_file_too_large", maxManifestBytes);
+        }
+
+        byte[] manifestBytes = readBytes(rpcManifestFile, "ota.error.manifest_file_required");
+        RpcManifestValidator.ValidatedManifest validated = rpcManifestValidator.validateAndHash(manifestBytes);
+        IdentitySpec identity = validated.manifest().identity();
+        SmarthomeProperties.Pki.ModelSpec modelSpec =
+                properties.getPki().getAllowedModels().get(identity.modelCode());
+
+        String cleanOtaPackageId = normalizeOptional(otaPackageId);
+        String cleanTag = normalizeOptional(tag);
+        String cleanReleaseNotes = normalizeOptional(releaseNotes);
+
+        TbManifestUpdateResult result = thingsboardGateway.updateOtaPackageManifest(
+                new TbManifestUpdateCommand(
+                        cleanOtaPackageId,
+                        modelSpec.getTbProfileType(),
+                        identity.modelCode(),
+                        identity.firmwareTitle().trim(),
+                        identity.firmwareVersion().trim(),
+                        cleanTag,
+                        cleanReleaseNotes,
+                        validated.canonicalMap(),
+                        validated.manifestHash()
+                )
+        );
+
+        deleteFromCacheRpcSchemaByModelCode(identity.modelCode());
+
+        return RpcManifestUpdateResponse.builder()
+                .otaPackageId(result.otaPackageId())
+                .deviceProfileId(result.deviceProfileId())
+                .modelCode(identity.modelCode())
+                .deviceType(modelSpec.getDeviceType())
+                .firmwareTitle(result.title())
+                .firmwareVersion(result.version())
+                .manifestHash(validated.manifestHash())
+                .tag(cleanTag != null ? cleanTag : result.tag())
+                .releaseNotes(cleanReleaseNotes)
+                .updatedAt(result.updatedAt())
+                .build();
+    }
+
+    public RpcManifestDeleteResponse deleteRpcManifest(
+            String otaPackageId,
+            String modelCode,
+            String firmwareTitle,
+            String firmwareVersion
+    ) {
+        String cleanId = normalizeOptional(otaPackageId);
+        String cleanModelCode = normalizeOptional(modelCode);
+        String cleanTitle = normalizeOptional(firmwareTitle);
+        String cleanVersion = normalizeOptional(firmwareVersion);
+
+        if (cleanId == null && (cleanModelCode == null || cleanTitle == null || cleanVersion == null)) {
+            throw new BadRequestException("ota.error.delete_target_required");
+        }
+
+        String tbProfileType = null;
+        if (cleanModelCode != null) {
+            SmarthomeProperties.Pki.ModelSpec modelSpec =
+                    properties.getPki().getAllowedModels().get(cleanModelCode);
+            if (modelSpec == null) {
+                throw new BadRequestException("pki.error.unsupported_model_code", cleanModelCode);
+            }
+            tbProfileType = modelSpec.getTbProfileType();
+        }
+
+        TbManifestDeleteResult result = thingsboardGateway.deleteOtaPackageManifest(
+                new TbManifestDeleteCommand(
+                        cleanId,
+                        tbProfileType,
+                        cleanModelCode,
+                        cleanTitle,
+                        cleanVersion
+                )
+        );
+
+        deleteFromCacheRpcSchemaByModelCode(result.modelCode());
+
+        return RpcManifestDeleteResponse.builder()
+                .otaPackageId(result.otaPackageId())
+                .deviceProfileId(result.deviceProfileId())
+                .modelCode(result.modelCode())
+                .firmwareTitle(result.title())
+                .firmwareVersion(result.version())
+                .deletedKeys(result.deletedKeys())
+                .deletedAt(result.deletedAt())
+                .build();
     }
 
     public RpcCommandResponse sendRpcCommand(UserPrincipal currentUser, RpcCommandRequest request) {
@@ -271,5 +384,33 @@ public class DeviceRpcService {
             }
         }
         return null;
+    }
+
+    private void deleteFromCacheRpcSchemaByModelCode(String modelCode) {
+        if (modelCode == null || modelCode.isBlank()) {
+            return;
+        }
+        List<String> affectedDeviceIds = deviceRepository.findIdsByModelCode(modelCode);
+        if (affectedDeviceIds != null && !affectedDeviceIds.isEmpty()) {
+            List<String> cacheKeys = affectedDeviceIds.stream()
+                    .map(id -> CACHE_KEY_PREFIX + id)
+                    .toList();
+            redisCacheResolver.deleteCaches(cacheKeys);
+        }
+    }
+
+    private byte[] readBytes(MultipartFile file, String errorKey) {
+        try {
+            return file.getBytes();
+        } catch (IOException ex) {
+            throw new BadRequestException(errorKey);
+        }
+    }
+
+    private static String normalizeOptional(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
     }
 }

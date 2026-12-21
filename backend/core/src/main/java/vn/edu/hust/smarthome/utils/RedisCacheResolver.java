@@ -8,6 +8,8 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
+import java.util.Collection;
+import java.util.List;
 
 @Slf4j
 @Component
@@ -57,6 +59,34 @@ public class RedisCacheResolver {
             stringRedisTemplate.opsForValue().set(key, jsonMapper.writeValueAsString(value), ttl);
         } catch (Exception ex) {
             log.debug("Redis cache write failed for key={}: {}", key, ex.getMessage());
+        }
+    }
+
+    public void deleteCache(String key) {
+        if (key == null || key.isBlank()) {
+            return;
+        }
+        try {
+            stringRedisTemplate.delete(key);
+        } catch (Exception ex) {
+            log.debug("Redis cache delete failed for key={}: {}", key, ex.getMessage());
+        }
+    }
+
+    public void deleteCaches(Collection<String> keys) {
+        if (keys == null || keys.isEmpty()) {
+            return;
+        }
+        List<String> validKeys = keys.stream()
+                .filter(k -> k != null && !k.isBlank())
+                .toList();
+        if (validKeys.isEmpty()) {
+            return;
+        }
+        try {
+            stringRedisTemplate.delete(validKeys);
+        } catch (Exception ex) {
+            log.debug("Redis cache batch delete failed for {} keys: {}", validKeys.size(), ex.getMessage());
         }
     }
 
