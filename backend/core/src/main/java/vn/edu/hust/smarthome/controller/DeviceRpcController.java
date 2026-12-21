@@ -43,7 +43,7 @@ public class DeviceRpcController {
     @PreAuthorize("hasRole('ADMIN') or @homePerm.canAccessDevice(principal, #deviceId)")
     @Operation(summary = "Lấy danh sách RPC và cấu hình SDUI mà thiết bị hỗ trợ")
     public ResponseEntity<ApiResponse<DeviceRpcSupportResponse>> getSupportedRpc(
-            @RequestParam String deviceId
+            @RequestParam("device_id") String deviceId
     ) {
         DeviceRpcSupportResponse response = deviceRpcService.getSupportedRpc(deviceId);
         return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("rpc.support.success"), response));
@@ -66,7 +66,7 @@ public class DeviceRpcController {
     public ResponseEntity<ApiResponse<RpcManifestUpdateResponse>> updateRpcManifest(
             @RequestPart("rpc_manifest") MultipartFile rpcManifestFile,
             @RequestParam(value = "ota_package_id", required = false) String otaPackageId,
-            @RequestParam(value = "tag", required = false) String tag,
+            @RequestParam(required = false) String tag,
             @RequestParam(value = "release_notes", required = false) String releaseNotes
     ) {
         RpcManifestUpdateResponse response = deviceRpcService.updateRpcManifest(

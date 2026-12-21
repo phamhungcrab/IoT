@@ -57,10 +57,10 @@ public class DeviceController {
     @Operation(summary = "Danh sách thiết bị có phân trang và lọc theo nhà, phòng, loại, trạng thái")
     public ResponseEntity<ApiResponse<PageResponse<DeviceResponse>>> listDevices(
             @AuthenticationPrincipal UserPrincipal currentUser,
-            @RequestParam(required = false) Long homeId,
-            @RequestParam(required = false) Long roomId,
-            @RequestParam(required = false) DeviceType deviceType,
-            @RequestParam(required = false) ConnectionStatus connectionStatus,
+            @RequestParam(value = "home_id", required = false) Long homeId,
+            @RequestParam(value = "room_id", required = false) Long roomId,
+            @RequestParam(value = "device_type", required = false) DeviceType deviceType,
+            @RequestParam(value = "connection_status", required = false) ConnectionStatus connectionStatus,
             @RequestParam(required = false) String keyword,
             @PageableDefault(size = 20, sort = "id", direction = Sort.Direction.ASC) Pageable pageable
     ) {

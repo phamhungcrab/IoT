@@ -68,7 +68,7 @@ public class HomeController {
     public ResponseEntity<ApiResponse<PageResponse<HomeResponse>>> listHomes(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) Long adminUserId,
+            @RequestParam(value = "admin_user_id", required = false) Long adminUserId,
             @PageableDefault(size = 20, sort = "id", direction = Sort.Direction.ASC) Pageable pageable
     ) {
         PageResponse<HomeResponse> page = homeService.listHomes(currentUser, keyword, adminUserId, pageable);
@@ -76,11 +76,11 @@ public class HomeController {
     }
 
     @GetMapping("/lookup")
-    @Operation(summary = "Tra cứu thông tin cơ bản ngôi nhà theo homeId hoặc inviteCode trước khi gửi yêu cầu tham gia")
+    @Operation(summary = "Tra cứu thông tin cơ bản ngôi nhà theo home_id hoặc invite_code trước khi gửi yêu cầu tham gia")
     public ResponseEntity<ApiResponse<HomeLookupResponse>> lookupHome(
             @AuthenticationPrincipal UserPrincipal currentUser,
-            @RequestParam(required = false) Long homeId,
-            @RequestParam(required = false) String inviteCode
+            @RequestParam(value = "home_id", required = false) Long homeId,
+            @RequestParam(value = "invite_code", required = false) String inviteCode
     ) {
         HomeLookupResponse lookup = homeService.lookupHome(currentUser, homeId, inviteCode);
         return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("common.get_info_success"), lookup));
