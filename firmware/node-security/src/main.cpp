@@ -139,9 +139,20 @@ void logBootBanner(bool inputs_initialized, bool outputs_initialized, bool servo
     Serial.print(sampler_cfg.polarity.alarm_button_active_high ? F("HIGH") : F("LOW"));
     Serial.print(F(" alarm_btn_debounce_ms="));
     Serial.print(g_security.config().alarm_button_debounce_ms);
+    Serial.print(F(" mode_btn_pin="));
+    Serial.print(pin_cfg.mode_button_pin);
+    Serial.print(F(" mode_btn_mode="));
+    Serial.print(pin_cfg.mode_button_use_internal_pullup ? F("INPUT_PULLUP") : F("INPUT"));
+    Serial.print(F(" mode_btn_debounce_ms="));
+    Serial.print(g_security.config().mode_button_debounce_ms);
+    Serial.print(F(" door_btn_pin="));
+    Serial.print(pin_cfg.door_button_pin);
+    Serial.print(F(" door_btn_mode="));
+    Serial.print(pin_cfg.door_button_use_internal_pullup ? F("INPUT_PULLUP") : F("INPUT"));
+    Serial.print(F(" door_btn_debounce_ms="));
+    Serial.print(g_security.config().door_button_debounce_ms);
     Serial.print(F(" sample_interval_ms="));
-    Serial.print(sampler_cfg.sample_interval_ms);
-    Serial.println(F(" switch_gpio33=disabled_pending_approval"));
+    Serial.println(sampler_cfg.sample_interval_ms);
 
     Serial.print(F("planned_actuators: buzzer="));
     Serial.print(node_profile::kExpectedBuzzer);
@@ -330,6 +341,24 @@ void logInputEvents(const node_sec::SecuritySamplerStep& step, uint32_t now_ms) 
         Serial.println(now_ms);
     }
 
+    if (step.mode_button_outcome.mode_changed) {
+        Serial.print(F("[input_event] event_type=security_mode_changed mode="));
+        Serial.print(node_sec::SecurityController::modeToString(step.state.mode));
+        Serial.print(F(" alarm_on="));
+        Serial.print(step.state.alarm_on ? F("true") : F("false"));
+        Serial.print(F(" source=switch uptime_ms="));
+        Serial.println(now_ms);
+    }
+
+    if (step.door_button_outcome.servo_moved) {
+        Serial.print(F("[input_event] event_type=servo_moved servo_angle="));
+        Serial.print(step.state.servo_angle);
+        Serial.print(F(" mode="));
+        Serial.print(node_sec::SecurityController::modeToString(step.state.mode));
+        Serial.print(F(" source=switch uptime_ms="));
+        Serial.println(now_ms);
+    }
+
     if (step.door_outcome.alarm_triggered || step.motion_outcome.alarm_triggered) {
         Serial.print(F("[security_event] event_type=alarm_triggered door_open="));
         Serial.print(step.state.door_open ? F("true") : F("false"));
@@ -414,8 +443,7 @@ void setup() {
     const bool outputs_initialized = g_alarm_outputs.begin(g_output_sink);
     // 2. Validate servo config WITHOUT attaching GPIO19 or emitting PWM until a valid move request.
     const bool servo_ready = g_servo_outputs.begin();
-    // 3. Configure GPIO27 INPUT (PIR) and GPIO25 INPUT_PULLUP (alarm button) prior to any input read.
-    // GPIO32 (reed switch) remains disabled per project architecture.
+    // 3. Configure GPIO27 INPUT (PIR) and GPIO25/GPIO33/GPIO32 INPUT_PULLUP (buttons) prior to any read.
     const bool inputs_initialized = g_input_source.begin();
     g_boot_guard.begin(node_profile::kFirmwareVersion);
     if (g_boot_guard.shouldRestoreSecAway()) {
@@ -474,6 +502,14 @@ void loop() {
         } else if (step.alarm_button_outcome.alarm_cleared) {
             edge_state_changed = true;
             event_type = "alarm_cleared";
+            trigger_source = "switch";
+        } else if (step.mode_button_outcome.mode_changed) {
+            edge_state_changed = true;
+            event_type = "security_mode_changed";
+            trigger_source = "switch";
+        } else if (step.door_button_outcome.servo_moved) {
+            edge_state_changed = true;
+            event_type = "servo_moved";
             trigger_source = "switch";
         } else if (step.door_outcome.alarm_triggered || step.motion_outcome.alarm_triggered) {
             edge_state_changed = true;

@@ -73,6 +73,8 @@ struct SecurityPolicyConfig {
     uint32_t door_debounce_ms = 50UL;
     uint32_t switch_debounce_ms = 50UL;
     uint32_t alarm_button_debounce_ms = 50UL;
+    uint32_t mode_button_debounce_ms = 50UL;
+    uint32_t door_button_debounce_ms = 50UL;
     ServoSafetyConfig servo{};
 };
 
@@ -158,10 +160,18 @@ public:
     // toggles alarm_on on each debounced press rising edge (release/hold do not toggle).
     StepOutcome updateAlarmToggleButton(bool raw_button_pressed, uint32_t now_ms);
 
+    // Samples physical momentary HOME/AWAY toggle button with non-blocking debounce;
+    // toggles mode between HOME and AWAY on each debounced press rising edge.
+    StepOutcome updateModeToggleButton(bool raw_button_pressed, uint32_t now_ms);
+
+    // Samples physical momentary door toggle button with non-blocking debounce;
+    // toggles servo angle between min_angle_deg and max_angle_deg on each debounced press.
+    StepOutcome updateDoorToggleButton(bool raw_button_pressed, uint32_t now_ms);
+
     // Explicit mode/alarm/servo actions with validation.
     CommandResult setMode(SecurityMode new_mode, TriggerSource source = TriggerSource::MQTT_COMMAND);
     CommandResult setModeFromString(const char* mode_str, TriggerSource source = TriggerSource::MQTT_COMMAND);
-    CommandResult setServoAngle(int32_t angle_deg);
+    CommandResult setServoAngle(int32_t angle_deg, TriggerSource source = TriggerSource::MQTT_COMMAND);
     CommandResult setAlarm(bool enable, TriggerSource source = TriggerSource::MQTT_COMMAND);
     CommandResult applyCommand(const NodeBCommand& cmd);
 
@@ -177,6 +187,8 @@ private:
     DebouncedInput door_debouncer_;
     DebouncedInput switch_debouncer_;
     DebouncedInput alarm_button_debouncer_;
+    DebouncedInput mode_button_debouncer_;
+    DebouncedInput door_button_debouncer_;
 
     void sanitizeConfig(const SecurityPolicyConfig& raw_config);
     StepOutcome makeOutcome(TriggerSource source) const;

@@ -59,6 +59,26 @@
         "color": "red",
         "label": "ALARM_BTN (GPIO25)"
       }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_mode",
+      "top": 280,
+      "left": -230,
+      "attrs": {
+        "color": "blue",
+        "label": "HOME_AWAY_BTN (GPIO33)"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_door",
+      "top": 340,
+      "left": -230,
+      "attrs": {
+        "color": "green",
+        "label": "DOOR_BTN (GPIO32)"
+      }
     }
   ],
   "connections": [
@@ -72,6 +92,10 @@
     [ "led_alarm:C", "esp:GND.1", "black", [ "h0" ] ],
     [ "btn_alarm:1.r", "esp:25", "blue", [ "h0" ] ],
     [ "btn_alarm:2.r", "esp:GND.1", "black", [ "h0" ] ],
+    [ "btn_mode:1.r", "esp:33", "purple", [ "h0" ] ],
+    [ "btn_mode:2.r", "esp:GND.1", "black", [ "h0" ] ],
+    [ "btn_door:1.r", "esp:32", "green", [ "h0" ] ],
+    [ "btn_door:2.r", "esp:GND.1", "black", [ "h0" ] ],
     [ "buzzer:2", "esp:18", "blue", [ "v0" ] ],
     [ "buzzer:1", "esp:GND.3", "black", [ "v0" ] ],
     [ "servo:PWM", "esp:19", "yellow", [ "h0" ] ],

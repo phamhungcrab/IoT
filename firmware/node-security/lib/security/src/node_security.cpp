@@ -40,7 +40,9 @@ SecurityController::SecurityController() : SecurityController(SecurityPolicyConf
 SecurityController::SecurityController(const SecurityPolicyConfig& config)
     : door_debouncer_(false, config.door_debounce_ms),
       switch_debouncer_(false, config.switch_debounce_ms),
-      alarm_button_debouncer_(false, config.alarm_button_debounce_ms) {
+      alarm_button_debouncer_(false, config.alarm_button_debounce_ms),
+      mode_button_debouncer_(false, config.mode_button_debounce_ms),
+      door_button_debouncer_(false, config.door_button_debounce_ms) {
     sanitizeConfig(config);
     state_.mode = SecurityMode::HOME;
     state_.door_open = false;
@@ -56,6 +58,8 @@ void SecurityController::sanitizeConfig(const SecurityPolicyConfig& raw_config) 
     config_.door_debounce_ms = raw_config.door_debounce_ms;
     config_.switch_debounce_ms = raw_config.switch_debounce_ms;
     config_.alarm_button_debounce_ms = raw_config.alarm_button_debounce_ms;
+    config_.mode_button_debounce_ms = raw_config.mode_button_debounce_ms;
+    config_.door_button_debounce_ms = raw_config.door_button_debounce_ms;
 
     if (isValidServoConfig(raw_config.servo)) {
         config_.servo = raw_config.servo;
@@ -143,6 +147,32 @@ StepOutcome SecurityController::updateAlarmToggleButton(bool raw_button_pressed,
     return setAlarm(!state_.alarm_on, TriggerSource::PHYSICAL_SWITCH).outcome;
 }
 
+StepOutcome SecurityController::updateModeToggleButton(bool raw_button_pressed, uint32_t now_ms) {
+    StepOutcome outcome = makeOutcome(TriggerSource::PHYSICAL_SWITCH);
+    const bool changed = mode_button_debouncer_.update(raw_button_pressed, now_ms);
+    if (!changed || !mode_button_debouncer_.stableState()) {
+        return outcome;
+    }
+
+    const SecurityMode next_mode =
+        (state_.mode == SecurityMode::HOME) ? SecurityMode::AWAY : SecurityMode::HOME;
+    return setMode(next_mode, TriggerSource::PHYSICAL_SWITCH).outcome;
+}
+
+StepOutcome SecurityController::updateDoorToggleButton(bool raw_button_pressed, uint32_t now_ms) {
+    StepOutcome outcome = makeOutcome(TriggerSource::PHYSICAL_SWITCH);
+    const bool changed = door_button_debouncer_.update(raw_button_pressed, now_ms);
+    if (!changed || !door_button_debouncer_.stableState()) {
+        return outcome;
+    }
+
+    const int16_t mid_deg =
+        static_cast<int16_t>((config_.servo.min_angle_deg + config_.servo.max_angle_deg) / 2);
+    const int32_t target_deg =
+        (state_.servo_angle > mid_deg) ? config_.servo.min_angle_deg : config_.servo.max_angle_deg;
+    return setServoAngle(target_deg, TriggerSource::PHYSICAL_SWITCH).outcome;
+}
+
 CommandResult SecurityController::setMode(SecurityMode new_mode, TriggerSource source) {
     if (!isValidMode(new_mode)) {
         return makeRejected(CommandRejectReason::INVALID_MODE);
@@ -178,7 +208,7 @@ CommandResult SecurityController::setModeFromString(const char* mode_str, Trigge
     return setMode(parsed, source);
 }
 
-CommandResult SecurityController::setServoAngle(int32_t angle_deg) {
+CommandResult SecurityController::setServoAngle(int32_t angle_deg, TriggerSource source) {
     if (angle_deg < static_cast<int32_t>(config_.servo.min_angle_deg) ||
         angle_deg > static_cast<int32_t>(config_.servo.max_angle_deg)) {
         return makeRejected(CommandRejectReason::SERVO_ANGLE_OUT_OF_SAFE_RANGE);
@@ -187,7 +217,7 @@ CommandResult SecurityController::setServoAngle(int32_t angle_deg) {
     state_.servo_angle = static_cast<int16_t>(angle_deg);
     state_.servo_move_requested = true;
 
-    StepOutcome outcome = makeOutcome(TriggerSource::MQTT_COMMAND);
+    StepOutcome outcome = makeOutcome(source);
     outcome.servo_moved = true;
     outcome.state = state_;
     return makeApplied(outcome);

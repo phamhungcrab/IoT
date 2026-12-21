@@ -865,8 +865,9 @@ void ThingsBoardClient::executePendingOta() {
     mqtt_transport_.stopAndDestroy();
     was_connected_ = false;
 
+    const bool host_overridden = (strcmp(resolved_endpoint_.host, thingsboard_config::kServer) != 0);
     char derived_host[tb_auth::RuntimeNetworkConfig::kMaxMqttHostLen + 1]{};
-    if (thingsboard_config::kHttpServer[0] != '\0') {
+    if (thingsboard_config::kHttpServer[0] != '\0' && !host_overridden) {
         strncpy(derived_host, thingsboard_config::kHttpServer, sizeof(derived_host) - 1U);
         derived_host[sizeof(derived_host) - 1U] = '\0';
     } else {
@@ -875,10 +876,15 @@ void ThingsBoardClient::executePendingOta() {
     }
 
     const bool is_tb_cloud = (strcmp(derived_host, "thingsboard.cloud") == 0);
+    const uint16_t default_http_port =
+        host_overridden ? (resolved_endpoint_.use_tls ? 443U : 8080U) : thingsboard_config::kHttpPort;
     ota_esp32::DownloadConfig dl_cfg{};
     dl_cfg.http_host = derived_host;
-    dl_cfg.http_port = is_tb_cloud ? 443U : thingsboard_config::kHttpPort;
+    dl_cfg.http_port = is_tb_cloud ? 443U : default_http_port;
     dl_cfg.use_tls = is_tb_cloud ? true : ((dl_cfg.http_port == 443U) || resolved_endpoint_.use_tls);
+    if (pending_ota_meta_.has_fw_url && pending_ota_meta_.fw_url[0] != '\0') {
+        dl_cfg.use_tls = (strncmp(pending_ota_meta_.fw_url, "https://", 8) == 0);
+    }
     dl_cfg.use_builtin_ca_bundle = thingsboard_config::kUseBuiltinCaBundle;
     dl_cfg.root_ca_pem = thingsboard_config::kHttpsRootCaPem;
     dl_cfg.access_token = provision_mgr_.accessToken();

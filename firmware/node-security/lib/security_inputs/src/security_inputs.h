@@ -10,14 +10,20 @@ struct SecurityInputPinConfig {
     static constexpr uint8_t kDefaultPirPin = 27U;
     static constexpr uint8_t kDefaultReedPin = 32U;
     static constexpr uint8_t kDefaultAlarmButtonPin = 25U;
+    static constexpr uint8_t kDefaultModeButtonPin = 33U;
+    static constexpr uint8_t kDefaultDoorButtonPin = 32U;
     static constexpr uint8_t kInvalidPin = 0xFFU;
 
     uint8_t pir_pin = kDefaultPirPin;
     uint8_t reed_pin = kDefaultReedPin;
     uint8_t alarm_button_pin = kDefaultAlarmButtonPin;
+    uint8_t mode_button_pin = kDefaultModeButtonPin;
+    uint8_t door_button_pin = kDefaultDoorButtonPin;
     bool reed_enabled = true;
     bool reed_use_internal_pullup = true;
     bool alarm_button_use_internal_pullup = true;
+    bool mode_button_use_internal_pullup = true;
+    bool door_button_use_internal_pullup = true;
 };
 
 struct SecurityInputPolarityConfig {
@@ -27,9 +33,11 @@ struct SecurityInputPolarityConfig {
     // CLOSED => LOW (door_open=false), OPEN => HIGH (door_open=true).
     // Override here if physical reed module uses inverted polarity.
     bool reed_door_open_high = true;
-    // Push button wired between GPIO25 and GND with INPUT_PULLUP:
+    // Push buttons wired between GPIO (25/33/32) and GND with INPUT_PULLUP:
     // LOW => pressed (true), HIGH => released (false).
     bool alarm_button_active_high = false;
+    bool mode_button_active_high = false;
+    bool door_button_active_high = false;
 };
 
 struct SecurityInputSamplerConfig {
@@ -46,6 +54,10 @@ struct RawSecurityInputSample {
     bool alarm_button_level_high = true;
     bool has_alarm_button = false;
     bool has_reed_switch = true;
+    bool mode_button_level_high = true;
+    bool has_mode_button = false;
+    bool door_button_level_high = true;
+    bool has_door_button = false;
 };
 
 struct MappedSecurityInput {
@@ -55,6 +67,10 @@ struct MappedSecurityInput {
     bool alarm_button_pressed = false;
     bool has_alarm_button = false;
     bool has_reed_switch = true;
+    bool mode_button_pressed = false;
+    bool has_mode_button = false;
+    bool door_button_pressed = false;
+    bool has_door_button = false;
 };
 
 struct SecuritySamplerStep {
@@ -64,6 +80,8 @@ struct SecuritySamplerStep {
     StepOutcome door_outcome{};
     StepOutcome motion_outcome{};
     StepOutcome alarm_button_outcome{};
+    StepOutcome mode_button_outcome{};
+    StepOutcome door_button_outcome{};
     bool any_alarm_triggered = false;
     SecurityState state{};
 };

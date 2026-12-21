@@ -33,6 +33,16 @@ MappedSecurityInput SecurityInputSampler::mapRawSample(
         mapped.alarm_button_pressed =
             (raw.alarm_button_level_high == polarity.alarm_button_active_high);
     }
+    mapped.has_mode_button = raw.has_mode_button;
+    if (raw.has_mode_button) {
+        mapped.mode_button_pressed =
+            (raw.mode_button_level_high == polarity.mode_button_active_high);
+    }
+    mapped.has_door_button = raw.has_door_button;
+    if (raw.has_door_button) {
+        mapped.door_button_pressed =
+            (raw.door_button_level_high == polarity.door_button_active_high);
+    }
     return mapped;
 }
 
@@ -46,6 +56,10 @@ SecuritySamplerStep SecurityInputSampler::poll(ISecurityInputSource& source,
     step.motion_outcome.state = controller.state();
     step.alarm_button_outcome.trigger_source = TriggerSource::PHYSICAL_SWITCH;
     step.alarm_button_outcome.state = controller.state();
+    step.mode_button_outcome.trigger_source = TriggerSource::PHYSICAL_SWITCH;
+    step.mode_button_outcome.state = controller.state();
+    step.door_button_outcome.trigger_source = TriggerSource::PHYSICAL_SWITCH;
+    step.door_button_outcome.state = controller.state();
     step.state = controller.state();
 
     if (has_polled_ &&
@@ -68,6 +82,8 @@ SecuritySamplerStep SecurityInputSampler::poll(ISecurityInputSource& source,
                 step.door_outcome = controller.updateDoorInput(controller.state().door_open, now_ms);
             }
             step.alarm_button_outcome = controller.updateAlarmToggleButton(false, now_ms);
+            step.mode_button_outcome = controller.updateModeToggleButton(false, now_ms);
+            step.door_button_outcome = controller.updateDoorToggleButton(false, now_ms);
         }
         step.state = controller.state();
         return step;
@@ -82,9 +98,18 @@ SecuritySamplerStep SecurityInputSampler::poll(ISecurityInputSource& source,
         step.alarm_button_outcome =
             controller.updateAlarmToggleButton(step.mapped.alarm_button_pressed, now_ms);
     }
+    if (step.mapped.has_mode_button) {
+        step.mode_button_outcome =
+            controller.updateModeToggleButton(step.mapped.mode_button_pressed, now_ms);
+    }
+    if (step.mapped.has_door_button) {
+        step.door_button_outcome =
+            controller.updateDoorToggleButton(step.mapped.door_button_pressed, now_ms);
+    }
     step.any_alarm_triggered = step.door_outcome.alarm_triggered ||
                                step.motion_outcome.alarm_triggered ||
-                               step.alarm_button_outcome.alarm_triggered;
+                               step.alarm_button_outcome.alarm_triggered ||
+                               step.mode_button_outcome.alarm_triggered;
     step.state = controller.state();
     return step;
 }
