@@ -16,7 +16,7 @@ import vn.edu.hust.smarthome.entity.enums.ControlStatus;
 import vn.edu.hust.smarthome.entity.enums.SystemRole;
 import vn.edu.hust.smarthome.exception.BadGatewayException;
 import vn.edu.hust.smarthome.exception.ForbiddenException;
-import vn.edu.hust.smarthome.exception.GatewayTimeoutException;
+import vn.edu.hust.smarthome.exception.RequestTimeoutException;
 import vn.edu.hust.smarthome.repository.ControlLogRepository;
 import vn.edu.hust.smarthome.repository.DeviceRepository;
 import vn.edu.hust.smarthome.repository.UserRepository;
@@ -108,7 +108,7 @@ public class DeviceRpcService {
                 .build());
 
         if (status == ControlStatus.TIMEOUT) {
-            throw new GatewayTimeoutException("rpc.error.timeout", methodName, device.getId());
+            throw new RequestTimeoutException("rpc.error.timeout", methodName, device.getId());
         }
         if (status == ControlStatus.ERROR) {
             throw new BadGatewayException("rpc.error.upstream_failed", result.errorMessage());
