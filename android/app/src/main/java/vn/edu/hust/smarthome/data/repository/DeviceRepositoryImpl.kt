@@ -19,8 +19,10 @@ import vn.edu.hust.smarthome.core.result.NetworkResult
 import vn.edu.hust.smarthome.data.remote.api.SmartHomeDeviceApi
 import vn.edu.hust.smarthome.data.remote.dto.ProvisionChallengeRequestDto
 import vn.edu.hust.smarthome.data.remote.error.ApiErrorMapper
+import vn.edu.hust.smarthome.data.remote.mapper.buildRpcParamsJson
 import vn.edu.hust.smarthome.data.remote.mapper.parseIsoInstantOrNull
 import vn.edu.hust.smarthome.data.remote.mapper.toDomain
+import vn.edu.hust.smarthome.data.remote.mapper.toDomainOrNull
 import vn.edu.hust.smarthome.data.remote.mapper.toRequestDto
 import vn.edu.hust.smarthome.data.remote.mapper.toWireQueryOrNull
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
@@ -218,6 +220,48 @@ class DeviceRepositoryImpl(
                     deviceId = deviceId,
                     keys = keys?.trim()?.takeIf { it.isNotEmpty() },
                     refresh = refresh
+                )
+            },
+            mapper = { it.toDomain() }
+        )
+    }
+
+    override suspend fun getRpcSupport(
+        deviceId: String
+    ): NetworkResult<vn.edu.hust.smarthome.domain.model.DeviceRpcSupport> = withContext(ioDispatcher) {
+        when (
+            val res = ApiErrorMapper.executeWrapped(
+                onUnauthorizedSession = onUnauthorizedSession,
+                call = { deviceApi.getRpcSupport(deviceId = deviceId) },
+                mapper = { it.toDomainOrNull() }
+            )
+        ) {
+            is NetworkResult.Success -> res.data?.let { NetworkResult.Success(it) }
+                ?: NetworkResult.Error(
+                    vn.edu.hust.smarthome.core.result.AppError.NotFound(
+                        "Máy chủ chưa có cấu hình điều khiển (rpc-manifest) cho thiết bị này."
+                    ),
+                    canRetry = false
+                )
+            is NetworkResult.Error -> res
+        }
+    }
+
+    override suspend fun sendRpcCommand(
+        deviceId: String,
+        method: String,
+        params: Map<String, Any?>,
+        methodSpec: vn.edu.hust.smarthome.domain.model.RpcMethodSpec?
+    ): NetworkResult<vn.edu.hust.smarthome.domain.model.RpcCommandResult> = withContext(ioDispatcher) {
+        ApiErrorMapper.executeWrapped(
+            onUnauthorizedSession = onUnauthorizedSession,
+            call = {
+                deviceApi.sendRpcCommand(
+                    vn.edu.hust.smarthome.data.remote.dto.RpcCommandRequestDto(
+                        deviceId = deviceId,
+                        method = method,
+                        params = buildRpcParamsJson(methodSpec, params)
+                    )
                 )
             },
             mapper = { it.toDomain() }

@@ -91,6 +91,8 @@ import vn.edu.hust.smarthome.ui.components.ConnectionStatusBadge
 import vn.edu.hust.smarthome.ui.components.DeviceTypeBadge
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
 import vn.edu.hust.smarthome.ui.components.RealtimeStatusBadge
+import vn.edu.hust.smarthome.ui.components.SduiBindingResolver
+import vn.edu.hust.smarthome.ui.components.SduiDeviceControlCard
 import vn.edu.hust.smarthome.ui.components.SensorHealthBadge
 import vn.edu.hust.smarthome.ui.components.SkeletonCardList
 import vn.edu.hust.smarthome.ui.components.TelemetryHistoryChartCard
@@ -281,13 +283,35 @@ fun DeviceDetailScreen(
                         )
                     }
 
-                    // Card 2 — Điều khiển thiết bị (preview chờ máy chủ mở API điều khiển)
+                    // Card 2 — Điều khiển thiết bị: SDUI từ rpc-manifest (GET /devices/rpc/support),
+                    // fallback về preview khóa khi máy chủ chưa có manifest cho firmware này.
                     item(key = "card_device_control") {
-                        PendingDeviceControlCard(
-                            device = device,
-                            canControlEnvironment = uiState.canControlEnvironment,
-                            canControlSecurity = uiState.canControlSecurityAndManage
-                        )
+                        val support = uiState.rpcSupport
+                        if (support != null) {
+                            val resolver = remember(device.rawTelemetry, uiState.sduiClientAttributes, uiState.sduiSharedAttributes) {
+                                SduiBindingResolver(
+                                    telemetry = device.rawTelemetry,
+                                    clientAttributes = uiState.sduiClientAttributes,
+                                    sharedAttributes = uiState.sduiSharedAttributes
+                                )
+                            }
+                            SduiDeviceControlCard(
+                                support = support,
+                                resolver = resolver,
+                                isHomeAdmin = uiState.canControlSecurityAndManage,
+                                isDeviceOnline = device.connectionStatus == ConnectionStatus.ONLINE,
+                                pendingComponentId = uiState.rpcPendingComponentId,
+                                onCommand = viewModel::sendSduiCommand
+                            )
+                        } else {
+                            PendingDeviceControlCard(
+                                device = device,
+                                canControlEnvironment = uiState.canControlEnvironment,
+                                canControlSecurity = uiState.canControlSecurityAndManage,
+                                pendingReason = if (uiState.isLoadingRpc) "Đang tải cấu hình điều khiển…" else uiState.rpcUnavailableReason,
+                                onRetry = if (uiState.isLoadingRpc) null else viewModel::loadRpcSupport
+                            )
+                        }
                     }
 
                     // Card 2.5 — Thuộc tính từ API /attributes
@@ -427,7 +451,9 @@ fun DeviceDetailScreen(
 private fun PendingDeviceControlCard(
     device: SmartDevice,
     canControlEnvironment: Boolean,
-    canControlSecurity: Boolean
+    canControlSecurity: Boolean,
+    pendingReason: String? = null,
+    onRetry: (() -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
     val showSecurityViewOnly = device.deviceType == DeviceType.SECURITY && !canControlSecurity
@@ -459,10 +485,18 @@ private fun PendingDeviceControlCard(
                     )
                 }
                 Text(
-                    text = stringResource(R.string.ui_control_pending_backend),
+                    text = pendingReason ?: stringResource(R.string.ui_control_pending_backend),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant
                 )
+                if (onRetry != null) {
+                    TextButton(
+                        onClick = onRetry,
+                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    ) {
+                        Text("Tải lại cấu hình điều khiển")
+                    }
+                }
             }
 
             when (device.deviceType) {

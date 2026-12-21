@@ -74,7 +74,7 @@ fun formatSecurityEvent(eventType: String?): String = when (eventType?.trim()?.l
 }
 
 fun formatLightLux(lux: Double): String {
-    val pattern = if (kotlin.math.abs(lux) < 10.0) "%.1f lux" else "%.0f lux"
+    val pattern = if (lux != 0.0 && kotlin.math.abs(lux) < 10.0) "%.1f lux" else "%.0f lux"
     return String.format(Locale.US, pattern, lux)
 }
 

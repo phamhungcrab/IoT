@@ -175,6 +175,9 @@ class DefaultAppContainer(
             )
         )
         .addInterceptor(loggingInterceptor)
+        .addNetworkInterceptor(
+            vn.edu.hust.smarthome.data.remote.interceptor.NoReplayOnRequestTimeoutInterceptor()
+        )
         .authenticator(tokenAuthenticator)
         .build()
 

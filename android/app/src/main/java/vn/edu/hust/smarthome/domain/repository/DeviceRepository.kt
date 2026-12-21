@@ -68,4 +68,23 @@ interface DeviceRepository {
         device: SmartDevice,
         command: DeviceControlCommand
     ): NetworkResult<ControlCommandReceipt>
+
+    /** `GET /devices/rpc/support` — returns [NetworkResult.Error] with NotFound when no manifest exists. */
+    suspend fun getRpcSupport(deviceId: String): NetworkResult<vn.edu.hust.smarthome.domain.model.DeviceRpcSupport> =
+        NetworkResult.Error(
+            vn.edu.hust.smarthome.core.result.AppError.NotFound("Chưa hỗ trợ điều khiển"),
+            canRetry = false
+        )
+
+    /** `POST /devices/rpc/command` — params are coerced to `params_schema` types before sending. */
+    suspend fun sendRpcCommand(
+        deviceId: String,
+        method: String,
+        params: Map<String, Any?>,
+        methodSpec: vn.edu.hust.smarthome.domain.model.RpcMethodSpec?
+    ): NetworkResult<vn.edu.hust.smarthome.domain.model.RpcCommandResult> =
+        NetworkResult.Error(
+            vn.edu.hust.smarthome.core.result.AppError.NotFound("Chưa hỗ trợ điều khiển"),
+            canRetry = false
+        )
 }

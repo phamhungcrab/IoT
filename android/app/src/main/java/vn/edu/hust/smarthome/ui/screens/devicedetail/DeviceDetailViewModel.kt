@@ -15,6 +15,9 @@ import kotlinx.coroutines.launch
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.core.result.NetworkResult
 import vn.edu.hust.smarthome.domain.model.DeviceScopeAttributes
+import vn.edu.hust.smarthome.domain.model.DeviceRpcSupport
+import vn.edu.hust.smarthome.domain.model.RpcCommandStatus
+import vn.edu.hust.smarthome.domain.model.RpcParamValidator
 import vn.edu.hust.smarthome.domain.model.DeviceTelemetryHistory
 import vn.edu.hust.smarthome.domain.model.LiveLifecycleEvent
 import vn.edu.hust.smarthome.domain.model.LiveTelemetryEvent
@@ -70,7 +73,13 @@ data class DeviceDetailUiState(
     val scopeAttributes: DeviceScopeAttributes? = null,
     val isLoadingAttributes: Boolean = false,
     val attributesError: String? = null,
-    val snackbarMessage: String? = null
+    val snackbarMessage: String? = null,
+    val rpcSupport: DeviceRpcSupport? = null,
+    val isLoadingRpc: Boolean = false,
+    val rpcUnavailableReason: String? = null,
+    val rpcPendingComponentId: String? = null,
+    val sduiClientAttributes: Map<String, String> = emptyMap(),
+    val sduiSharedAttributes: Map<String, String> = emptyMap()
 ) {
     val canControlEnvironment: Boolean
         get() {
@@ -105,6 +114,7 @@ class DeviceDetailViewModel(
     private var loadJob: Job? = null
     private var historyJob: Job? = null
     private var attributesJob: Job? = null
+    private var rpcSupportJob: Job? = null
     private var wsSubscriptionJob: Job? = null
     private var subscribedHomeId: Long? = null
     private var previousWsState: RealtimeConnectionState = RealtimeConnectionState.DISCONNECTED
@@ -124,7 +134,133 @@ class DeviceDetailViewModel(
         refreshDeviceDetail(silent = false)
         loadTelemetryHistory(_uiState.value.selectedHistoryRange)
         loadDeviceAttributes(_uiState.value.selectedAttributeScope)
+        loadRpcSupport()
         startLiveTicker()
+    }
+
+    /** Loads `rpc-manifest` + SDUI layout from `GET /devices/rpc/support`. */
+    fun loadRpcSupport() {
+        rpcSupportJob?.cancel()
+        rpcSupportJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingRpc = true) }
+            when (val res = deviceRepository.getRpcSupport(deviceId)) {
+                is NetworkResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingRpc = false,
+                            rpcSupport = res.data,
+                            rpcUnavailableReason = null
+                        )
+                    }
+                    loadSduiAttributeBindings()
+                }
+                is NetworkResult.Error -> {
+                    val reason = if (res.error is AppError.NotFound) {
+                        "Máy chủ chưa có cấu hình điều khiển (rpc-manifest) cho phiên bản firmware của thiết bị này."
+                    } else {
+                        res.error.userMessage
+                    }
+                    _uiState.update {
+                        it.copy(isLoadingRpc = false, rpcSupport = null, rpcUnavailableReason = reason)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun loadSduiAttributeBindings() {
+        val manifest = _uiState.value.rpcSupport?.manifest ?: return
+        val bindings = manifest.sections.flatMap { s ->
+            s.components.flatMap { c -> listOfNotNull(c.binding, c.fallbackBinding) + c.fields.mapNotNull { it.binding } }
+        }
+        viewModelScope.launch {
+            if (bindings.any { it.startsWith("attributes.client.") }) {
+                val res = deviceRepository.getDeviceAttributes(deviceId, TelemetryAttributeScope.CLIENT_SCOPE)
+                if (res is NetworkResult.Success) {
+                    _uiState.update { it.copy(sduiClientAttributes = res.data.attributes) }
+                }
+            }
+            if (bindings.any { it.startsWith("attributes.shared.") }) {
+                val res = deviceRepository.getDeviceAttributes(deviceId, TelemetryAttributeScope.SHARED_SCOPE)
+                if (res is NetworkResult.Success) {
+                    _uiState.update { it.copy(sduiSharedAttributes = res.data.attributes) }
+                }
+            }
+        }
+    }
+
+    /**
+     * Sends a Server-Driven UI command. The UI never keeps an optimistic state:
+     * reported fields from the two-way RPC response (and later WS telemetry) drive the controls.
+     */
+    fun sendSduiCommand(componentId: String, method: String, params: Map<String, Any?>, actionLabel: String) {
+        val state = _uiState.value
+        val support = state.rpcSupport ?: return
+        if (state.rpcPendingComponentId != null) return
+        val spec = support.manifest.findMethod(method)
+        if (spec == null) {
+            showSnackbar("Thiết bị không hỗ trợ lệnh \"$method\".")
+            return
+        }
+        if (!support.manifest.canInvoke(method, state.canControlSecurityAndManage)) {
+            showSnackbar("Chỉ Chủ nhà mới có quyền thực hiện thao tác này.")
+            return
+        }
+        RpcParamValidator.validate(spec, params)?.let { msg ->
+            showSnackbar(msg)
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(rpcPendingComponentId = componentId) }
+            try {
+                when (val res = deviceRepository.sendRpcCommand(deviceId, spec.method, params, spec)) {
+                    is NetworkResult.Success -> {
+                        val result = res.data
+                        val base = rawDevice
+                        if (base != null && (result.reportedEnvironment != null || result.reportedSecurity != null)) {
+                            val reportedRaw = result.responsePayload.filterKeys {
+                                it !in setOf("success", "reason", "method", "status", "command_id", "error")
+                            }
+                            val updated = base.applyLiveTelemetry(
+                                LiveTelemetryEvent(
+                                    eventType = "RPC_RESPONSE",
+                                    homeId = base.homeId,
+                                    roomId = base.roomId,
+                                    deviceId = base.id,
+                                    tbDeviceId = base.tbDeviceId,
+                                    ts = result.executedAt ?: Instant.now().toString(),
+                                    rawValues = reportedRaw,
+                                    environmentTelemetry = result.reportedEnvironment,
+                                    securityTelemetry = result.reportedSecurity
+                                )
+                            )
+                            rawDevice = updated
+                            _uiState.update { it.copy(device = deviceRepository.effectiveDevice(updated)) }
+                        }
+                        val latency = result.latencyMs?.let { " ($it ms)" }.orEmpty()
+                        val msg = when (result.status) {
+                            RpcCommandStatus.APPLIED -> "Đã thực hiện: $actionLabel$latency"
+                            RpcCommandStatus.REJECTED ->
+                                "Thiết bị từ chối lệnh${result.rejectReason?.let { ": $it" }.orEmpty()}"
+                            RpcCommandStatus.PENDING -> "Đã gửi lệnh: $actionLabel (đang chờ thiết bị xác nhận)"
+                            else -> "Đã gửi lệnh: $actionLabel$latency"
+                        }
+                        _uiState.update { it.copy(rpcPendingComponentId = null, snackbarMessage = msg) }
+                        if (spec.method == "setThresholds") {
+                            loadSduiAttributeBindings()
+                        }
+                    }
+                    is NetworkResult.Error -> {
+                        _uiState.update {
+                            it.copy(rpcPendingComponentId = null, snackbarMessage = res.error.userMessage)
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                _uiState.update { it.copy(rpcPendingComponentId = null) }
+                throw ce
+            }
+        }
     }
 
     private fun observeRealtimeStreams() {

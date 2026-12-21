@@ -14,6 +14,9 @@ import vn.edu.hust.smarthome.data.remote.dto.ApiResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.DeviceAttributesResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.DeviceLatestTelemetryResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.DeviceResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.DeviceRpcSupportResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.RpcCommandRequestDto
+import vn.edu.hust.smarthome.data.remote.dto.RpcCommandResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.PageResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.PatchDeviceRequestDto
 import vn.edu.hust.smarthome.data.remote.dto.ProvisionChallengeRequestDto
@@ -93,6 +96,18 @@ interface SmartHomeDeviceApi {
     suspend fun deleteDevice(
         @Path("deviceId") deviceId: String
     ): Response<ApiResponseDto<JsonElement>>
+
+    /** RPC manifest + minimal SDUI resolved from the device's ThingsBoard OTA package. */
+    @GET("devices/rpc/support")
+    suspend fun getRpcSupport(
+        @Query("deviceId") deviceId: String
+    ): Response<ApiResponseDto<DeviceRpcSupportResponseDto>>
+
+    /** Two-way ThingsBoard RPC validated server-side against `rpc_methods[].params_schema`. */
+    @POST("devices/rpc/command")
+    suspend fun sendRpcCommand(
+        @Body request: RpcCommandRequestDto
+    ): Response<ApiResponseDto<RpcCommandResponseDto>>
 
     @POST("homes/{homeId}/devices/provision-challenge")
     suspend fun requestProvisionChallenge(

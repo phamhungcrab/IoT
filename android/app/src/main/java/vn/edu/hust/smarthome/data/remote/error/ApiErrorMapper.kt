@@ -97,7 +97,14 @@ object ApiErrorMapper {
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
         val traceId = decodedErrorEnvelope?.traceId ?: headerTraceId
-        val effectiveCode = if (httpCode > 0) httpCode else (decodedErrorEnvelope?.code ?: 500)
+        // Some Backend endpoints (e.g. /devices/rpc/*) answer HTTP 200 with `success=false`
+        // and the real status in the envelope `code` (404 schema missing, 408 RPC timeout).
+        val envelopeCode = decodedErrorEnvelope?.code?.takeIf { it >= 400 }
+        val effectiveCode = when {
+            httpCode in 200..299 && envelopeCode != null -> envelopeCode
+            httpCode > 0 -> httpCode
+            else -> decodedErrorEnvelope?.code ?: 500
+        }
 
         return when (effectiveCode) {
             400, 422 -> NetworkResult.Error(
