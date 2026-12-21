@@ -300,7 +300,7 @@ fun DeviceDetailScreen(
                                 resolver = resolver,
                                 isHomeAdmin = uiState.canControlSecurityAndManage,
                                 isDeviceOnline = device.connectionStatus == ConnectionStatus.ONLINE,
-                                pendingComponentId = uiState.rpcPendingComponentId,
+                                pendingComponentIds = uiState.rpcPendingComponentIds,
                                 onCommand = viewModel::sendSduiCommand
                             )
                         } else {

@@ -77,7 +77,7 @@ data class DeviceDetailUiState(
     val rpcSupport: DeviceRpcSupport? = null,
     val isLoadingRpc: Boolean = false,
     val rpcUnavailableReason: String? = null,
-    val rpcPendingComponentId: String? = null,
+    val rpcPendingComponentIds: Set<String> = emptySet(),
     val sduiClientAttributes: Map<String, String> = emptyMap(),
     val sduiSharedAttributes: Map<String, String> = emptyMap()
 ) {
@@ -196,7 +196,7 @@ class DeviceDetailViewModel(
     fun sendSduiCommand(componentId: String, method: String, params: Map<String, Any?>, actionLabel: String) {
         val state = _uiState.value
         val support = state.rpcSupport ?: return
-        if (state.rpcPendingComponentId != null) return
+        if (componentId in state.rpcPendingComponentIds) return
         val spec = support.manifest.findMethod(method)
         if (spec == null) {
             showSnackbar("Thiết bị không hỗ trợ lệnh \"$method\".")
@@ -211,7 +211,7 @@ class DeviceDetailViewModel(
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(rpcPendingComponentId = componentId) }
+            _uiState.update { it.copy(rpcPendingComponentIds = it.rpcPendingComponentIds + componentId) }
             try {
                 when (val res = deviceRepository.sendRpcCommand(deviceId, spec.method, params, spec)) {
                     is NetworkResult.Success -> {
@@ -245,19 +245,27 @@ class DeviceDetailViewModel(
                             RpcCommandStatus.PENDING -> "Đã gửi lệnh: $actionLabel (đang chờ thiết bị xác nhận)"
                             else -> "Đã gửi lệnh: $actionLabel$latency"
                         }
-                        _uiState.update { it.copy(rpcPendingComponentId = null, snackbarMessage = msg) }
+                        _uiState.update {
+                            it.copy(
+                                rpcPendingComponentIds = it.rpcPendingComponentIds - componentId,
+                                snackbarMessage = msg
+                            )
+                        }
                         if (spec.method == "setThresholds") {
                             loadSduiAttributeBindings()
                         }
                     }
                     is NetworkResult.Error -> {
                         _uiState.update {
-                            it.copy(rpcPendingComponentId = null, snackbarMessage = res.error.userMessage)
+                            it.copy(
+                                rpcPendingComponentIds = it.rpcPendingComponentIds - componentId,
+                                snackbarMessage = res.error.userMessage
+                            )
                         }
                     }
                 }
             } catch (ce: CancellationException) {
-                _uiState.update { it.copy(rpcPendingComponentId = null) }
+                _uiState.update { it.copy(rpcPendingComponentIds = it.rpcPendingComponentIds - componentId) }
                 throw ce
             }
         }

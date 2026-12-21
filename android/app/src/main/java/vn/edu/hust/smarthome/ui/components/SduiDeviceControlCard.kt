@@ -173,7 +173,7 @@ fun SduiDeviceControlCard(
     resolver: SduiBindingResolver,
     isHomeAdmin: Boolean,
     isDeviceOnline: Boolean,
-    pendingComponentId: String?,
+    pendingComponentIds: Set<String>,
     onCommand: (componentId: String, method: String, params: Map<String, Any?>, actionLabel: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -182,7 +182,7 @@ fun SduiDeviceControlCard(
     val manifest = support.manifest
     val sections = remember(manifest, isHomeAdmin) { manifest.visibleSections(isHomeAdmin) }
     val hiddenAdminSections = if (manifest.sections.any { it.minRole == RpcMinRole.ADMIN }) 1 else 0
-    val busy = pendingComponentId != null
+    val busy = pendingComponentIds.isNotEmpty()
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -257,8 +257,8 @@ fun SduiDeviceControlCard(
                 )
                 section.components.forEach { comp ->
                     val canInvoke = comp.rpcMethod.isNullOrBlank() || manifest.canInvoke(comp.rpcMethod, isHomeAdmin)
-                    val enabled = !busy && canInvoke
-                    val isPending = pendingComponentId == comp.id
+                    val isPending = comp.id in pendingComponentIds
+                    val enabled = !isPending && canInvoke
                     when (comp.type) {
                         SduiComponentType.DISPLAY -> SduiDisplayRow(comp, resolver)
                         SduiComponentType.SWITCH -> SduiSwitchRow(comp, resolver, enabled, isPending, canInvoke, onCommand)
