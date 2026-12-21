@@ -3,7 +3,12 @@ package vn.edu.hust.smarthome.service;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import org.thingsboard.client.ApiException;
 import org.thingsboard.client.api.ThingsboardApi;
 import org.thingsboard.client.model.*;
@@ -45,6 +50,7 @@ public class ThingsboardService implements ThingsboardGateway {
     }
 
     private final ThingsboardApi tbClient;
+    private final RestClient tbRestClient;
     private final SmarthomeProperties properties;
     private final JsonMapper jsonMapper;
     private final ExecutorService tbCallExecutor;
@@ -53,19 +59,22 @@ public class ThingsboardService implements ThingsboardGateway {
     @Autowired
     public ThingsboardService(
             ThingsboardApi tbClient,
+            @Qualifier("thingsboardRestClient") RestClient tbRestClient,
             SmarthomeProperties properties,
             JsonMapper jsonMapper
     ) {
-        this(tbClient, properties, jsonMapper, Executors.newVirtualThreadPerTaskExecutor());
+        this(tbClient, tbRestClient, properties, jsonMapper, Executors.newVirtualThreadPerTaskExecutor());
     }
 
     ThingsboardService(
             ThingsboardApi tbClient,
+            RestClient tbRestClient,
             SmarthomeProperties properties,
             JsonMapper jsonMapper,
             ExecutorService tbCallExecutor
     ) {
         this.tbClient = tbClient;
+        this.tbRestClient = tbRestClient;
         this.properties = properties;
         this.jsonMapper = jsonMapper;
         this.tbCallExecutor = tbCallExecutor;
@@ -404,27 +413,21 @@ public class ThingsboardService implements ThingsboardGateway {
     @Override
     public TbRpcResult sendDeviceRpc(TbRpcCommand command) {
         long startNanos = System.nanoTime();
+        long rpcTimeoutMs = properties.getThingsboard().getRpcTimeoutMs();
+        long callTimeoutMs = properties.getThingsboard().getCallTimeoutMs();
+
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("method", command.method());
         body.put("params", Optional.ofNullable(command.params()).orElse(new LinkedHashMap<>()));
-        body.put("timeout", (int) FIXED_RPC_CALL_TIMEOUT_MS);
+        body.put("timeout", rpcTimeoutMs);
 
         String payload = jsonMapper.writeValueAsString(body);
         String operation = command.twoWay() ? "handleTwoWayDeviceRPCRequestV2" : "handleOneWayDeviceRPCRequestV2";
-        long callTimeoutMs = FIXED_RPC_CALL_TIMEOUT_MS;
+        String path = command.twoWay() ? "/api/rpc/twoway/{deviceId}" : "/api/rpc/oneway/{deviceId}";
+
         try {
             String rawResponse = executeWithTimeout(operation, callTimeoutMs, () ->
-                    command.twoWay()
-                            ? tbClient.handleTwoWayDeviceRPCRequestV2(
-                                    ThingsboardApi.HandleTwoWayDeviceRPCRequestV2Args.builder()
-                                            .deviceId(command.tbDeviceId())
-                                            .body(payload)
-                                            .build())
-                            : tbClient.handleOneWayDeviceRPCRequestV2(
-                                    ThingsboardApi.HandleOneWayDeviceRPCRequestV2Args.builder()
-                                            .deviceId(command.tbDeviceId())
-                                            .body(payload)
-                                            .build())
+                    sendRpcViaRestClient(operation, path, command.tbDeviceId(), payload)
             );
             int latencyMs = elapsedMillis(startNanos);
             return new TbRpcResult(true, parseRpcResponse(rawResponse), latencyMs, null, false);
@@ -432,6 +435,48 @@ public class ThingsboardService implements ThingsboardGateway {
             int latencyMs = elapsedMillis(startNanos);
             return new TbRpcResult(false, Map.of(), latencyMs, ex.getMessage(), ex.isTimedOut());
         }
+    }
+
+    private String sendRpcViaRestClient(String operation, String path, String tbDeviceId, String payload) {
+        try {
+            return tbRestClient.post()
+                    .uri(path, tbDeviceId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .body(payload)
+                    .retrieve()
+                    .body(String.class);
+        } catch (RestClientResponseException ex) {
+            int statusCode = ex.getStatusCode().value();
+            String responseBody = ex.getResponseBodyAsString();
+            String detail = !responseBody.isBlank() ? responseBody : ex.getMessage();
+            boolean timedOut = isRpcTimeoutError(statusCode, responseBody, ex.getMessage(), ex.getCause());
+            throw new ThingsboardApiException(
+                    "ThingsBoard " + operation + " failed (HTTP " + statusCode + "): " + detail,
+                    statusCode,
+                    timedOut,
+                    ex
+            );
+        } catch (ResourceAccessException ex) {
+            boolean timedOut = isRpcTimeoutError(0, null, ex.getMessage(), ex.getCause());
+            throw new ThingsboardApiException(
+                    "ThingsBoard " + operation + " failed: " + ex.getMessage(),
+                    timedOut ? 504 : null,
+                    timedOut,
+                    ex
+            );
+        }
+    }
+
+    private static boolean isRpcTimeoutError(int statusCode, String body, String msg, Throwable cause) {
+        if (statusCode == 408 || statusCode == 504) {
+            return true;
+        }
+        if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
+            return true;
+        }
+        String combined = ((body != null ? body : "") + " " + (msg != null ? msg : "")).toLowerCase(Locale.ROOT);
+        return combined.contains("timeout") || combined.contains("timed out");
     }
 
     @Override
