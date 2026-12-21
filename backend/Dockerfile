@@ -8,7 +8,9 @@ COPY common ./common
 COPY core ./core
 COPY pki-cli ./pki-cli
 
-RUN chmod +x gradlew && ./gradlew :core:bootJar --no-daemon
+RUN chmod +x gradlew
+
+RUN ./gradlew :core:bootJar --no-daemon
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app

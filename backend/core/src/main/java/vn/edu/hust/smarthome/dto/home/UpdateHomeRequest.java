@@ -23,10 +23,6 @@ public class UpdateHomeRequest {
     @Size(max = 255)
     private String address;
 
-    @JsonProperty("tb_customer_id")
-    @Size(max = 64)
-    private String tbCustomerId;
-
     @JsonProperty("admin_user_id")
     private Long adminUserId;
 }

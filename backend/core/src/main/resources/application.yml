@@ -2,6 +2,11 @@ spring:
   application:
     name: smarthome-core
 
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 20MB
+
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
     username: ${POSTGRES_USER}
@@ -14,7 +19,6 @@ spring:
   jackson:
     property-naming-strategy: SNAKE_CASE
     time-zone: Asia/Ho_Chi_Minh
-    date-format: yyyy-MM-dd'T'HH:mm:ss
 
 
   jpa:
@@ -69,15 +73,34 @@ smarthome:
       tb-telemetry: smarthome.tb.telemetry
       tb-lifecycle: smarthome.tb.lifecycle
       security-alerts: smarthome.security.alerts
+    consumer:
+      ws-broadcaster-group-id: smarthome-ws-broadcaster
+      state-updater-group-id: smarthome-state-updater
+  websocket:
+    endpoint: /smarthome/ws
+    sockjs-endpoint: /smarthome/ws-sockjs
+    heartbeat-ms: 10000
+    max-live-event-age-ms: 60000
+  telemetry:
+    history-cache-ttl-seconds: 15
+    history-max-limit: 1000
+    attributes-cache-ttl-seconds: 30
+  ota:
+    max-firmware-size-bytes: 4194304
+    max-manifest-size-bytes: 262144
   thingsboard:
-    base-url: ${TB_CLOUD_BASE_URL}
-    api-key: ${TB_CLOUD_API_KEY:}
-    username: ${TB_CLOUD_USERNAME}
-    password: ${TB_CLOUD_PASSWORD}
-    webhook-secret: ${TB_WEBHOOK_SECRET}
-    mqtt-host: ${TB_MQTT_HOST:mqtt.thingsboard.cloud}
-    mqtt-port: ${TB_MQTT_PORT:1883}
-    rpc-timeout-ms: 1800
+    base-url: ${TB_BASE_URL}
+    api-key: ${TB_API_KEY:}
+    username: ${TB_USERNAME}
+    password: ${TB_PASSWORD}
+    mqtt-host: ${TB_MQTT_HOST}
+    mqtt-port: ${TB_MQTT_PORT}
+    mqtt-scheme: ${TB_MQTT_SCHEME}
+    rpc-timeout-ms: 30000
+    connect-timeout-ms: 10000
+    read-timeout-ms: 10000
+    call-timeout-ms: 10000
+    rpc-timeout-buffer-ms: 10000
   pki:
     root-ca-cert-path: ${PKI_ROOT_CA_CERT_PATH}
     challenge-ttl-seconds: ${PKI_CHALLENGE_TTL_SECONDS:180}

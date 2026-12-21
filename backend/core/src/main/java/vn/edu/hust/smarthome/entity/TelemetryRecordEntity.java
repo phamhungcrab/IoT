@@ -18,6 +18,11 @@ import lombok.Setter;
 
 import java.time.Instant;
 
+/**
+ * @deprecated Phase 1 stops writing to {@code telemetry_records} because ThingsBoard DB
+ * already stores historical time-series telemetry. Table is retained temporarily for rollback safety.
+ */
+@Deprecated
 @Entity
 @Table(name = "telemetry_records")
 @Getter

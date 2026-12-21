@@ -40,6 +40,7 @@ public class DeviceService {
     private final RoomRepository roomRepository;
     private final HomePermissionService homePermissionService;
     private final ThingsboardGateway thingsboardGateway;
+    private final DeviceMetaCacheService deviceMetaCacheService;
 
     @Transactional(readOnly = true)
     public PageResponse<DeviceResponse> listDevices(
@@ -122,6 +123,7 @@ public class DeviceService {
         device.setName(request.getName().trim());
 
         DeviceEntity updated = deviceRepository.saveAndFlush(device);
+        deviceMetaCacheService.evict(updated.getTbDeviceId());
         DeviceLatestStateEntity latestState = deviceLatestStateRepository.findById(updated.getId()).orElse(null);
         return toResponse(updated, latestState);
     }
@@ -142,6 +144,7 @@ public class DeviceService {
         }
 
         DeviceEntity updated = deviceRepository.saveAndFlush(device);
+        deviceMetaCacheService.evict(updated.getTbDeviceId());
         DeviceLatestStateEntity latestState = deviceLatestStateRepository.findById(updated.getId()).orElse(null);
         return toResponse(updated, latestState);
     }
@@ -149,6 +152,7 @@ public class DeviceService {
     @Transactional
     public void deleteDevice(UserPrincipal currentUser, String deviceId) {
         DeviceEntity device = findDeviceOrThrow(deviceId);
+        deviceMetaCacheService.evict(device.getTbDeviceId());
         thingsboardGateway.deleteDeviceSafely(device.getTbDeviceId());
         deviceRepository.delete(device);
     }

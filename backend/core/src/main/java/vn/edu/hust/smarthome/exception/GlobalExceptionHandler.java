@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import vn.edu.hust.smarthome.common.api.exception.BadRequestException;
 import vn.edu.hust.smarthome.common.api.exception.DuplicateResourceException;
 import vn.edu.hust.smarthome.common.api.exception.ResourceNotFoundException;
@@ -78,6 +79,21 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.CONFLICT, ex.resolveLocalizedMessage());
     }
 
+    @ExceptionHandler(RequestTimeoutException.class)
+    public ResponseEntity<ApiResponse<Void>> handleGatewayTimeout(RequestTimeoutException ex) {
+        return buildError(HttpStatus.REQUEST_TIMEOUT, ex.resolveLocalizedMessage());
+    }
+
+    @ExceptionHandler(ThingsboardApiException.class)
+    public ResponseEntity<ApiResponse<Void>> handleThingsboardApiException(ThingsboardApiException ex) {
+        return buildError(HttpStatus.INTERNAL_SERVER_ERROR, ex.resolveLocalizedMessage());
+    }
+
+    @ExceptionHandler(BadGatewayException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBadGateway(BadGatewayException ex) {
+        return buildError(HttpStatus.BAD_GATEWAY, ex.resolveLocalizedMessage());
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException ex) {
         String details = ex.getBindingResult().getFieldErrors().stream()
@@ -102,6 +118,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({
             HttpMessageNotReadableException.class,
             MissingServletRequestParameterException.class,
+            MissingServletRequestPartException.class,
             MultipartException.class
     })
     public ResponseEntity<ApiResponse<Void>> handleMalformedRequest(Exception ex) {
@@ -138,6 +155,6 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ApiResponse<Void>> buildError(HttpStatus status, String message) {
-        return ResponseEntity.status(status).body(ApiResponse.error(message, status));
+        return ResponseEntity.ok().body(ApiResponse.error(message, status));
     }
 }

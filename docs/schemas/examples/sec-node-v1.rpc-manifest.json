@@ -1,0 +1,298 @@
+{
+  "$schema": "../rpc-manifest.schema.json",
+  "schema_version": "1.0",
+  "identity": {
+    "model_code": "SEC_NODE_V1",
+    "device_type": "SECURITY",
+    "firmware_title": "smarthome-sec-node",
+    "firmware_version": "1.0.0",
+    "hardware_constraints": {
+      "chip": "ESP32",
+      "max_mqtt_packet_bytes": 768,
+      "supports_tls": true
+    }
+  },
+  "ota_policy": {
+    "mode": "THINGSBOARD_NATIVE",
+    "checksum_algorithm": "SHA256",
+    "reported_title_attr": "current_fw_title",
+    "reported_version_attr": "current_fw_version",
+    "state_key": "fw_state",
+    "error_key": "fw_error"
+  },
+  "data_sources": {
+    "telemetry": {
+      "security_mode": {
+        "type": "enum",
+        "nullable": false,
+        "enum_values": ["HOME", "AWAY"],
+        "description": "Chế độ an ninh hiện tại."
+      },
+      "motion_detected": {
+        "type": "bool",
+        "nullable": false,
+        "description": "Trạng thái phát hiện chuyển động từ cảm biến PIR."
+      },
+      "alarm_on": {
+        "type": "bool",
+        "nullable": false,
+        "description": "Trạng thái còi và đèn báo động (GPIO18 / GPIO26)."
+      },
+      "servo_angle": {
+        "type": "int",
+        "unit": "deg",
+        "nullable": false,
+        "min": 0,
+        "max": 90,
+        "description": "Góc quay mô hình cửa servo SG90 (0..90 độ)."
+      },
+      "event_type": {
+        "type": "string",
+        "nullable": true,
+        "description": "Loại sự kiện an ninh gần nhất."
+      },
+      "trigger_source": {
+        "type": "string",
+        "nullable": true,
+        "description": "Nguồn kích hoạt sự kiện (pir, edge_rule, mqtt_command, ...)."
+      },
+      "uptime_ms": {
+        "type": "int",
+        "unit": "ms",
+        "nullable": false,
+        "description": "Thời gian chạy từ lần khởi động gần nhất."
+      }
+    },
+    "attributes": {
+      "client": {
+        "firmware_version": { "type": "string" },
+        "motion_sensor": { "type": "string" },
+        "buzzer": { "type": "string" },
+        "servo": { "type": "string" },
+        "security_mode": { "type": "enum", "enum_values": ["HOME", "AWAY"] },
+        "motion_detected": { "type": "bool" },
+        "alarm_on": { "type": "bool" },
+        "servo_angle": { "type": "int", "unit": "deg" }
+      }
+    }
+  },
+  "rpc_methods": [
+    {
+      "method": "setSecurityMode",
+      "aliases": ["setMode"],
+      "visibility": "public",
+      "direction": "two_way",
+      "min_role": "MEMBER",
+      "timeout_ms": 1800,
+      "description": "Đặt chế độ an ninh HOME hoặc AWAY (về HOME sẽ tự tắt còi báo động nếu đang kêu).",
+      "params_schema": {
+        "type": "object",
+        "required": ["mode"],
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["HOME", "AWAY"],
+            "description": "Chế độ an ninh mong muốn."
+          }
+        }
+      },
+      "response_schema": {
+        "success_field": "success",
+        "reason_field": "reason",
+        "reported_fields": ["security_mode", "motion_detected", "alarm_on", "servo_angle"]
+      },
+      "side_effects": {
+        "updates_telemetry": ["security_mode", "alarm_on"]
+      }
+    },
+    {
+      "method": "silenceAlarm",
+      "visibility": "public",
+      "direction": "two_way",
+      "min_role": "MEMBER",
+      "timeout_ms": 1800,
+      "description": "Tắt còi và đèn báo động ngay lập tức.",
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "success_field": "success",
+        "reason_field": "reason",
+        "reported_fields": ["security_mode", "motion_detected", "alarm_on", "servo_angle"]
+      },
+      "side_effects": {
+        "implies_telemetry": { "alarm_on": false },
+        "updates_telemetry": ["alarm_on"]
+      }
+    },
+    {
+      "method": "setServoAngle",
+      "aliases": ["setServo"],
+      "visibility": "public",
+      "direction": "two_way",
+      "min_role": "MEMBER",
+      "timeout_ms": 1800,
+      "description": "Điều khiển góc mở mô hình cửa servo SG90 trong dải an toàn 0..90 độ.",
+      "params_schema": {
+        "type": "object",
+        "required": ["angle"],
+        "additionalProperties": false,
+        "properties": {
+          "angle": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 90,
+            "description": "Góc quay mục tiêu (0..90 độ)."
+          }
+        }
+      },
+      "response_schema": {
+        "success_field": "success",
+        "reason_field": "reason",
+        "reported_fields": ["security_mode", "motion_detected", "alarm_on", "servo_angle"]
+      },
+      "side_effects": {
+        "updates_telemetry": ["servo_angle"]
+      }
+    },
+    {
+      "method": "setAlarm",
+      "visibility": "public",
+      "direction": "two_way",
+      "min_role": "ADMIN",
+      "timeout_ms": 1800,
+      "description": "Bật hoặc tắt còi báo động trực tiếp.",
+      "params_schema": {
+        "type": "object",
+        "required": ["enabled"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "true để kích hoạt còi, false để tắt."
+          }
+        }
+      },
+      "response_schema": {
+        "success_field": "success",
+        "reason_field": "reason",
+        "reported_fields": ["security_mode", "motion_detected", "alarm_on", "servo_angle"]
+      },
+      "side_effects": {
+        "updates_telemetry": ["alarm_on"]
+      }
+    },
+    {
+      "method": "getState",
+      "aliases": ["getTelemetry", "getValue"],
+      "visibility": "internal",
+      "direction": "two_way",
+      "min_role": "MEMBER",
+      "timeout_ms": 1800,
+      "description": "Truy vấn nhanh trạng thái hiện tại của node an ninh (chỉ dùng nội bộ/debug).",
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "success_field": "success",
+        "reason_field": "reason",
+        "reported_fields": ["security_mode", "motion_detected", "alarm_on", "servo_angle"]
+      }
+    },
+    {
+      "method": "dispatch_command",
+      "visibility": "internal",
+      "direction": "two_way",
+      "min_role": "ADMIN",
+      "timeout_ms": 1800,
+      "description": "Hàm điều phối lệnh nội bộ theo target/action/value (tương thích ngược firmware cũ).",
+      "params_schema": {
+        "type": "object",
+        "required": ["target", "action"],
+        "additionalProperties": true,
+        "properties": {
+          "target": { "type": "string", "enum": ["security_mode", "servo", "alarm"] },
+          "action": { "type": "string", "enum": ["set", "silence"] }
+        }
+      }
+    }
+  ],
+  "sdui": {
+    "version": 1,
+    "sections": [
+      {
+        "id": "security_status",
+        "title": "Trạng thái an ninh",
+        "components": [
+          {
+            "id": "motion_status",
+            "type": "display",
+            "label": "Phát hiện chuyển động (PIR)",
+            "icon": "motion",
+            "binding": "telemetry.motion_detected"
+          },
+          {
+            "id": "alarm_status",
+            "type": "display",
+            "label": "Còi báo động",
+            "icon": "alarm",
+            "binding": "telemetry.alarm_on"
+          }
+        ]
+      },
+      {
+        "id": "security_controls",
+        "title": "Điều khiển an ninh",
+        "components": [
+          {
+            "id": "security_mode_select",
+            "type": "select",
+            "label": "Chế độ an ninh",
+            "binding": "telemetry.security_mode",
+            "rpc_method": "setSecurityMode",
+            "param_key": "mode",
+            "options": [
+              { "value": "HOME", "label": "Ở nhà (HOME)" },
+              { "value": "AWAY", "label": "Ra ngoài (AWAY)" }
+            ]
+          },
+          {
+            "id": "silence_alarm_btn",
+            "type": "button",
+            "label": "Tắt còi báo động",
+            "icon": "volume_off",
+            "rpc_method": "silenceAlarm",
+            "confirm_message": "Xác nhận tắt còi và đèn báo động?"
+          },
+          {
+            "id": "servo_slider",
+            "type": "slider",
+            "label": "Góc mô hình cửa",
+            "description": "Mô hình cửa SG90 (Không phải khóa cửa an ninh)",
+            "icon": "door",
+            "unit": "deg",
+            "binding": "telemetry.servo_angle",
+            "rpc_method": "setServoAngle",
+            "param_key": "angle",
+            "min": 0,
+            "max": 90,
+            "step": 5,
+            "presets": [0, 45, 90]
+          },
+          {
+            "id": "alarm_switch",
+            "type": "switch",
+            "label": "Điều khiển còi báo động",
+            "icon": "alarm",
+            "binding": "telemetry.alarm_on",
+            "rpc_method": "setAlarm",
+            "param_key": "enabled"
+          }
+        ]
+      }
+    ]
+  }
+}
