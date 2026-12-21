@@ -307,6 +307,15 @@ class RepositoryContractTest {
             assertNull(authenticEnv.environmentTelemetry?.temperatureC)
             assertTrue(repo.observeSessionSamples("env-living").value.isEmpty())
 
+            // 1b. Subsequent RPC/WS telemetry updates passed into effectiveDevice() must NOT be reverted to cached rawOfflineEnv
+            val updatedLiveEnv = rawOfflineEnv.copy(
+                connectionStatus = ConnectionStatus.ONLINE,
+                rawTelemetry = mapOf("lamp_on" to "true")
+            )
+            val effectiveUpdatedEnv = repo.effectiveDevice(updatedLiveEnv)
+            assertEquals(ConnectionStatus.ONLINE, effectiveUpdatedEnv.connectionStatus)
+            assertEquals("true", effectiveUpdatedEnv.rawTelemetry["lamp_on"])
+
             // 2. Opting in to control preview seam verifies RPC command contract transitions cleanly
             repo.setDemoSimulationEnabled(true)
             val liveEnv0 = repo.effectiveDevice(rawOfflineEnv)

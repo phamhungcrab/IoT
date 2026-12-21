@@ -377,21 +377,17 @@ class DeviceRepositoryImpl(
     }
 
     override fun effectiveDevice(device: SmartDevice): SmartDevice = synchronized(engineLock) {
-        val rawBase = rawDevicesById[device.id]?.copy(
-            name = device.name,
-            roomId = device.roomId,
-            roomName = device.roomName
-        ) ?: device.also { rawDevicesById[device.id] = it }
+        rawDevicesById[device.id] = device
 
         if (!_demoSimulationEnabled.value) {
-            return@synchronized rawBase
+            return@synchronized device
         }
 
-        val overlay = getOrInitOverlayLocked(rawBase)
-        if (!rawBase.hasRealNumericEnvironmentTelemetry()) {
-            seedInitialDemoSamplesIfNeededLocked(rawBase, overlay)
+        val overlay = getOrInitOverlayLocked(device)
+        if (!device.hasRealNumericEnvironmentTelemetry()) {
+            seedInitialDemoSamplesIfNeededLocked(device, overlay)
         }
-        applyOverlayLocked(rawBase, overlay)
+        applyOverlayLocked(device, overlay)
     }
 
     override fun effectiveDevices(devices: List<SmartDevice>): List<SmartDevice> =

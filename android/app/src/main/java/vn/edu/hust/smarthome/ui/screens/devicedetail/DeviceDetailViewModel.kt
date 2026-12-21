@@ -217,10 +217,10 @@ class DeviceDetailViewModel(
                     is NetworkResult.Success -> {
                         val result = res.data
                         val base = rawDevice
-                        if (base != null && (result.reportedEnvironment != null || result.reportedSecurity != null)) {
-                            val reportedRaw = result.responsePayload.filterKeys {
-                                it !in setOf("success", "reason", "method", "status", "command_id", "error")
-                            }
+                        val reportedRaw = result.responsePayload.filterKeys {
+                            it !in setOf("success", "reason", "method", "status", "command_id", "error")
+                        }
+                        if (base != null && (result.reportedEnvironment != null || result.reportedSecurity != null || reportedRaw.isNotEmpty())) {
                             val updated = base.applyLiveTelemetry(
                                 LiveTelemetryEvent(
                                     eventType = "RPC_RESPONSE",
@@ -236,6 +236,8 @@ class DeviceDetailViewModel(
                             )
                             rawDevice = updated
                             _uiState.update { it.copy(device = deviceRepository.effectiveDevice(updated)) }
+                        } else if (result.status == RpcCommandStatus.APPLIED) {
+                            pollLatestTelemetryOrDetail()
                         }
                         val latency = result.latencyMs?.let { " ($it ms)" }.orEmpty()
                         val msg = when (result.status) {
