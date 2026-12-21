@@ -88,13 +88,18 @@ StepOutcome SecurityController::updateDoorInput(bool raw_door_open, uint32_t now
 
 StepOutcome SecurityController::updateMotionInput(bool pir_high) {
     StepOutcome outcome = makeOutcome(TriggerSource::PIR);
+    if (state_.mode == SecurityMode::HOME) {
+        state_.motion_detected = false;
+        outcome.state = state_;
+        return outcome;
+    }
+
     const bool previous = state_.motion_detected;
     state_.motion_detected = pir_high;
 
     if (!previous && pir_high) {
         outcome.motion_rising_edge = true;
-        if (config_.pir_triggers_alarm_in_away && state_.mode == SecurityMode::AWAY &&
-            !state_.alarm_on) {
+        if (config_.pir_triggers_alarm_in_away && !state_.alarm_on) {
             state_.alarm_on = true;
             outcome.alarm_triggered = true;
             outcome.trigger_source = TriggerSource::EDGE_RULE;
@@ -155,6 +160,7 @@ CommandResult SecurityController::setMode(SecurityMode new_mode, TriggerSource s
     }
 
     if (new_mode == SecurityMode::HOME) {
+        state_.motion_detected = false;
         if (state_.alarm_on) {
             state_.alarm_on = false;
             outcome.alarm_cleared = true;
