@@ -150,7 +150,7 @@ public:
     // Samples door reed switch with non-blocking debounce; triggers alarm in AWAY on valid open.
     StepOutcome updateDoorInput(bool raw_door_open, uint32_t now_ms);
 
-    // Samples PIR sensor; emits motion_rising_edge once per LOW->HIGH transition.
+    // Samples PIR sensor in AWAY; in HOME keeps motion_detected=false and suppresses events.
     StepOutcome updateMotionInput(bool pir_high);
 
     // Evaluates optional physical Home/Away switch according to decoupled SwitchArbitrationMode.
