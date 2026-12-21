@@ -1,7 +1,8 @@
 package vn.edu.hust.smarthome.dto.rpc;
 
 import lombok.Builder;
-import vn.edu.hust.smarthome.dto.manifest.RpcManifest;
+
+import java.util.Map;
 
 @Builder
 public record DeviceRpcSupportResponse(
@@ -11,6 +12,6 @@ public record DeviceRpcSupportResponse(
         String firmwareTitle,
         String firmwareVersion,
         String manifestHash,
-        RpcManifest rpcSchema
+        Map<String, Object> rpcSchema
 ) {
 }

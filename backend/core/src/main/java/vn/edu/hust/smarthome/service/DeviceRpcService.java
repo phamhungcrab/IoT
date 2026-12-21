@@ -29,6 +29,7 @@ import vn.edu.hust.smarthome.service.ThingsboardGateway.TbRpcCommand;
 import vn.edu.hust.smarthome.service.ThingsboardGateway.TbRpcResult;
 import vn.edu.hust.smarthome.utils.RedisCacheResolver;
 import vn.edu.hust.smarthome.utils.RpcCommandValidator;
+import vn.edu.hust.smarthome.utils.RpcManifestParser;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -66,7 +67,7 @@ public class DeviceRpcService {
         DeviceEntity device = findDeviceOrThrow(request.deviceId());
         DeviceRpcSupportResponse support = resolveRpcSupport(device);
 
-        RpcManifest manifest = support.rpcSchema();
+        RpcManifest manifest = RpcManifestParser.parse(support.rpcSchema());
         RpcMethodSpec methodSpec = resolveMethodSpec(manifest, request.method());
 
         if (methodSpec.isInternal()) {
@@ -155,7 +156,7 @@ public class DeviceRpcService {
         TbDeviceFirmwareSchema schema = thingsboardGateway.getDeviceRpcSchema(
                 device.getTbDeviceId(), tbProfileType, reportedVersion, reportedTitle
         );
-        if (schema == null || schema.rpcSchema() == null) {
+        if (schema == null || schema.rpcSchema() == null || schema.rpcSchema().isEmpty()) {
             throw new ResourceNotFoundException("rpc.error.schema_not_found", device.getId());
         }
 

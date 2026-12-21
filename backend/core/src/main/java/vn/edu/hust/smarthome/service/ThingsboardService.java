@@ -12,7 +12,6 @@ import tools.jackson.databind.json.JsonMapper;
 import vn.edu.hust.smarthome.common.api.exception.BadRequestException;
 import vn.edu.hust.smarthome.common.api.exception.DuplicateResourceException;
 import vn.edu.hust.smarthome.config.SmarthomeProperties;
-import vn.edu.hust.smarthome.dto.manifest.RpcManifest;
 import vn.edu.hust.smarthome.exception.ThingsboardApiException;
 import vn.edu.hust.smarthome.utils.RpcManifestParser;
 
@@ -514,21 +513,25 @@ public class ThingsboardService implements ThingsboardGateway {
         }
 
         return Optional.ofNullable(attrMap.get("rpc_schema"))
-                .map(RpcManifestParser::parse)
-                .map(manifest -> {
-                    Optional<RpcManifest.IdentitySpec> identity = Optional.ofNullable(manifest.identity());
+                .map(RpcManifestParser::parseToMap)
+                .filter(schemaMap -> !schemaMap.isEmpty())
+                .map(schemaMap -> {
+                    @SuppressWarnings("unchecked")
+                    Optional<Map<?, ?>> identity = Optional.ofNullable(schemaMap.get("identity"))
+                            .filter(Map.class::isInstance)
+                            .map(Map.class::cast);
 
                     String manifestHash = Optional.ofNullable(attrMap.get("manifest_hash"))
                             .map(String::valueOf)
                             .orElse(null);
 
                     String resolvedTitle = Optional.ofNullable(firmwareTitle)
-                            .or(() -> identity.map(RpcManifest.IdentitySpec::firmwareTitle))
+                            .or(() -> identity.map(id -> id.get("firmware_title")).map(String::valueOf))
                             .orElse(null);
 
                     String resolvedVersion = Optional.ofNullable(firmwareVersion)
                             .or(() -> Optional.ofNullable(attrMap.get("firmware_version")).map(String::valueOf))
-                            .or(() -> identity.map(RpcManifest.IdentitySpec::firmwareVersion))
+                            .or(() -> identity.map(id -> id.get("firmware_version")).map(String::valueOf))
                             .orElse(null);
 
                     return new TbDeviceFirmwareSchema(
@@ -536,7 +539,7 @@ public class ThingsboardService implements ThingsboardGateway {
                             resolvedTitle,
                             resolvedVersion,
                             manifestHash,
-                            manifest
+                            schemaMap
                     );
                 })
                 .orElse(null);

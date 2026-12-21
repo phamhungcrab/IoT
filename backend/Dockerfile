@@ -10,8 +10,6 @@ COPY pki-cli ./pki-cli
 
 RUN chmod +x gradlew
 
-RUN ./gradlew :services:user-service:dependencies --no-daemon --no-watch-fs
-
 RUN ./gradlew :core:bootJar --no-daemon
 
 FROM eclipse-temurin:21-jre

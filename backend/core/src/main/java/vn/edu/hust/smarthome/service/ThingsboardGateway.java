@@ -1,7 +1,5 @@
 package vn.edu.hust.smarthome.service;
 
-import vn.edu.hust.smarthome.dto.manifest.RpcManifest;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -84,7 +82,7 @@ public interface ThingsboardGateway {
             String firmwareTitle,
             String firmwareVersion,
             String manifestHash,
-            RpcManifest rpcSchema
+            Map<String, Object> rpcSchema
     ) {
     }
 
