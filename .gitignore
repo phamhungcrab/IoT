@@ -62,6 +62,8 @@ Thumbs.db
 # Local AI Team controller metadata and instructions
 /.ai-team/
 /AGENTS.md
+.gradle/
+**/build/
 
 # Firmware unit tests (kept locally, not tracked in Git)
 firmware/*/test/

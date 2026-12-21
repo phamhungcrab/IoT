@@ -17,6 +17,11 @@ public abstract class LocalizedRuntimeException extends RuntimeException {
         this.args = (args != null && args.length > 0) ? args : null;
     }
 
+    protected LocalizedRuntimeException(String messageOrKey, Throwable cause, Object... args) {
+        super(messageOrKey, cause);
+        this.args = (args != null && args.length > 0) ? args : null;
+    }
+
     public Object[] getArgs() {
         return args;
     }

@@ -207,6 +207,7 @@ public class DeviceProvisioningService {
                     .deviceType(saved.getDeviceType())
                     .mqttHost(properties.getThingsboard().getMqttHost())
                     .mqttPort(properties.getThingsboard().getMqttPort())
+                    .mqttScheme(properties.getThingsboard().getMqttScheme())
                     .accessToken(tbResult.accessToken())
                     .build();
         } catch (Exception ex) {

@@ -52,8 +52,8 @@ public class UserController {
     @Operation(summary = "Danh sách người dùng có phân trang và lọc (chỉ ROLE_ADMIN)")
     public ResponseEntity<ApiResponse<PageResponse<UserProfileResponse>>> listUsers(
             @AuthenticationPrincipal UserPrincipal currentUser,
-            @RequestParam(required = false) SystemRole systemRole,
-            @RequestParam(required = false) Boolean isActive,
+            @RequestParam(value = "system_role", required = false) SystemRole systemRole,
+            @RequestParam(value = "is_active", required = false) Boolean isActive,
             @RequestParam(required = false) String keyword,
             @PageableDefault(size = 20, sort = "id", direction = Sort.Direction.ASC) Pageable pageable
     ) {

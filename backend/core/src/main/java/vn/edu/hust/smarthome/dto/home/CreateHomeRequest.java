@@ -28,10 +28,6 @@ public class CreateHomeRequest {
     @Size(max = 255)
     private String address;
 
-    @JsonProperty("tb_customer_id")
-    @Size(max = 64)
-    private String tbCustomerId;
-
     @JsonProperty("admin_user_id")
     @NotNull(message = "Admin user ID is required")
     private Long adminUserId;

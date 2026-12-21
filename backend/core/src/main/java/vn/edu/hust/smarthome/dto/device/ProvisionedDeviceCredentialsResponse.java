@@ -36,6 +36,9 @@ public class ProvisionedDeviceCredentialsResponse {
     @JsonProperty("mqtt_port")
     private int mqttPort;
 
+    @JsonProperty("mqtt_scheme")
+    private String mqttScheme;
+
     @JsonProperty("access_token")
     private String accessToken;
 }

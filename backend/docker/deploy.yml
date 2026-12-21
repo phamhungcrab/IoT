@@ -1,0 +1,32 @@
+services:
+  mqtt-websocket-proxy:
+    image: python:3.12-slim
+    container_name: mqtt-websocket-proxy
+    command: >
+      sh -c "pip install websockify &&
+            websockify 0.0.0.0:8081 thingsboard-ce:1883"
+    ports:
+      - "8081:8081"
+    networks:
+      - thingsboard-net
+    restart: unless-stopped
+
+  cloudflared:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:latest
+    container_name: smarthome-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    networks:
+      - smarthome-net
+      - thingsboard-net
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  smarthome-net:
+    name: smarthome-net
+    driver: bridge
