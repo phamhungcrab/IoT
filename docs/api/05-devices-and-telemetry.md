@@ -16,27 +16,27 @@
 
 ### `DeviceResponse`
 
-| Trường | Kiểu OpenAPI | Mô tả |
-| :--- | :--- | :--- |
-| `id` | `string` (UUID) | ID thiết bị trong hệ thống SmartHome |
-| `home_id` | `integer` (`int64`) | ID ngôi nhà sở hữu |
-| `room_id` | `integer` (`int64`) \| `null` | ID phòng đặt thiết bị |
-| `room_name` | `string \| null` | Tên phòng đặt thiết bị |
-| `name` | `string` | Tên hiển thị thiết bị |
-| `tb_device_id` | `string` (UUID) | ID thiết bị trên ThingsBoard CE |
-| `tb_device_name` | `string` | Tên thiết bị trên ThingsBoard CE |
-| `serial_number` | `string` | Số serial phần cứng (từ Subject CN chứng chỉ X.509) |
-| `model_code` | `string` | Mã dòng thiết bị (`ENV_NODE_V1`, `SEC_NODE_V1`, `SMART_SWITCH_1CH`, `TEST`) |
-| `cert_serial_number` | `string` | Số serial chứng chỉ X.509 đang gắn |
-| `device_type` | `DeviceType` | `ENVIRONMENT`, `SECURITY`, `SWITCH`, `TEST`, `OTHER` |
-| `connection_status` | `ConnectionStatus` | `ONLINE` hoặc `OFFLINE` |
-| `client_attributes` | `object` | Snapshot client attributes gần nhất |
-| `latest_telemetry` | `object` | Snapshot telemetry mới nhất |
-| `last_telemetry_ts` | `string \| null` (`date-time`) | Thời điểm telemetry gần nhất (UTC ISO-8601) |
-| `last_seen_at` | `string \| null` (`date-time`) | Thời điểm thiết bị hoạt động gần nhất |
-| `provisioned_at` | `string \| null` (`date-time`) | Thời điểm provision X.509 |
-| `created_at` | `string` (`date-time`) | Thời điểm tạo bản ghi |
-| `updated_at` | `string` (`date-time`) | Thời điểm cập nhật bản ghi |
+| Trường               | Kiểu OpenAPI                   | Mô tả                                                                       |
+| :------------------- | :----------------------------- | :-------------------------------------------------------------------------- |
+| `id`                 | `string` (UUID)                | ID thiết bị trong hệ thống SmartHome                                        |
+| `home_id`            | `integer` (`int64`)            | ID ngôi nhà sở hữu                                                          |
+| `room_id`            | `integer` (`int64`) \| `null`  | ID phòng đặt thiết bị                                                       |
+| `room_name`          | `string \| null`               | Tên phòng đặt thiết bị                                                      |
+| `name`               | `string`                       | Tên hiển thị thiết bị                                                       |
+| `tb_device_id`       | `string` (UUID)                | ID thiết bị trên ThingsBoard CE                                             |
+| `tb_device_name`     | `string`                       | Tên thiết bị trên ThingsBoard CE                                            |
+| `serial_number`      | `string`                       | Số serial phần cứng (từ Subject CN chứng chỉ X.509)                         |
+| `model_code`         | `string`                       | Mã dòng thiết bị (`ENV_NODE_V1`, `SEC_NODE_V1`, `SMART_SWITCH_1CH`, `TEST`) |
+| `cert_serial_number` | `string`                       | Số serial chứng chỉ X.509 đang gắn                                          |
+| `device_type`        | `DeviceType`                   | `ENVIRONMENT`, `SECURITY`, `SWITCH`, `TEST`, `OTHER`                        |
+| `connection_status`  | `ConnectionStatus`             | `ONLINE` hoặc `OFFLINE`                                                     |
+| `client_attributes`  | `object`                       | Snapshot client attributes gần nhất                                         |
+| `latest_telemetry`   | `object`                       | Snapshot telemetry mới nhất                                                 |
+| `last_telemetry_ts`  | `string \| null` (`date-time`) | Thời điểm telemetry gần nhất (UTC ISO-8601)                                 |
+| `last_seen_at`       | `string \| null` (`date-time`) | Thời điểm thiết bị hoạt động gần nhất                                       |
+| `provisioned_at`     | `string \| null` (`date-time`) | Thời điểm provision X.509                                                   |
+| `created_at`         | `string` (`date-time`)         | Thời điểm tạo bản ghi                                                       |
+| `updated_at`         | `string` (`date-time`)         | Thời điểm cập nhật bản ghi                                                  |
 
 ---
 
@@ -44,25 +44,25 @@
 
 ### 5.1. Danh sách thiết bị
 
-| Thuộc tính | Giá trị |
-| :--- | :--- |
-| `operationId` | `listDevices` |
-| `Endpoint` | `GET /smarthome/api/v1/devices` |
-| `Phân quyền` | `ROLE_ADMIN`; hoặc `ROLE_USER` (nếu có `home_id` thì phải là thành viên thuộc nhà đó) |
-| `Success Status` | `200 OK` (`code: 200`) |
+| Thuộc tính       | Giá trị                                                                               |
+| :--------------- | :------------------------------------------------------------------------------------ |
+| `operationId`    | `listDevices`                                                                         |
+| `Endpoint`       | `GET /smarthome/api/v1/devices`                                                       |
+| `Phân quyền`     | `ROLE_ADMIN`; hoặc `ROLE_USER` (nếu có `home_id` thì phải là thành viên thuộc nhà đó) |
+| `Success Status` | `200 OK` (`code: 200`)                                                                |
 
 **Query Parameters:**
 
-| Tên tham số | Kiểu OpenAPI | Bắt buộc | Mặc định | Mô tả |
-| :--- | :--- | :---: | :--- | :--- |
-| `home_id` | `integer` (`int64`) | Không | — | Lọc theo ngôi nhà |
-| `room_id` | `integer` (`int64`) | Không | — | Lọc theo phòng |
-| `device_type` | `DeviceType` | Không | — | `ENVIRONMENT`, `SECURITY`, `SWITCH`, `TEST`, `OTHER` |
-| `connection_status` | `ConnectionStatus` | Không | — | `ONLINE`, `OFFLINE` |
-| `keyword` | `string` | Không | — | Tìm theo tên, serial number hoặc model |
-| `page` | `integer` (`int32`) | Không | `0` | Chỉ số trang |
-| `size` | `integer` (`int32`) | Không | `20` | Kích thước trang |
-| `sort` | `string` | Không | `id,asc` | Trường & chiều sắp xếp |
+| Tên tham số         | Kiểu OpenAPI        | Bắt buộc | Mặc định | Mô tả                                                |
+| :------------------ | :------------------ | :------: | :------- | :--------------------------------------------------- |
+| `home_id`           | `integer` (`int64`) |  Không   | —        | Lọc theo ngôi nhà                                    |
+| `room_id`           | `integer` (`int64`) |  Không   | —        | Lọc theo phòng                                       |
+| `device_type`       | `DeviceType`        |  Không   | —        | `ENVIRONMENT`, `SECURITY`, `SWITCH`, `TEST`, `OTHER` |
+| `connection_status` | `ConnectionStatus`  |  Không   | —        | `ONLINE`, `OFFLINE`                                  |
+| `keyword`           | `string`            |  Không   | —        | Tìm theo tên, serial number hoặc model               |
+| `page`              | `integer` (`int32`) |  Không   | `0`      | Chỉ số trang                                         |
+| `size`              | `integer` (`int32`) |  Không   | `20`     | Kích thước trang                                     |
+| `sort`              | `string`            |  Không   | `id,asc` | Trường & chiều sắp xếp                               |
 
 **Response thành công (`200 OK`):** `data`: `PageResponse<DeviceResponse>`.
 
@@ -111,12 +111,12 @@
 
 ### 5.2. Chi tiết thiết bị
 
-| Thuộc tính | Giá trị |
-| :--- | :--- |
-| `operationId` | `getDevice` |
-| `Endpoint` | `GET /smarthome/api/v1/devices/{deviceId}` |
-| `Phân quyền` | `ROLE_ADMIN` hoặc thành viên thuộc nhà chứa thiết bị (`@homePerm.canAccessDevice`) |
-| `Success Status` | `200 OK` (`code: 200`) |
+| Thuộc tính       | Giá trị                                                                            |
+| :--------------- | :--------------------------------------------------------------------------------- |
+| `operationId`    | `getDevice`                                                                        |
+| `Endpoint`       | `GET /smarthome/api/v1/devices/{deviceId}`                                         |
+| `Phân quyền`     | `ROLE_ADMIN` hoặc thành viên thuộc nhà chứa thiết bị (`@homePerm.canAccessDevice`) |
+| `Success Status` | `200 OK` (`code: 200`)                                                             |
 
 **Path Parameters:** `deviceId` (`string`, bắt buộc).
 
@@ -128,20 +128,20 @@
 
 ### 5.3. Cập nhật toàn phần thiết bị
 
-| Thuộc tính | Giá trị |
-| :--- | :--- |
-| `operationId` | `updateDevice` |
-| `Endpoint` | `PUT /smarthome/api/v1/devices/{deviceId}` |
-| `Phân quyền` | `ROLE_ADMIN` hoặc Home `ADMIN` của nhà chứa thiết bị (`@homePerm.canManageDevice`) |
-| `Content-Type` | `application/json` |
-| `Success Status` | `200 OK` (`code: 200`) |
+| Thuộc tính       | Giá trị                                                                            |
+| :--------------- | :--------------------------------------------------------------------------------- |
+| `operationId`    | `updateDevice`                                                                     |
+| `Endpoint`       | `PUT /smarthome/api/v1/devices/{deviceId}`                                         |
+| `Phân quyền`     | `ROLE_ADMIN` hoặc Home `ADMIN` của nhà chứa thiết bị (`@homePerm.canManageDevice`) |
+| `Content-Type`   | `application/json`                                                                 |
+| `Success Status` | `200 OK` (`code: 200`)                                                             |
 
 **Request Body (`UpdateDeviceRequest`):**
 
-| Trường | Kiểu OpenAPI | Bắt buộc | Ràng buộc | Mô tả |
-| :--- | :--- | :---: | :--- | :--- |
-| `name` | `string` | Có | `NotBlank`, max `120` | Tên thiết bị mới |
-| `room_id` | `integer` (`int64`) | Không | Phải thuộc cùng nhà | ID phòng đặt thiết bị (`null` để bỏ gán phòng) |
+| Trường    | Kiểu OpenAPI        | Bắt buộc | Ràng buộc             | Mô tả                                          |
+| :-------- | :------------------ | :------: | :-------------------- | :--------------------------------------------- |
+| `name`    | `string`            |    Có    | `NotBlank`, max `120` | Tên thiết bị mới                               |
+| `room_id` | `integer` (`int64`) |  Không   | Phải thuộc cùng nhà   | ID phòng đặt thiết bị (`null` để bỏ gán phòng) |
 
 **Ví dụ Request:**
 
@@ -160,21 +160,21 @@
 
 ### 5.4. Cập nhật từng phần thiết bị
 
-| Thuộc tính | Giá trị |
-| :--- | :--- |
-| `operationId` | `patchDevice` |
-| `Endpoint` | `PATCH /smarthome/api/v1/devices/{deviceId}` |
-| `Phân quyền` | `ROLE_ADMIN` hoặc Home `ADMIN` |
-| `Content-Type` | `application/json` |
-| `Success Status` | `200 OK` (`code: 200`) |
+| Thuộc tính       | Giá trị                                      |
+| :--------------- | :------------------------------------------- |
+| `operationId`    | `patchDevice`                                |
+| `Endpoint`       | `PATCH /smarthome/api/v1/devices/{deviceId}` |
+| `Phân quyền`     | `ROLE_ADMIN` hoặc Home `ADMIN`               |
+| `Content-Type`   | `application/json`                           |
+| `Success Status` | `200 OK` (`code: 200`)                       |
 
 **Request Body (`PatchDeviceRequest`):**
 
-| Trường | Kiểu OpenAPI | Bắt buộc | Ràng buộc | Mô tả |
-| :--- | :--- | :---: | :--- | :--- |
-| `name` | `string` | Không | `1..120` | Tên mới của thiết bị |
-| `room_id` | `integer` (`int64`) | Không | Phải thuộc cùng nhà | Phòng mới |
-| `clear_room` | `boolean` | Không | — | Đặt `true` để gỡ thiết bị khỏi phòng (`room_id = null`) |
+| Trường       | Kiểu OpenAPI        | Bắt buộc | Ràng buộc           | Mô tả                                                   |
+| :----------- | :------------------ | :------: | :------------------ | :------------------------------------------------------ |
+| `name`       | `string`            |  Không   | `1..120`            | Tên mới của thiết bị                                    |
+| `room_id`    | `integer` (`int64`) |  Không   | Phải thuộc cùng nhà | Phòng mới                                               |
+| `clear_room` | `boolean`           |  Không   | —                   | Đặt `true` để gỡ thiết bị khỏi phòng (`room_id = null`) |
 
 **Ví dụ Request:**
 
@@ -192,12 +192,12 @@
 
 ### 5.5. Xoay vòng ThingsBoard `ACCESS_TOKEN`
 
-| Thuộc tính | Giá trị |
-| :--- | :--- |
-| `operationId` | `rotateDeviceToken` |
-| `Endpoint` | `POST /smarthome/api/v1/devices/{deviceId}/rotate-token` |
-| `Phân quyền` | `ROLE_ADMIN` hoặc Home `ADMIN` |
-| `Success Status` | `200 OK` (`code: 200`) |
+| Thuộc tính       | Giá trị                                                  |
+| :--------------- | :------------------------------------------------------- |
+| `operationId`    | `rotateDeviceToken`                                      |
+| `Endpoint`       | `POST /smarthome/api/v1/devices/{deviceId}/rotate-token` |
+| `Phân quyền`     | `ROLE_ADMIN` hoặc Home `ADMIN`                           |
+| `Success Status` | `200 OK` (`code: 200`)                                   |
 
 **Mô tả nghiệp vụ:** Thu hồi `ACCESS_TOKEN` cũ và sinh token mới trên ThingsBoard CE cho thiết bị (dùng khi nghi lộ khóa MQTT). Từ chối nếu chứng chỉ X.509 của thiết bị đã bị thu hồi trong CRL.
 
@@ -226,12 +226,12 @@
 
 ### 5.6. Unbind thiết bị khỏi nhà
 
-| Thuộc tính | Giá trị |
-| :--- | :--- |
-| `operationId` | `deleteDevice` |
-| `Endpoint` | `DELETE /smarthome/api/v1/devices/{deviceId}` |
-| `Phân quyền` | `ROLE_ADMIN` hoặc Home `ADMIN` |
-| `Success Status` | `200 OK` (`code: 200`) |
+| Thuộc tính       | Giá trị                                       |
+| :--------------- | :-------------------------------------------- |
+| `operationId`    | `deleteDevice`                                |
+| `Endpoint`       | `DELETE /smarthome/api/v1/devices/{deviceId}` |
+| `Phân quyền`     | `ROLE_ADMIN` hoặc Home `ADMIN`                |
+| `Success Status` | `200 OK` (`code: 200`)                        |
 
 **Mô tả nghiệp vụ:** Gỡ thiết bị khỏi ngôi nhà và thu hồi `ACCESS_TOKEN` trên ThingsBoard CE.
 
@@ -255,26 +255,26 @@
 
 ### 5.7. Lấy lịch sử Telemetry
 
-| Thuộc tính | Giá trị |
-| :--- | :--- |
-| `operationId` | `getTelemetryHistory` |
-| `Endpoint` | `GET /smarthome/api/v1/devices/{deviceId}/telemetry/history` |
-| `Phân quyền` | `ROLE_ADMIN` hoặc thành viên thuộc nhà chứa thiết bị |
-| `Success Status` | `200 OK` (`code: 200`) |
+| Thuộc tính       | Giá trị                                                      |
+| :--------------- | :----------------------------------------------------------- |
+| `operationId`    | `getTelemetryHistory`                                        |
+| `Endpoint`       | `GET /smarthome/api/v1/devices/{deviceId}/telemetry/history` |
+| `Phân quyền`     | `ROLE_ADMIN` hoặc thành viên thuộc nhà chứa thiết bị         |
+| `Success Status` | `200 OK` (`code: 200`)                                       |
 
 **Mô tả nghiệp vụ:** Truy vấn dữ liệu time-series lịch sử trực tiếp từ ThingsBoard CE REST API (có cache Redis TTL `15s`).
 
 **Path & Query Parameters:**
 
-| Vị trí | Tên | Kiểu OpenAPI | Bắt buộc | Mặc định | Mô tả |
-| :--- | :--- | :--- | :---: | :--- | :--- |
-| Path | `deviceId` | `string` | Có | — | ID thiết bị SmartHome |
-| Query | `keys` | `string` | Không | tất cả | Danh sách key cách nhau dấu phẩy (vd: `temperature_c,humidity_pct`) |
-| Query | `start_ts` | `string` (`date-time`) | **Có** | — | Mốc bắt đầu UTC ISO-8601 (`start_ts < end_ts`) |
-| Query | `end_ts` | `string` (`date-time`) | **Có** | — | Mốc kết thúc UTC ISO-8601 |
-| Query | `interval_ms` | `integer` (`int64`) | Không | — | Độ rộng bucket (ms), dùng khi `agg != NONE` |
-| Query | `agg` | `string` | Không | `NONE` | `NONE`, `MIN`, `MAX`, `AVG`, `SUM`, `COUNT` |
-| Query | `limit` | `integer` (`int32`) | Không | `500` | Số điểm tối đa khi `agg = NONE` (max `1000`) |
+| Vị trí | Tên           | Kiểu OpenAPI                  | Bắt buộc | Mặc định | Mô tả                                                               |
+| :----- | :------------ | :---------------------------- | :------: | :------- | :------------------------------------------------------------------ |
+| Path   | `deviceId`    | `string`                      |    Có    | —        | ID thiết bị SmartHome                                               |
+| Query  | `keys`        | `string`                      |  Không   | tất cả   | Danh sách key cách nhau dấu phẩy (vd: `temperature_c,humidity_pct`) |
+| Query  | `start_ts`    | `string` (`offset-date-time`) |  **Có**  | —        | Mốc bắt đầu UTC ISO-8601, có thể có offset (`start_ts < end_ts`)    |
+| Query  | `end_ts`      | `string` (`offset-date-time`) |  **Có**  | —        | Mốc kết thúc UTC ISO-8601, có thể có offset                         |
+| Query  | `interval_ms` | `integer` (`int64`)           |  Không   | —        | Độ rộng bucket (ms), dùng khi `agg != NONE`                         |
+| Query  | `agg`         | `string`                      |  Không   | `NONE`   | `NONE`, `MIN`, `MAX`, `AVG`, `SUM`, `COUNT`                         |
+| Query  | `limit`       | `integer` (`int32`)           |  Không   | `500`    | Số điểm tối đa khi `agg = NONE` (max `1000`)                        |
 
 **Ví dụ Request:**
 `GET /smarthome/api/v1/devices/550e8400-e29b-41d4-a716-446655440000/telemetry/history?keys=temperature_c&start_ts=2026-12-19T00:00:00Z&end_ts=2026-12-20T00:00:00Z&agg=AVG&interval_ms=60000`
@@ -310,20 +310,20 @@
 
 ### 5.8. Lấy Telemetry mới nhất
 
-| Thuộc tính | Giá trị |
-| :--- | :--- |
-| `operationId` | `getLatestTelemetry` |
-| `Endpoint` | `GET /smarthome/api/v1/devices/{deviceId}/telemetry/latest` |
-| `Phân quyền` | `ROLE_ADMIN` hoặc thành viên thuộc nhà chứa thiết bị |
-| `Success Status` | `200 OK` (`code: 200`) |
+| Thuộc tính       | Giá trị                                                     |
+| :--------------- | :---------------------------------------------------------- |
+| `operationId`    | `getLatestTelemetry`                                        |
+| `Endpoint`       | `GET /smarthome/api/v1/devices/{deviceId}/telemetry/latest` |
+| `Phân quyền`     | `ROLE_ADMIN` hoặc thành viên thuộc nhà chứa thiết bị        |
+| `Success Status` | `200 OK` (`code: 200`)                                      |
 
 **Path & Query Parameters:**
 
-| Vị trí | Tên | Kiểu OpenAPI | Bắt buộc | Mặc định | Mô tả |
-| :--- | :--- | :--- | :---: | :--- | :--- |
-| Path | `deviceId` | `string` | Có | — | ID thiết bị SmartHome |
-| Query | `keys` | `string` | Không | tất cả | Danh sách key cách nhau dấu phẩy |
-| Query | `refresh` | `boolean` | Không | `false` | `false`: đọc nhanh `device_latest_state` (`source=LOCAL_READ_MODEL`); `true`: gọi trực tiếp ThingsBoard REST API (`source=THINGSBOARD_API`) |
+| Vị trí | Tên        | Kiểu OpenAPI | Bắt buộc | Mặc định | Mô tả                                                                                                                                       |
+| :----- | :--------- | :----------- | :------: | :------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
+| Path   | `deviceId` | `string`     |    Có    | —        | ID thiết bị SmartHome                                                                                                                       |
+| Query  | `keys`     | `string`     |  Không   | tất cả   | Danh sách key cách nhau dấu phẩy                                                                                                            |
+| Query  | `refresh`  | `boolean`    |  Không   | `false`  | `false`: đọc nhanh `device_latest_state` (`source=LOCAL_READ_MODEL`); `true`: gọi trực tiếp ThingsBoard REST API (`source=THINGSBOARD_API`) |
 
 **Response thành công (`200 OK`):** `data`: `DeviceLatestTelemetryResponse`.
 
@@ -351,22 +351,22 @@
 
 ### 5.9. Lấy Attributes thiết bị từ ThingsBoard
 
-| Thuộc tính | Giá trị |
-| :--- | :--- |
-| `operationId` | `getDeviceAttributes` |
-| `Endpoint` | `GET /smarthome/api/v1/devices/{deviceId}/attributes` |
-| `Phân quyền` | `ROLE_ADMIN` hoặc thành viên thuộc nhà chứa thiết bị |
-| `Success Status` | `200 OK` (`code: 200`) |
+| Thuộc tính       | Giá trị                                               |
+| :--------------- | :---------------------------------------------------- |
+| `operationId`    | `getDeviceAttributes`                                 |
+| `Endpoint`       | `GET /smarthome/api/v1/devices/{deviceId}/attributes` |
+| `Phân quyền`     | `ROLE_ADMIN` hoặc thành viên thuộc nhà chứa thiết bị  |
+| `Success Status` | `200 OK` (`code: 200`)                                |
 
 **Mô tả nghiệp vụ:** Lấy thuộc tính thiết bị trên ThingsBoard CE theo scope (có cache Redis TTL `30s`).
 
 **Path & Query Parameters:**
 
-| Vị trí | Tên | Kiểu OpenAPI | Bắt buộc | Mặc định | Mô tả |
-| :--- | :--- | :--- | :---: | :--- | :--- |
-| Path | `deviceId` | `string` | Có | — | ID thiết bị SmartHome |
-| Query | `scope` | `string` | Không | `CLIENT_SCOPE` | `CLIENT_SCOPE`, `SERVER_SCOPE`, hoặc `SHARED_SCOPE` |
-| Query | `keys` | `string` | Không | tất cả | Danh sách key cách nhau dấu phẩy |
+| Vị trí | Tên         | Kiểu OpenAPI | Bắt buộc | Mặc định       | Mô tả                                               |
+| :----- | :---------- | :----------- | :------: | :------------- | :-------------------------------------------------- |
+| Path   | `device_id` | `string`     |    Có    | —              | ID thiết bị SmartHome                               |
+| Query  | `scope`     | `string`     |  Không   | `CLIENT_SCOPE` | `CLIENT_SCOPE`, `SERVER_SCOPE`, hoặc `SHARED_SCOPE` |
+| Query  | `keys`      | `string`     |  Không   | tất cả         | Danh sách key cách nhau dấu phẩy                    |
 
 **Response thành công (`200 OK`):** `data`: `DeviceAttributesResponse`.
 

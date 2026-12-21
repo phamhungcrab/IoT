@@ -40,6 +40,7 @@ import vn.edu.hust.smarthome.service.DeviceService;
 import vn.edu.hust.smarthome.service.TelemetryQueryService;
 
 import java.time.Instant;
+import java.time.OffsetDateTime;
 
 @RestController
 @RequestMapping("/smarthome/api/v1/devices")
@@ -122,14 +123,14 @@ public class DeviceController {
     public ResponseEntity<ApiResponse<TelemetryHistoryResponse>> getTelemetryHistory(
             @PathVariable String deviceId,
             @RequestParam(required = false) String keys,
-            @RequestParam("start_ts") Instant startTs,
-            @RequestParam("end_ts") Instant endTs,
+            @RequestParam("start_ts") OffsetDateTime startTs,
+            @RequestParam("end_ts") OffsetDateTime endTs,
             @RequestParam(value = "interval_ms", required = false) Long intervalMs,
             @RequestParam(required = false, defaultValue = "NONE") String agg,
             @RequestParam(required = false) Integer limit
     ) {
         TelemetryHistoryResponse response = telemetryQueryService.getTelemetryHistory(
-                deviceId, keys, startTs, endTs, intervalMs, agg, limit
+                deviceId, keys, startTs.toInstant(), endTs.toInstant(), intervalMs, agg, limit
         );
         return ResponseEntity.ok(ApiResponse.success(I18nMessages.msg("common.get_info_success"), response));
     }
