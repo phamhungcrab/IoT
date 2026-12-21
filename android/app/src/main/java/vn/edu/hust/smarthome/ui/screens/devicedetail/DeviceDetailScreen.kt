@@ -1,7 +1,6 @@
 package vn.edu.hust.smarthome.ui.screens.devicedetail
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,7 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Air
@@ -71,11 +73,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
 import java.util.Locale
 import vn.edu.hust.smarthome.R
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
@@ -127,11 +130,12 @@ fun DeviceDetailScreen(
         }
     }
 
-    LaunchedEffect(uiState.snackbarMessage) {
-        val msg = uiState.snackbarMessage
-        if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeSnackbar()
+    LaunchedEffect(uiState.snackbarNotice?.id) {
+        val notice = uiState.snackbarNotice ?: return@LaunchedEffect
+        try {
+            snackbarHostState.showSnackbar(notice.message)
+        } finally {
+            viewModel.consumeSnackbar(notice.id)
         }
     }
 
@@ -160,15 +164,17 @@ fun DeviceDetailScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val roomSubtitle = uiState.device?.roomName?.takeIf { it.isNotBlank() }
-                            ?: "Chưa xếp phòng"
-                        Text(
-                            text = roomSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        uiState.device?.let { loaded ->
+                            val roomSubtitle = loaded.roomName?.takeIf { it.isNotBlank() }
+                                ?: "Chưa xếp phòng"
+                            Text(
+                                text = roomSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 },
                 actions = {
@@ -191,17 +197,26 @@ fun DeviceDetailScreen(
                         },
                         modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                     )
+                    val isRefreshingExisting = uiState.isLoading && uiState.device != null
                     IconButton(
-                        onClick = { viewModel.refreshDeviceDetail(silent = false) },
+                        onClick = { viewModel.refreshAll() },
+                        enabled = !isRefreshingExisting,
                         modifier = Modifier.defaultMinSize(
                             minWidth = SpacingTokens.TouchMin,
                             minHeight = SpacingTokens.TouchMin
                         )
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Tải lại thông tin thiết bị"
-                        )
+                        if (isRefreshingExisting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Tải lại thông tin thiết bị"
+                            )
+                        }
                     }
                 }
             )
@@ -255,11 +270,7 @@ fun DeviceDetailScreen(
                                 autoRefreshEnabled = uiState.autoPollEnabled
                             )
                             TextButton(
-                                onClick = {
-                                    viewModel.refreshDeviceDetail(silent = false)
-                                    viewModel.loadTelemetryHistory()
-                                    viewModel.loadDeviceAttributes()
-                                },
+                                onClick = { viewModel.refreshAll() },
                                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                             ) {
                                 Text("Đồng bộ tất cả")
@@ -308,7 +319,8 @@ fun DeviceDetailScreen(
                                 device = device,
                                 canControlEnvironment = uiState.canControlEnvironment,
                                 canControlSecurity = uiState.canControlSecurityAndManage,
-                                pendingReason = if (uiState.isLoadingRpc) "Đang tải cấu hình điều khiển…" else uiState.rpcUnavailableReason,
+                                isLoading = uiState.isLoadingRpc,
+                                pendingReason = if (uiState.isLoadingRpc) "Đang tải bảng điều khiển…" else uiState.rpcUnavailableReason,
                                 onRetry = if (uiState.isLoadingRpc) null else viewModel::loadRpcSupport
                             )
                         }
@@ -357,10 +369,10 @@ fun DeviceDetailScreen(
             onDismissRequest = {
                 if (!uiState.isRotatingToken) viewModel.toggleRotateTokenConfirm(false)
             },
-            title = { Text("Cấp lại mã kết nối thiết bị?") },
+            title = { Text("Tạo mới mã kết nối thiết bị?") },
             text = {
                 Text(
-                    "Mã kết nối cũ của thiết bị sẽ bị thu hồi ngay lập tức. Bạn sẽ cần nạp Mã kết nối mới vào thiết bị để tiếp tục gửi số liệu."
+                    "Mã kết nối cũ sẽ bị vô hiệu hóa ngay lập tức. Bạn cần nạp mã kết nối mới vào thiết bị để tiếp tục hoạt động."
                 )
             },
             confirmButton = {
@@ -376,7 +388,7 @@ fun DeviceDetailScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                     }
-                    Text("Cấp lại mã mới")
+                    Text("Tạo mã mới")
                 }
             },
             dismissButton = {
@@ -393,7 +405,7 @@ fun DeviceDetailScreen(
 
     uiState.rotatedTokenResult?.let { rotated ->
         IssuedDeviceTokenDialog(
-            title = "Đã cấp Mã kết nối mới",
+            title = "Đã tạo mới mã kết nối",
             deviceLabel = uiState.device?.name ?: rotated.deviceId,
             accessToken = rotated.accessToken,
             mqttEndpoint = "${rotated.mqttHost}:${rotated.mqttPort}",
@@ -407,10 +419,10 @@ fun DeviceDetailScreen(
             onDismissRequest = {
                 if (!uiState.isDeletingDevice) viewModel.toggleDeleteDeviceConfirm(false)
             },
-            title = { Text("Gỡ thiết bị khỏi ngôi nhà?") },
+            title = { Text("Gỡ thiết bị khỏi Nhà?") },
             text = {
                 Text(
-                    "Thiết bị \"${uiState.device?.name ?: uiState.deviceId}\" sẽ bị gỡ khỏi ngôi nhà và thu hồi quyền kết nối."
+                    "Thiết bị \"${uiState.device?.name ?: uiState.deviceId}\" sẽ bị gỡ khỏi Nhà và ngắt kết nối khỏi hệ thống."
                 )
             },
             confirmButton = {
@@ -452,6 +464,7 @@ private fun PendingDeviceControlCard(
     device: SmartDevice,
     canControlEnvironment: Boolean,
     canControlSecurity: Boolean,
+    isLoading: Boolean = false,
     pendingReason: String? = null,
     onRetry: (() -> Unit)? = null
 ) {
@@ -470,19 +483,32 @@ private fun PendingDeviceControlCard(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = if (showSecurityViewOnly) Icons.Default.Lock else Icons.Default.Tune,
-                        contentDescription = null,
-                        tint = scheme.primary
-                    )
-                    Text(
-                        text = "Điều khiển thiết bị",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurface
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (showSecurityViewOnly) Icons.Default.Lock else Icons.Default.Tune,
+                            contentDescription = null,
+                            tint = scheme.primary
+                        )
+                        Text(
+                            text = "Điều khiển thiết bị",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurface
+                        )
+                    }
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    }
                 }
                 Text(
                     text = pendingReason ?: stringResource(R.string.ui_control_pending_backend),
@@ -494,7 +520,7 @@ private fun PendingDeviceControlCard(
                         onClick = onRetry,
                         modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                     ) {
-                        Text("Tải lại cấu hình điều khiển")
+                        Text("Tải lại bảng điều khiển")
                     }
                 }
             }
@@ -503,7 +529,7 @@ private fun PendingDeviceControlCard(
                 DeviceType.ENVIRONMENT -> {
                     if (!canControlEnvironment) {
                         Text(
-                            text = "Bạn cần là thành viên ngôi nhà để điều khiển thiết bị này.",
+                            text = "Bạn cần là Thành viên của Nhà để điều khiển thiết bị này.",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -617,7 +643,7 @@ private fun PendingDeviceControlCard(
                     }
 
                     Text(
-                        text = "Mô hình cửa",
+                        text = "Cửa",
                         style = MaterialTheme.typography.labelLarge,
                         color = scheme.onSurfaceVariant
                     )
@@ -671,7 +697,7 @@ private fun PendingDeviceControlCard(
 
                 DeviceType.OTHER, DeviceType.UNKNOWN -> {
                     Text(
-                        text = "Thiết bị sẽ hỗ trợ bảng điều khiển ngay khi máy chủ mở kết nối.",
+                        text = "Thiết bị này hiện chưa có bảng điều khiển khả dụng.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant
                     )
@@ -854,7 +880,7 @@ private fun EnvironmentMetricsContent(telemetry: EnvironmentTelemetry?) {
         icon = Icons.Default.WaterDrop,
         title = "Độ ẩm",
         value = telemetry?.humidityPct?.let {
-            String.format(Locale.US, "%.1f %%", it)
+            String.format(Locale.US, "%.1f%%", it)
         } ?: "--",
         subtitle = if (telemetry?.humidityPct == null) "Chưa có dữ liệu" else null
     )
@@ -940,9 +966,13 @@ private fun SecurityMetricsContent(telemetry: SecurityTelemetry?) {
 
     DetailMetricRow(
         icon = Icons.Default.MeetingRoom,
-        title = "Mô hình cửa",
+        title = "Cửa",
         value = telemetry?.servoAngle?.let { angle ->
-            if (angle <= 5) "Đang đóng (0°)" else "Góc mở $angle°"
+            when {
+                angle <= 0 -> "Đang đóng (0°)"
+                angle <= 5 -> "Đang đóng ($angle°)"
+                else -> "Góc mở $angle°"
+            }
         } ?: "--",
         subtitle = if (telemetry?.servoAngle == null) "Chưa có dữ liệu" else null
     )
@@ -1120,7 +1150,7 @@ private fun ManagementAndInfoCard(
                 device.roomName?.takeIf { it.isNotBlank() } ?: "Chưa xếp phòng"
             )
             if (!device.serialNumber.isNullOrBlank()) {
-                KeyValueRow("Mã Serial", device.serialNumber)
+                KeyValueRow("Số sê-ri", device.serialNumber)
             }
             KeyValueRow("Mã thiết bị", device.id)
             KeyValueRow("Cập nhật gần nhất", formatDateTimeFriendly(lastUpdated))
@@ -1147,7 +1177,7 @@ private fun ManagementAndInfoCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                    Text("Đổi tên & Chuyển phòng")
+                    Text("Đổi tên & chuyển phòng")
                 }
 
                 OutlinedButton(
@@ -1162,7 +1192,7 @@ private fun ManagementAndInfoCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                    Text("Cấp lại mã kết nối")
+                    Text("Tạo mới mã kết nối")
                 }
 
                 TextButton(
@@ -1222,9 +1252,12 @@ private fun RenameAndMoveDeviceDialog(
 ) {
     AlertDialog(
         onDismissRequest = { if (!dialog.isSubmitting) onDismiss() },
-        title = { Text("Đổi tên & Chuyển phòng") },
+        title = { Text("Đổi tên & chuyển phòng") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+            ) {
                 if (dialog.generalError != null) {
                     ErrorStateCard(error = dialog.generalError, canRetry = false)
                 }
@@ -1237,11 +1270,15 @@ private fun RenameAndMoveDeviceDialog(
                     singleLine = true,
                     label = { Text("Tên thiết bị") },
                     isError = dialog.nameError != null,
-                    supportingText = dialog.nameError?.let { m -> { Text(m) } }
+                    supportingText = dialog.nameError?.let { m -> { Text(m) } },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = { if (!dialog.isSubmitting) onSave() }
+                    )
                 )
 
                 Text(
-                    text = "Chọn phòng trong nhà",
+                    text = "Chọn Phòng trong Nhà",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1303,9 +1340,138 @@ private fun RenameAndMoveDeviceDialog(
 
 private fun formatUptime(uptimeMs: Long): String {
     val totalSec = (uptimeMs / 1000L).coerceAtLeast(0L)
+    if (totalSec < 60L) return "$totalSec giây"
+    val days = totalSec / 86_400L
+    val remHours = (totalSec % 86_400L) / 3600L
+    if (days > 0L) return "$days ngày $remHours giờ"
     val hours = totalSec / 3600L
     val mins = (totalSec % 3600L) / 60L
-    return if (hours > 0) "${hours} giờ ${mins} phút" else "${mins} phút"
+    return if (hours > 0L) "$hours giờ $mins phút" else "$mins phút"
+}
+
+private fun TelemetryAttributeScope.friendlyScopeLabel(): String = when (this) {
+    TelemetryAttributeScope.CLIENT_SCOPE -> "Từ thiết bị"
+    TelemetryAttributeScope.SHARED_SCOPE -> "Cấu hình dùng chung"
+    TelemetryAttributeScope.SERVER_SCOPE -> "Từ máy chủ"
+}
+
+private val INTERNAL_TRANSPORT_ATTRIBUTE_KEYS = setOf(
+    "mqtt_protocol",
+    "mqtt_transport",
+    "auth_source"
+)
+
+private fun friendlyAttributeLabel(key: String): String = when (key.trim()) {
+    "firmware_version", "current_fw_version" -> "Phiên bản phần mềm"
+    "current_fw_title" -> "Tên phần mềm"
+    "fw_state" -> "Trạng thái cập nhật"
+    "fw_error" -> "Lỗi cập nhật"
+    "temp_sensor" -> "Cảm biến nhiệt độ"
+    "light_sensor" -> "Cảm biến ánh sáng"
+    "light_on_lux" -> "Ngưỡng bật đèn"
+    "light_off_lux" -> "Ngưỡng tắt đèn"
+    "fan_on_temp_c" -> "Ngưỡng bật quạt"
+    "fan_off_temp_c" -> "Ngưỡng tắt quạt"
+    "thresholds_sync_status" -> "Đồng bộ ngưỡng"
+    "active" -> "Trạng thái kết nối"
+    "lastActivityTime" -> "Hoạt động gần nhất"
+    "lastConnectTime" -> "Kết nối gần nhất"
+    "lastDisconnectTime" -> "Ngắt kết nối gần nhất"
+    "inactivityAlarmTime" -> "Cảnh báo mất kết nối"
+    "inactivityTimeout" -> "Thời gian chờ mất kết nối"
+    "tls_enabled" -> "Kết nối bảo mật"
+    "node_id" -> "Mã nút thiết bị"
+    "role" -> "Vai trò thiết bị"
+    "env" -> "Môi trường chạy"
+    "tb_device_name" -> "Tên định danh thiết bị"
+    "auth_source" -> "Nguồn xác thực"
+    "mqtt_protocol" -> "Giao thức kết nối"
+    "mqtt_transport" -> "Kênh truyền dữ liệu"
+    else -> key.trim().replace('_', ' ')
+}
+
+private fun formatAttributeValue(key: String, raw: String): String {
+    val trimmed = raw.trim()
+    val lower = trimmed.lowercase(Locale.ROOT)
+    when (key.trim()) {
+        "active" -> return when (lower) {
+            "true" -> "Trực tuyến"
+            "false" -> "Ngoại tuyến"
+            else -> trimmed
+        }
+        "tls_enabled" -> return when (lower) {
+            "true" -> "Đã bật"
+            "false" -> "Đã tắt"
+            else -> trimmed
+        }
+        "thresholds_sync_status" -> return when (lower) {
+            "applied" -> "Đã áp dụng"
+            "synced", "ok" -> "Đã đồng bộ"
+            "pending" -> "Đang đồng bộ"
+            "failed", "error" -> "Lỗi đồng bộ"
+            else -> trimmed
+        }
+        "role" -> return when (lower) {
+            "environment", "env" -> "Môi trường"
+            "security", "sec" -> "An ninh"
+            else -> trimmed
+        }
+        "env" -> return when (lower) {
+            "real" -> "Thực tế"
+            "simulation", "sim" -> "Mô phỏng"
+            "dev", "development" -> "Thử nghiệm"
+            "prod", "production" -> "Chính thức"
+            else -> trimmed
+        }
+        "auth_source" -> return when (lower) {
+            "nvs_provisioned" -> "Đã kích hoạt trên thiết bị"
+            "factory" -> "Mặc định nhà sản xuất"
+            else -> trimmed.replace('_', ' ')
+        }
+        "mqtt_protocol" -> return when (lower) {
+            "wss", "tls", "mqtts" -> "Kết nối mã hóa bảo mật"
+            "ws", "tcp" -> "Kết nối tiêu chuẩn"
+            else -> trimmed
+        }
+        "mqtt_transport" -> return when (lower) {
+            "thingsboard_v1" -> "Chuẩn hệ thống v1"
+            else -> trimmed.replace('_', ' ')
+        }
+        "fw_state" -> return when (lower) {
+            "updated" -> "Đã cập nhật"
+            "installed" -> "Đã cài đặt"
+            "idle" -> "Sẵn sàng"
+            "downloading" -> "Đang tải xuống"
+            "verified" -> "Đã xác thực"
+            "failed" -> "Cập nhật thất bại"
+            else -> trimmed
+        }
+        "lastActivityTime", "lastConnectTime", "lastDisconnectTime", "inactivityAlarmTime" -> {
+            val epochMs = trimmed.toLongOrNull()
+            if (epochMs != null && epochMs > 1_000_000_000_000L) {
+                return formatDateTimeFriendly(Instant.ofEpochMilli(epochMs).toString())
+            }
+        }
+        "inactivityTimeout" -> {
+            val ms = trimmed.toLongOrNull()
+            if (ms != null && ms > 0L) {
+                return formatUptime(ms)
+            }
+        }
+        "light_on_lux", "light_off_lux" -> {
+            val v = trimmed.toDoubleOrNull()
+            if (v != null && v.isFinite()) return formatLightLux(v)
+        }
+        "fan_on_temp_c", "fan_off_temp_c" -> {
+            val v = trimmed.toDoubleOrNull()
+            if (v != null && v.isFinite()) return String.format(Locale.US, "%.1f °C", v)
+        }
+    }
+    return when (lower) {
+        "true" -> "Có"
+        "false" -> "Không"
+        else -> trimmed
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1365,15 +1531,26 @@ private fun DeviceScopeAttributesCard(
                     FilterChip(
                         selected = selectedScope == scope,
                         onClick = { onSelectScope(scope) },
-                        label = { Text(scope.displayLabel) },
+                        label = { Text(scope.friendlyScopeLabel()) },
                         modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                     )
                 }
             }
 
-            val attrs = data?.attributes.orEmpty()
-            when {
-                !errorMessage.isNullOrBlank() && attrs.isEmpty() -> {
+            val rawAttrs = data?.attributes.orEmpty()
+            val attrs = remember(rawAttrs) {
+                val fwVer = rawAttrs["firmware_version"]?.trim()
+                val filtered = rawAttrs.filterKeys { key ->
+                    if (key in INTERNAL_TRANSPORT_ATTRIBUTE_KEYS) return@filterKeys false
+                    if (key == "current_fw_version" && !fwVer.isNullOrEmpty() && rawAttrs[key]?.trim() == fwVer) {
+                        return@filterKeys false
+                    }
+                    true
+                }
+                filtered
+            }
+            if (!errorMessage.isNullOrBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)) {
                     Text(
                         text = errorMessage,
                         style = MaterialTheme.typography.bodySmall,
@@ -1386,9 +1563,19 @@ private fun DeviceScopeAttributesCard(
                         Text(stringResource(R.string.ui_action_retry))
                     }
                 }
-                attrs.isEmpty() && !isLoading -> {
+            }
+
+            when {
+                attrs.isEmpty() && isLoading -> {
                     Text(
-                        text = "Không có thuộc tính trong nhóm ${selectedScope.displayLabel}.",
+                        text = "Đang tải thuộc tính…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                attrs.isEmpty() && errorMessage.isNullOrBlank() -> {
+                    Text(
+                        text = "Không có thuộc tính trong mục ${selectedScope.friendlyScopeLabel()}.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant
                     )
@@ -1402,13 +1589,14 @@ private fun DeviceScopeAttributesCard(
                                 verticalAlignment = Alignment.Top
                             ) {
                                 Text(
-                                    text = key,
+                                    text = friendlyAttributeLabel(key),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
                                     modifier = Modifier.weight(0.45f)
                                 )
+                                Spacer(modifier = Modifier.width(SpacingTokens.sm))
                                 Text(
-                                    text = value,
+                                    text = formatAttributeValue(key, value),
                                     style = MaterialTheme.typography.bodySmall.tabularFigures(),
                                     fontWeight = FontWeight.Medium,
                                     color = scheme.onSurface,

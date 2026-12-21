@@ -54,7 +54,7 @@ data class DashboardUiState(
     val user: UserProfile? = null,
     val availableHomes: List<HomeMembership> = emptyList(),
     val selectedHomeId: Long? = null,
-    val activeHomeName: String = "Ngôi nhà của tôi",
+    val activeHomeName: String = "Nhà của tôi",
     val isHomeownerRole: Boolean = false,
     val pendingMyJoinRequests: List<HomeJoinRequest> = emptyList(),
     val isLoading: Boolean = true,
@@ -91,7 +91,8 @@ class DashboardViewModel(
     private var observedHomeId: Long? = null
     private var lastSyncedMutationVersion: Int = initialMutationVersion
     private var lastRestSyncEpochMs: Long = 0L
-    private var previousWsState: RealtimeConnectionState = RealtimeConnectionState.DISCONNECTED
+    private var hasBeenWsConnected: Boolean = false
+    private var needsResyncOnWsReconnect: Boolean = false
 
     init {
         observeSession()
@@ -131,23 +132,38 @@ class DashboardViewModel(
                     }
 
                     val activeHome = user.homes.find { it.homeId == effectiveHomeId }
+                        ?: _uiState.value.availableHomes.find { it.homeId == effectiveHomeId }
                     val homeName = when {
                         activeHome != null -> activeHome.homeName
-                        user.isSystemAdmin -> "Nhà thông minh"
-                        else -> "Ngôi nhà của tôi"
+                        user.isSystemAdmin -> "Tất cả nhà"
+                        else -> "Nhà của tôi"
                     }
                     val isHomeowner = user.isSystemAdmin ||
                         (activeHome != null && activeHome.homeRole.isHomeAdmin) ||
                         (effectiveHomeId != null && user.canControlDevice(effectiveHomeId))
 
+                    val prevState = _uiState.value
+                    val homeChanged = prevState.user != null &&
+                        (prevState.selectedHomeId != effectiveHomeId || prevState.user.id != user.id)
+                    if (homeChanged) {
+                        rawDevices = emptyList()
+                        rawTotalElements = 0
+                        apiRoomsCache = emptyList()
+                    }
+
                     _uiState.update { prev ->
                         prev.copy(
                             user = user,
-                            availableHomes = if (user.isSystemAdmin) prev.availableHomes else user.homes,
+                            availableHomes = if (user.isSystemAdmin) prev.availableHomes else user.homes.distinctBy { it.homeId },
                             selectedHomeId = effectiveHomeId,
                             activeHomeName = homeName,
                             isHomeownerRole = isHomeowner,
-                            liveAlerts = if (prev.selectedHomeId == effectiveHomeId) prev.liveAlerts else emptyList()
+                            isLoading = if (homeChanged) true else prev.isLoading,
+                            devices = if (homeChanged) emptyList() else prev.devices,
+                            summary = if (homeChanged) DashboardLiveSummary() else prev.summary,
+                            rooms = if (homeChanged) emptyList() else prev.rooms,
+                            error = if (homeChanged) null else prev.error,
+                            liveAlerts = if (homeChanged) emptyList() else prev.liveAlerts
                         )
                     }
                     syncRealtimeSubscription(effectiveHomeId)
@@ -160,16 +176,27 @@ class DashboardViewModel(
         val rt = realtimeRepository ?: return
         viewModelScope.launch {
             rt.connectionState.collect { connState ->
-                val wasConnected = previousWsState == RealtimeConnectionState.CONNECTED
-                val wasDisconnectedOrRecovering = previousWsState == RealtimeConnectionState.RECONNECTING ||
-                    previousWsState == RealtimeConnectionState.ERROR
-                previousWsState = connState
-                _uiState.update { it.copy(wsConnectionState = connState) }
-                if (!wasConnected && wasDisconnectedOrRecovering && connState == RealtimeConnectionState.CONNECTED) {
-                    if (_uiState.value.autoRefreshEnabled && _uiState.value.user != null) {
-                        loadDashboardDevices(silent = true)
+                when (connState) {
+                    RealtimeConnectionState.RECONNECTING,
+                    RealtimeConnectionState.ERROR -> {
+                        needsResyncOnWsReconnect = true
                     }
+                    RealtimeConnectionState.DISCONNECTED -> {
+                        if (hasBeenWsConnected) {
+                            needsResyncOnWsReconnect = true
+                        }
+                    }
+                    RealtimeConnectionState.CONNECTED -> {
+                        val shouldResync = needsResyncOnWsReconnect
+                        hasBeenWsConnected = true
+                        needsResyncOnWsReconnect = false
+                        if (shouldResync && _uiState.value.autoRefreshEnabled && _uiState.value.user != null) {
+                            loadDashboardDevices(silent = true)
+                        }
+                    }
+                    RealtimeConnectionState.CONNECTING -> Unit
                 }
+                _uiState.update { it.copy(wsConnectionState = connState) }
             }
         }
         viewModelScope.launch {
@@ -265,6 +292,10 @@ class DashboardViewModel(
         }
     }
 
+    fun clearAllAlerts() {
+        _uiState.update { it.copy(liveAlerts = emptyList()) }
+    }
+
     private fun startLiveTicker() {
         liveTickerJob?.cancel()
         liveTickerJob = viewModelScope.launch {
@@ -317,8 +348,14 @@ class DashboardViewModel(
         }
     }
 
-    fun consumeSnackbar() {
-        _uiState.update { it.copy(snackbarMessage = null) }
+    fun consumeSnackbar(expected: String? = null) {
+        _uiState.update {
+            if (expected == null || it.snackbarMessage == expected) {
+                it.copy(snackbarMessage = null)
+            } else {
+                it
+            }
+        }
     }
 
     fun toggleAutoRefresh(enabled: Boolean) {
@@ -326,9 +363,9 @@ class DashboardViewModel(
             it.copy(
                 autoRefreshEnabled = enabled,
                 snackbarMessage = if (enabled) {
-                    "Đã bật tự cập nhật trực tiếp"
+                    "Đã bật đồng bộ trực tiếp"
                 } else {
-                    "Đã tạm dừng cập nhật trực tiếp"
+                    "Đã tạm dừng đồng bộ trực tiếp"
                 }
             )
         }
@@ -339,6 +376,7 @@ class DashboardViewModel(
     }
 
     fun refreshProfileAndDevices() {
+        if (_uiState.value.isRefreshingProfile) return
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshingProfile = true, error = null) }
             try {
@@ -452,14 +490,21 @@ class DashboardViewModel(
                         val canCtrlAny = user.isSystemAdmin ||
                             projected.any { user.canControlHomeownerSecurity(it.homeId) } ||
                             (selectedHome?.let { user.canControlHomeownerSecurity(it) } == true)
+                        val distinctHomeIds = projected.map { it.homeId }.distinct()
                         val resolvedHomeName = when {
                             selectedHome != null -> {
                                 effectiveAvailableHomes.find { it.homeId == selectedHome }?.homeName
+                                    ?: user.homes.find { it.homeId == selectedHome }?.homeName
                                     ?: "Nhà thông minh"
                             }
                             effectiveAvailableHomes.size == 1 -> effectiveAvailableHomes.first().homeName
-                            projected.map { it.homeId }.distinct().size == 1 -> "Nhà Nhóm 9 - HUST"
-                            else -> "Tất cả ngôi nhà"
+                            distinctHomeIds.size == 1 -> {
+                                val onlyHomeId = distinctHomeIds.first()
+                                effectiveAvailableHomes.find { it.homeId == onlyHomeId }?.homeName
+                                    ?: user.homes.find { it.homeId == onlyHomeId }?.homeName
+                                    ?: "Nhà thông minh"
+                            }
+                            else -> "Tất cả nhà"
                         }
                         _uiState.update {
                             it.copy(

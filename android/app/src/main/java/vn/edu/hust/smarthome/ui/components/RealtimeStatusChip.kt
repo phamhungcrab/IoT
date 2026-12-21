@@ -42,39 +42,45 @@ fun RealtimeStatusBadge(
     val scheme = MaterialTheme.colorScheme
     val semantic = SmartHomeThemeTokens.semanticColors
 
-    val (label, icon, container, content) = when {
-        !autoRefreshEnabled -> Quad(
+    val (label, accessibility, icon, container, content) = when {
+        !autoRefreshEnabled -> Quint(
             "Đã tạm dừng",
+            "Tự động cập nhật đang tạm dừng",
             Icons.Default.CloudQueue,
             scheme.surfaceContainerHigh,
             scheme.onSurfaceVariant
         )
-        state == RealtimeConnectionState.CONNECTED -> Quad(
-            "Trực tiếp • WS",
+        state == RealtimeConnectionState.CONNECTED -> Quint(
+            "Đồng bộ trực tiếp",
+            "Kết nối thời gian thực đang hoạt động",
             Icons.Default.Bolt,
             semantic.onlineContainer,
             semantic.onOnlineContainer
         )
-        state == RealtimeConnectionState.CONNECTING -> Quad(
-            "Đang nối WS…",
+        state == RealtimeConnectionState.CONNECTING -> Quint(
+            "Đang kết nối…",
+            "Đang thiết lập kết nối thời gian thực",
             Icons.Default.Sync,
             scheme.primaryContainer,
             scheme.onPrimaryContainer
         )
-        state == RealtimeConnectionState.RECONNECTING -> Quad(
-            "Dự phòng 5s",
+        state == RealtimeConnectionState.RECONNECTING -> Quint(
+            "Đang kết nối lại…",
+            "Đang kết nối lại với máy chủ",
             Icons.Default.Sync,
             semantic.warningContainer,
             semantic.onWarningContainer
         )
-        state == RealtimeConnectionState.ERROR -> Quad(
-            "Dự phòng 5s",
+        state == RealtimeConnectionState.ERROR -> Quint(
+            "Cập nhật định kỳ",
+            "Đang cập nhật định kỳ do kết nối thời gian thực bị gián đoạn",
             Icons.Default.CloudQueue,
             semantic.warningContainer,
             semantic.onWarningContainer
         )
-        else -> Quad(
+        else -> Quint(
             "Chờ kết nối",
+            "Đang chờ thiết lập kết nối thời gian thực",
             Icons.Default.CloudQueue,
             scheme.surfaceContainerHigh,
             scheme.onSurfaceVariant
@@ -86,7 +92,8 @@ fun RealtimeStatusBadge(
         icon = icon,
         containerColor = container,
         contentColor = content,
-        modifier = modifier
+        modifier = modifier,
+        accessibilityText = accessibility
     )
 }
 
@@ -97,7 +104,6 @@ fun LiveSecurityAlertRow(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val scheme = MaterialTheme.colorScheme
     val semantic = SmartHomeThemeTokens.semanticColors
 
     val isCritical = alert.severity == AlertSeverityLevel.CRITICAL || alert.severity == AlertSeverityLevel.HIGH
@@ -107,22 +113,14 @@ fun LiveSecurityAlertRow(
 
     val severityLabel = when (alert.severity) {
         AlertSeverityLevel.CRITICAL -> "Khẩn cấp"
-        AlertSeverityLevel.HIGH -> "Cao"
+        AlertSeverityLevel.HIGH -> "Cảnh báo cao"
         AlertSeverityLevel.MEDIUM -> "Cảnh báo"
-        AlertSeverityLevel.LOW -> "Thấp"
+        AlertSeverityLevel.LOW -> "Lưu ý"
         AlertSeverityLevel.INFO -> "Thông tin"
         AlertSeverityLevel.UNKNOWN -> "Cảnh báo"
     }
 
-    Surface(
-        onClick = { onClick?.invoke() },
-        enabled = onClick != null,
-        shape = CornerTokens.Input,
-        color = containerColor,
-        contentColor = contentColor,
-        border = BorderStroke(1.dp, accentBorder.copy(alpha = 0.5f)),
-        modifier = modifier.fillMaxWidth()
-    ) {
+    val rowContent: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -159,7 +157,7 @@ fun LiveSecurityAlertRow(
                 Text(
                     text = alert.message,
                     style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurface
+                    color = contentColor
                 )
             }
             IconButton(
@@ -177,11 +175,33 @@ fun LiveSecurityAlertRow(
             }
         }
     }
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = CornerTokens.Input,
+            color = containerColor,
+            contentColor = contentColor,
+            border = BorderStroke(1.dp, accentBorder.copy(alpha = 0.5f)),
+            modifier = modifier.fillMaxWidth(),
+            content = rowContent
+        )
+    } else {
+        Surface(
+            shape = CornerTokens.Input,
+            color = containerColor,
+            contentColor = contentColor,
+            border = BorderStroke(1.dp, accentBorder.copy(alpha = 0.5f)),
+            modifier = modifier.fillMaxWidth(),
+            content = rowContent
+        )
+    }
 }
 
-private data class Quad<A, B, C, D>(
+private data class Quint<A, B, C, D, E>(
     val first: A,
     val second: B,
     val third: C,
-    val fourth: D
+    val fourth: D,
+    val fifth: E
 )

@@ -68,6 +68,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -86,6 +88,7 @@ internal fun QrScannerDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scheme = MaterialTheme.colorScheme
     val deliveredOnce = remember { AtomicBoolean(false) }
 
@@ -100,6 +103,25 @@ internal fun QrScannerDialog(
     var scanFeedbackError by remember { mutableStateOf<String?>(null) }
     var torchEnabled by remember { mutableStateOf(false) }
     var activeCamera by remember { mutableStateOf<Camera?>(null) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (granted && !hasCameraPermission) {
+                    hasCameraPermission = true
+                    cameraError = null
+                } else if (!granted && hasCameraPermission) {
+                    hasCameraPermission = false
+                    activeCamera = null
+                    torchEnabled = false
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val imageScanner = remember {
         val opts = BarcodeScannerOptions.Builder()
@@ -121,7 +143,12 @@ internal fun QrScannerDialog(
                 onQrParsed(payload)
             }
         }.onFailure { err ->
-            scanFeedbackError = err.message ?: "Mã QR không đúng định dạng thiết bị SmartHome."
+            val rawMsg = err.message.orEmpty()
+            scanFeedbackError = if (rawMsg.isBlank() || rawMsg.contains("JSON", ignoreCase = true) || rawMsg.contains("(sn)")) {
+                "Mã QR không hợp lệ hoặc không thuộc thiết bị SmartHome."
+            } else {
+                rawMsg
+            }
         }
     }
 
@@ -280,13 +307,13 @@ internal fun QrScannerDialog(
                                 Spacer(modifier = Modifier.height(SpacingTokens.sm))
                                 Text(
                                     text = cameraError
-                                        ?: "Cần quyền Camera để quét mã QR trên thiết bị SmartHome.",
+                                        ?: "Cần quyền máy ảnh để quét mã QR trên thiết bị.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = scheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(SpacingTokens.xs))
                                 Text(
-                                    text = "Bạn vẫn có thể chọn ảnh QR có sẵn hoặc nhập mã Serial thủ công.",
+                                    text = "Bạn vẫn có thể chọn ảnh mã QR có sẵn hoặc nhập mã thiết bị thủ công.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant
                                 )
@@ -297,7 +324,7 @@ internal fun QrScannerDialog(
                                             onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                                             modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                         ) {
-                                            Text("Cấp quyền Camera")
+                                            Text("Cấp quyền máy ảnh")
                                         }
                                         if (permissionRequestedOnce) {
                                             OutlinedButton(
@@ -310,9 +337,20 @@ internal fun QrScannerDialog(
                                                 },
                                                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                             ) {
-                                                Text("Mở Cài đặt")
+                                                Text("Mở cài đặt")
                                             }
                                         }
+                                    }
+                                } else if (cameraError != null) {
+                                    Button(
+                                        onClick = {
+                                            activeCamera = null
+                                            torchEnabled = false
+                                            cameraError = null
+                                        },
+                                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                                    ) {
+                                        Text("Thử mở lại máy ảnh")
                                     }
                                 }
                             }
@@ -360,13 +398,13 @@ internal fun QrScannerDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Chọn ảnh QR")
+                        Text("Chọn ảnh mã QR")
                     }
                     TextButton(
                         onClick = onDismiss,
                         modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                     ) {
-                        Text("Nhập tay Serial")
+                        Text("Nhập mã thủ công")
                     }
                 }
             }
@@ -402,12 +440,16 @@ private fun QrCameraPreview(
     }
 
     DisposableEffect(lifecycleOwner) {
+        var disposed = false
         var boundProvider: ProcessCameraProvider? = null
+        var boundCamera: Camera? = null
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener(
             {
+                if (disposed) return@addListener
                 try {
                     val cameraProvider = providerFuture.get()
+                    if (disposed) return@addListener
                     boundProvider = cameraProvider
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
@@ -417,7 +459,7 @@ private fun QrCameraPreview(
                         .build()
 
                     analysis.setAnalyzer(analyzerExecutor) { imageProxy ->
-                        if (deliveredOnce.get()) {
+                        if (disposed || deliveredOnce.get()) {
                             imageProxy.close()
                             return@setAnalyzer
                         }
@@ -436,7 +478,7 @@ private fun QrCameraPreview(
                                 val raw = barcodes.firstNotNullOfOrNull {
                                     it.rawValue?.takeIf(String::isNotBlank)
                                 }
-                                if (raw != null && !deliveredOnce.get()) {
+                                if (raw != null && !disposed && !deliveredOnce.get()) {
                                     onQrDetected(raw)
                                 }
                             }
@@ -451,7 +493,7 @@ private fun QrCameraPreview(
                         cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) ->
                             CameraSelector.DEFAULT_FRONT_CAMERA
                         else -> {
-                            onCameraError("Không tìm thấy camera khả dụng trên thiết bị.")
+                            onCameraError("Không tìm thấy máy ảnh khả dụng trên điện thoại.")
                             return@addListener
                         }
                     }
@@ -463,15 +505,20 @@ private fun QrCameraPreview(
                         preview,
                         analysis
                     )
+                    boundCamera = camera
                     onCameraReady(camera)
-                } catch (t: Throwable) {
-                    onCameraError("Không mở được camera: ${t.message ?: t.javaClass.simpleName}")
+                } catch (_: Throwable) {
+                    if (!disposed) {
+                        onCameraError("Không thể mở máy ảnh lúc này. Vui lòng thử lại hoặc chọn ảnh mã QR có sẵn.")
+                    }
                 }
             },
             mainExecutor
         )
 
         onDispose {
+            disposed = true
+            runCatching { boundCamera?.cameraControl?.enableTorch(false) }
             runCatching { boundProvider?.unbindAll() }
             runCatching { liveScanner.close() }
             runCatching { analyzerExecutor.shutdownNow() }

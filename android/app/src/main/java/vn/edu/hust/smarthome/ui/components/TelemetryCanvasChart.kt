@@ -10,14 +10,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,6 +45,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneId
@@ -50,7 +55,6 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
-import androidx.compose.material3.CircularProgressIndicator
 import vn.edu.hust.smarthome.domain.model.DeviceTelemetryHistory
 import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
@@ -131,7 +135,7 @@ fun TelemetrySessionChart(
                     color = scheme.onSurface
                 )
                 Text(
-                    text = "Dữ liệu ghi nhận trực tiếp trong phiên mở ứng dụng",
+                    text = "Số liệu ghi nhận trực tiếp từ lúc mở màn hình",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant
                 )
@@ -164,7 +168,7 @@ fun TelemetrySessionChart(
                         modifier = Modifier.padding(SpacingTokens.md)
                     ) {
                         Text(
-                            text = "Chưa có số liệu ${selectedSeries.title.lowercase()} được ghi nhận.",
+                            text = "Chưa có dữ liệu ${selectedSeries.title.lowercase(Locale.forLanguageTag("vi"))}.",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -187,11 +191,13 @@ fun TelemetrySessionChart(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Thời điểm ${latestPoint.label}",
                                 style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                                color = scheme.onSurfaceVariant
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = formatMetricValue(latestPoint.value, activeUnit),
@@ -200,16 +206,19 @@ fun TelemetrySessionChart(
                                 color = seriesColor
                             )
                         }
+                        Spacer(modifier = Modifier.width(SpacingTokens.xs))
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 text = "Thấp nhất: ${formatMetricValue(minVal, activeUnit)}",
                                 style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                                color = scheme.onSurfaceVariant
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1
                             )
                             Text(
                                 text = "Cao nhất: ${formatMetricValue(maxVal, activeUnit)}",
                                 style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                                color = scheme.onSurfaceVariant
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1
                             )
                         }
                     }
@@ -227,25 +236,41 @@ fun TelemetrySessionChart(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = plottedPoints.first().label,
                         style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                        color = scheme.onSurfaceVariant
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                     if (plottedPoints.size > 1) {
                         Text(
-                            text = "Chạm hoặc kéo để xem theo giờ",
+                            text = "Chạm hoặc kéo để xem chi tiết",
                             style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant
+                            color = scheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = SpacingTokens.xs)
+                        )
+                        Text(
+                            text = plottedPoints.last().label,
+                            style = MaterialTheme.typography.labelSmall.tabularFigures(),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    } else {
+                        Text(
+                            text = "1 điểm dữ liệu",
+                            style = MaterialTheme.typography.labelSmall.tabularFigures(),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
-                    Text(
-                        text = plottedPoints.last().label,
-                        style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                        color = scheme.onSurfaceVariant
-                    )
                 }
             }
         }
@@ -262,12 +287,15 @@ private fun PureCanvasLinePlot(
     cursorColor: Color,
     accessibilitySummary: String
 ) {
+    if (points.isEmpty()) return
+
     val minRaw = points.minOf { it.value }
     val maxRaw = points.maxOf { it.value }
-    val spread = max(abs(maxRaw - minRaw), 1.0)
-    val paddedMin = minRaw - spread * 0.12
-    val paddedMax = maxRaw + spread * 0.12
-    val range = max(paddedMax - paddedMin, 1.0)
+    val delta = abs(maxRaw - minRaw)
+    val pad = if (delta < 1e-6) max(abs(minRaw) * 0.05, 0.5) else delta * 0.12
+    val paddedMin = minRaw - pad
+    val paddedMax = maxRaw + pad
+    val range = (paddedMax - paddedMin).coerceAtLeast(1e-6)
 
     Box(
         modifier = Modifier
@@ -276,20 +304,28 @@ private fun PureCanvasLinePlot(
             .semantics { contentDescription = accessibilitySummary }
             .pointerInput(points.size) {
                 if (points.size > 1) {
+                    val padH = 12.dp.toPx()
                     detectTapGestures { offset ->
-                        val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        val idx = (fraction * (points.size - 1)).roundToInt()
-                        onSelectIndex(idx)
+                        val plotW = size.width.toFloat() - padH * 2f
+                        if (plotW > 0f) {
+                            val fraction = ((offset.x - padH) / plotW).coerceIn(0f, 1f)
+                            val idx = (fraction * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
+                            onSelectIndex(idx)
+                        }
                     }
                 }
             }
             .pointerInput(points.size) {
                 if (points.size > 1) {
+                    val padH = 12.dp.toPx()
                     detectHorizontalDragGestures { change, _ ->
                         change.consume()
-                        val fraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        val idx = (fraction * (points.size - 1)).roundToInt()
-                        onSelectIndex(idx)
+                        val plotW = size.width.toFloat() - padH * 2f
+                        if (plotW > 0f) {
+                            val fraction = ((change.position.x - padH) / plotW).coerceIn(0f, 1f)
+                            val idx = (fraction * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
+                            onSelectIndex(idx)
+                        }
                     }
                 }
             }
@@ -397,13 +433,34 @@ private fun PureCanvasLinePlot(
     }
 }
 
-private fun formatMetricValue(value: Double, unit: String): String {
+private fun formatMetricValue(value: Double, unit: String, metricKey: String? = null): String {
+    if (metricKey in setOf("motion_detected", "alarm_on", "lamp_on", "fan_on")) {
+        return when {
+            abs(value) < 1e-6 -> when (metricKey) {
+                "motion_detected" -> "Bình thường"
+                else -> "Tắt"
+            }
+            abs(value - 1.0) < 1e-6 -> when (metricKey) {
+                "motion_detected" -> "Có chuyển động"
+                "alarm_on" -> "Báo động"
+                else -> "Bật"
+            }
+            value in 0.0..1.0 -> "${(value * 100.0).roundToInt()}%"
+            else -> String.format(Locale.US, "%.1f", value)
+        }
+    }
     val formatted = when {
         unit == "mức sáng" -> String.format(Locale.US, "%.0f", value)
+        unit == "°" && abs(value - value.roundToInt()) < 1e-6 -> value.roundToInt().toString()
         unit == "lux" && abs(value) >= 10.0 -> String.format(Locale.US, "%.0f", value)
+        unit.isBlank() && value == Math.floor(value) && abs(value) < 1e12 -> value.toLong().toString()
         else -> String.format(Locale.US, "%.1f", value)
     }
-    return if (unit.isBlank()) formatted else "$formatted $unit"
+    return when {
+        unit.isBlank() -> formatted
+        unit == "°" || unit == "%" -> "$formatted$unit"
+        else -> "$formatted $unit"
+    }
 }
 
 enum class TelemetryHistoryRange(
@@ -432,16 +489,16 @@ fun TelemetryHistoryChartCard(
     val semantic = SmartHomeThemeTokens.semanticColors
     val availableKeys = remember(history) {
         val preferred = listOf("temperature_c", "humidity_pct", "light_lux", "light_raw", "servo_angle")
+        val internalNonMetricKeys = setOf("buffered", "uptime_ms")
         val rawKeys = history?.series?.keys.orEmpty().filter { k ->
             history?.series?.get(k)?.any { it.numericValue != null } == true
         }
-        val ordered = preferred.filter { it in rawKeys } + rawKeys.filter { it !in preferred }.sorted()
+        val visibleKeys = rawKeys.filterNot { it in internalNonMetricKeys }.ifEmpty { rawKeys }
+        val ordered = preferred.filter { it in visibleKeys } + visibleKeys.filter { it !in preferred }.sorted()
         ordered
     }
 
-    var selectedKey by remember(availableKeys) {
-        mutableStateOf(availableKeys.firstOrNull())
-    }
+    var selectedKey by remember { mutableStateOf<String?>(null) }
     val activeKey = selectedKey?.takeIf { it in availableKeys } ?: availableKeys.firstOrNull()
 
     val formatter = remember(selectedRange) {
@@ -497,12 +554,12 @@ fun TelemetryHistoryChartCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Lịch sử cảm biến",
+                        text = "Lịch sử đo",
                         style = MaterialTheme.typography.titleMedium,
                         color = scheme.onSurface
                     )
                     Text(
-                        text = "Dữ liệu tổng hợp trung bình từ máy chủ",
+                        text = "Giá trị trung bình theo từng khoảng thời gian",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant
                     )
@@ -547,6 +604,36 @@ fun TelemetryHistoryChartCard(
                 }
             }
 
+            if (!errorMessage.isNullOrBlank() && plottedPoints.isNotEmpty()) {
+                Surface(
+                    shape = CornerTokens.Input,
+                    color = scheme.errorContainer,
+                    contentColor = scheme.onErrorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = SpacingTokens.sm, vertical = SpacingTokens.xs),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                        FilterChip(
+                            selected = false,
+                            onClick = onRetry,
+                            label = { Text("Tải lại") },
+                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                        )
+                    }
+                }
+            }
+
             when {
                 !errorMessage.isNullOrBlank() && plottedPoints.isEmpty() -> {
                     Surface(
@@ -566,7 +653,7 @@ fun TelemetryHistoryChartCard(
                             FilterChip(
                                 selected = false,
                                 onClick = onRetry,
-                                label = { Text("Thử tải lại lịch sử") },
+                                label = { Text("Tải lại") },
                                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                             )
                         }
@@ -598,7 +685,7 @@ fun TelemetryHistoryChartCard(
                             modifier = Modifier.padding(SpacingTokens.md)
                         ) {
                             Text(
-                                text = "Chưa có dữ liệu lịch sử trong ${selectedRange.label.lowercase()}.",
+                                text = "Chưa có dữ liệu trong ${selectedRange.label.lowercase(Locale.forLanguageTag("vi"))} qua.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant
                             )
@@ -622,29 +709,34 @@ fun TelemetryHistoryChartCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "$activeTitle • ${selectedPoint.label}",
                                     style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                                    color = scheme.onSurfaceVariant
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = formatMetricValue(selectedPoint.value, activeUnit),
+                                    text = formatMetricValue(selectedPoint.value, activeUnit, activeKey),
                                     style = MaterialTheme.typography.titleMedium.tabularFigures(),
                                     fontWeight = FontWeight.Bold,
                                     color = seriesColor
                                 )
                             }
+                            Spacer(modifier = Modifier.width(SpacingTokens.xs))
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = "Min: ${formatMetricValue(minVal, activeUnit)}",
+                                    text = "Thấp nhất: ${formatMetricValue(minVal, activeUnit, activeKey)}",
                                     style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                                    color = scheme.onSurfaceVariant
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1
                                 )
                                 Text(
-                                    text = "Max: ${formatMetricValue(maxVal, activeUnit)}",
+                                    text = "Cao nhất: ${formatMetricValue(maxVal, activeUnit, activeKey)}",
                                     style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                                    color = scheme.onSurfaceVariant
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -662,23 +754,41 @@ fun TelemetryHistoryChartCard(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = plottedPoints.first().label,
                             style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                            color = scheme.onSurfaceVariant
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1
                         )
-                        Text(
-                            text = "${plottedPoints.size} điểm dữ liệu",
-                            style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                            color = scheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = plottedPoints.last().label,
-                            style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                            color = scheme.onSurfaceVariant
-                        )
+                        if (plottedPoints.size > 1) {
+                            Text(
+                                text = "${plottedPoints.size} điểm dữ liệu",
+                                style = MaterialTheme.typography.labelSmall.tabularFigures(),
+                                color = scheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = SpacingTokens.xs)
+                            )
+                            Text(
+                                text = plottedPoints.last().label,
+                                style = MaterialTheme.typography.labelSmall.tabularFigures(),
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        } else {
+                            Text(
+                                text = "1 điểm dữ liệu",
+                                style = MaterialTheme.typography.labelSmall.tabularFigures(),
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -690,15 +800,16 @@ fun metricLabelForKey(key: String?): String = when (key) {
     "temperature_c" -> "Nhiệt độ"
     "humidity_pct" -> "Độ ẩm"
     "light_lux" -> "Ánh sáng (lux)"
-    "light_raw" -> "Ánh sáng (raw)"
+    "light_raw" -> "Mức ánh sáng"
     "servo_angle" -> "Góc cửa"
     "lamp_on" -> "Đèn chiếu sáng"
     "fan_on" -> "Quạt thông gió"
     "motion_detected" -> "Chuyển động"
     "alarm_on" -> "Còi báo động"
-    "uptime_ms" -> "Uptime"
+    "uptime_ms" -> "Thời gian hoạt động"
+    "buffered" -> "Dữ liệu lưu đệm"
     null -> "Chỉ số"
-    else -> key
+    else -> key.replace('_', ' ')
 }
 
 fun metricUnitForKey(key: String?): String = when (key) {

@@ -2,7 +2,9 @@ package vn.edu.hust.smarthome.ui.screens.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,6 +64,8 @@ class ProfileViewModel(
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
 
     val endpointSettings: StateFlow<EndpointSettings> = environmentRepository.endpointSettings
+
+    private var healthProbeJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -142,10 +146,10 @@ class ProfileViewModel(
         val trimmedEmail = dlg.email.trim()
         val errors = mutableMapOf<String, String>()
         if (trimmedName.isEmpty() || trimmedName.length > 120) {
-            errors["full_name"] = "Họ và tên phải từ 1 đến 120 ký tự."
+            errors["full_name"] = "Vui lòng nhập họ và tên (1–120 ký tự)."
         }
-        if (trimmedEmail.isEmpty() || !trimmedEmail.contains("@") || !trimmedEmail.contains(".")) {
-            errors["email"] = "Vui lòng nhập địa chỉ email hợp lệ."
+        if (trimmedEmail.isEmpty() || trimmedEmail.length > 120 || !EMAIL_REGEX.matches(trimmedEmail)) {
+            errors["email"] = "Vui lòng nhập địa chỉ email hợp lệ (tối đa 120 ký tự)."
         }
 
         if (errors.isNotEmpty()) {
@@ -182,13 +186,14 @@ class ProfileViewModel(
                         }
                     }
                     is NetworkResult.Error -> {
-                        val fieldMap = (res.error as? AppError.ValidationError)?.fieldErrors.orEmpty()
+                        val fieldMap = mapProfileFieldErrors(res.error)
+                        val showGeneral = shouldShowGeneralError(res.error, fieldMap)
                         _uiState.update {
                             it.copy(
                                 editProfileDialog = it.editProfileDialog.copy(
                                     isSubmitting = false,
                                     fieldErrors = fieldMap,
-                                    generalError = res.error
+                                    generalError = if (showGeneral) res.error else null
                                 )
                             )
                         }
@@ -233,7 +238,7 @@ class ProfileViewModel(
             errors["new_password"] = "Mật khẩu mới phải từ 8 đến 100 ký tự."
         }
         if (dlg.confirmNewPassword != dlg.newPassword) {
-            errors["confirm_new_password"] = "Xác nhận mật khẩu mới không khớp."
+            errors["confirm_new_password"] = "Mật khẩu mới nhập lại không khớp."
         }
 
         if (errors.isNotEmpty()) {
@@ -269,13 +274,14 @@ class ProfileViewModel(
                         }
                     }
                     is NetworkResult.Error -> {
-                        val fieldMap = (res.error as? AppError.ValidationError)?.fieldErrors.orEmpty()
+                        val fieldMap = mapPasswordFieldErrors(res.error)
+                        val showGeneral = shouldShowGeneralError(res.error, fieldMap)
                         _uiState.update {
                             it.copy(
                                 changePasswordDialog = it.changePasswordDialog.copy(
                                     isSubmitting = false,
                                     fieldErrors = fieldMap,
-                                    generalError = res.error
+                                    generalError = if (showGeneral) res.error else null
                                 )
                             )
                         }
@@ -296,7 +302,8 @@ class ProfileViewModel(
                     onSuccess = {
                         _uiState.update {
                             it.copy(
-                                envFeedbackMessage = "Đã chuyển sang ${environment.consumerLabel().lowercase()}.",
+                                healthStatus = null,
+                                envFeedbackMessage = "Đã chuyển sang ${environment.consumerLabel().lowercase(Locale.ROOT)}.",
                                 isEnvFeedbackError = false
                             )
                         }
@@ -305,7 +312,7 @@ class ProfileViewModel(
                     onFailure = { err ->
                         _uiState.update {
                             it.copy(
-                                envFeedbackMessage = err.message ?: "Địa chỉ máy chủ chưa hợp lệ.",
+                                envFeedbackMessage = err.message ?: "Không thể lưu địa chỉ máy chủ.",
                                 isEnvFeedbackError = true
                             )
                         }
@@ -323,6 +330,7 @@ class ProfileViewModel(
                 environmentRepository.resetToDefault()
                 _uiState.update {
                     it.copy(
+                        healthStatus = null,
                         envFeedbackMessage = "Đã khôi phục cài đặt máy chủ mặc định.",
                         isEnvFeedbackError = false
                     )
@@ -335,7 +343,8 @@ class ProfileViewModel(
     }
 
     fun probeServerHealth() {
-        viewModelScope.launch {
+        healthProbeJob?.cancel()
+        healthProbeJob = viewModelScope.launch {
             _uiState.update { it.copy(isCheckingHealth = true) }
             try {
                 val health = environmentRepository.checkServerHealth()
@@ -351,6 +360,39 @@ class ProfileViewModel(
                 _uiState.update { it.copy(isCheckingHealth = false) }
             }
         }
+    }
+
+    private fun mapProfileFieldErrors(error: AppError): Map<String, String> {
+        if (error !is AppError.ValidationError) return emptyMap()
+        val mapped = mutableMapOf<String, String>()
+        error.fieldErrors.forEach { (rawKey, msg) ->
+            when (rawKey.trim()) {
+                "full_name", "fullName" -> mapped["full_name"] = msg
+                "email" -> mapped["email"] = msg
+            }
+        }
+        return mapped
+    }
+
+    private fun mapPasswordFieldErrors(error: AppError): Map<String, String> {
+        if (error !is AppError.ValidationError) return emptyMap()
+        val mapped = mutableMapOf<String, String>()
+        error.fieldErrors.forEach { (rawKey, msg) ->
+            when (rawKey.trim()) {
+                "current_password", "currentPassword" -> mapped["current_password"] = msg
+                "new_password", "newPassword" -> mapped["new_password"] = msg
+                "confirm_new_password", "confirmNewPassword" -> mapped["confirm_new_password"] = msg
+            }
+        }
+        return mapped
+    }
+
+    private fun shouldShowGeneralError(
+        error: AppError,
+        mappedFields: Map<String, String>
+    ): Boolean {
+        if (error !is AppError.ValidationError || mappedFields.isEmpty()) return true
+        return mappedFields.size < error.fieldErrors.size
     }
 
     // Logout
@@ -380,5 +422,9 @@ class ProfileViewModel(
                 _uiState.update { it.copy(isLoggingOut = false) }
             }
         }
+    }
+
+    companion object {
+        private val EMAIL_REGEX = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
     }
 }

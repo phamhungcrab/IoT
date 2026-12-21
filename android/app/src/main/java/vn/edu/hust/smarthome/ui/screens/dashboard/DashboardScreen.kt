@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -112,8 +113,11 @@ fun DashboardScreen(
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeSnackbar()
+            try {
+                snackbarHostState.showSnackbar(msg)
+            } finally {
+                viewModel.consumeSnackbar(msg)
+            }
         }
     }
 
@@ -146,6 +150,7 @@ fun DashboardScreen(
                 actions = {
                     IconButton(
                         onClick = viewModel::refreshProfileAndDevices,
+                        enabled = !uiState.isRefreshingProfile,
                         modifier = Modifier.defaultMinSize(
                             minWidth = SpacingTokens.TouchMin,
                             minHeight = SpacingTokens.TouchMin
@@ -161,10 +166,17 @@ fun DashboardScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
-        LazyColumn(
+        val isPullRefreshing = uiState.isRefreshingProfile ||
+            (uiState.isLoading && uiState.devices.isNotEmpty())
+        PullToRefreshBox(
+            isRefreshing = isPullRefreshing,
+            onRefresh = viewModel::refreshProfileAndDevices,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+        ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(SpacingTokens.md),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.md)
         ) {
@@ -209,7 +221,7 @@ fun DashboardScreen(
                                 )
                             }
                             Text(
-                                text = "Tài khoản @${user.username} chưa tham gia ngôi nhà nào. Bạn có thể nhập Mã mời từ Chủ nhà để gửi yêu cầu tham gia ngay.",
+                                text = "Tài khoản @${user.username} chưa tham gia nhà nào. Hãy nhập mã mời từ Chủ nhà để gửi yêu cầu tham gia.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = scheme.onSurfaceVariant
                             )
@@ -248,7 +260,7 @@ fun DashboardScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                                Text("Xin vào ngôi nhà")
+                                Text("Tham gia nhà bằng mã mời")
                             }
 
                             OutlinedButton(
@@ -352,9 +364,9 @@ fun DashboardScreen(
                                     label = {
                                         Text(
                                             if (uiState.autoRefreshEnabled) {
-                                                "Tự cập nhật: Bật"
+                                                "Đồng bộ: Bật"
                                             } else {
-                                                "Tự cập nhật: Tắt"
+                                                "Đồng bộ: Tắt"
                                             }
                                         )
                                     },
@@ -374,7 +386,7 @@ fun DashboardScreen(
                                         FilterChip(
                                             selected = uiState.selectedHomeId == null,
                                             onClick = { viewModel.selectHome(null) },
-                                            label = { Text("Tất cả ngôi nhà") },
+                                            label = { Text("Tất cả nhà") },
                                             modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                         )
                                     }
@@ -396,7 +408,16 @@ fun DashboardScreen(
             // Active Security Alarm Banner (from authentic server telemetry)
             if (uiState.summary.activeAlarmCount > 0) {
                 item(key = "active_alarm_banner") {
+                    val alarmingDevices = uiState.devices.filter { it.securityTelemetry?.alarmOn == true }
                     Surface(
+                        onClick = {
+                            val single = alarmingDevices.singleOrNull()
+                            if (single != null) {
+                                onOpenDeviceDetail(single.id)
+                            } else {
+                                onOpenAllDevices()
+                            }
+                        },
                         shape = CornerTokens.Card,
                         color = semantic.alertContainer,
                         contentColor = semantic.onAlertContainer,
@@ -412,7 +433,7 @@ fun DashboardScreen(
                                 contentDescription = null
                             )
                             Text(
-                                text = "Cảnh báo an ninh: Phát hiện báo động tại ${uiState.summary.activeAlarmCount} thiết bị!",
+                                text = "Cảnh báo an ninh: Đang có báo động tại ${uiState.summary.activeAlarmCount} thiết bị",
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }
@@ -420,7 +441,7 @@ fun DashboardScreen(
                 }
             }
 
-            // Live WebSocket Security Alerts Stream (session-scoped)
+            // Live Security Alerts Stream (session-scoped)
             if (uiState.liveAlerts.isNotEmpty()) {
                 item(key = "live_ws_alerts_header") {
                     Row(
@@ -433,11 +454,12 @@ fun DashboardScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = scheme.onSurface
                         )
-                        Text(
-                            text = "Phiên hiện tại",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant
-                        )
+                        TextButton(
+                            onClick = viewModel::clearAllAlerts,
+                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                        ) {
+                            Text("Xóa tất cả")
+                        }
                     }
                 }
                 items(
@@ -466,7 +488,7 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
                     ) {
                         LiveStatCard(
-                            title = "Đang hoạt động",
+                            title = "Trực tuyến",
                             value = "${uiState.summary.onlineCount} / ${uiState.summary.totalDevices}",
                             icon = Icons.Default.CheckCircle,
                             accentColor = semantic.online,
@@ -565,7 +587,7 @@ fun DashboardScreen(
                         EmptyStateCard(
                             icon = Icons.Default.Sensors,
                             title = "Chưa có thiết bị nào trong nhà",
-                            description = "Các thiết bị thông minh của ngôi nhà sẽ hiển thị tại đây ngay khi được kết nối.",
+                            description = "Các thiết bị trong nhà sẽ hiển thị tại đây ngay khi được thêm và kết nối.",
                             actionLabel = "Tải lại",
                             onAction = { viewModel.loadDashboardDevices(silent = false) }
                         )
@@ -587,7 +609,7 @@ fun DashboardScreen(
                                 onClick = onOpenAllDevices,
                                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                             ) {
-                                Text("Tất cả (${uiState.devices.size})")
+                                Text("Xem tất cả (${uiState.devices.size})")
                             }
                         }
                     }
@@ -604,6 +626,7 @@ fun DashboardScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -690,13 +713,17 @@ private fun QuickRoomCard(
                 Text(
                     text = room.displayName,
                     style = MaterialTheme.typography.titleSmall,
-                    color = scheme.onSurface
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Text(
-                text = "${room.onlineDevices}/${room.totalDevices} đang hoạt động",
+                text = "${room.onlineDevices}/${room.totalDevices} trực tuyến",
                 style = MaterialTheme.typography.bodySmall.tabularFigures(),
-                color = scheme.onSurfaceVariant
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

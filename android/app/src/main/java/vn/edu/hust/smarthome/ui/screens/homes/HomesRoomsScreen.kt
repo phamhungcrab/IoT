@@ -40,6 +40,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import vn.edu.hust.smarthome.R
+import vn.edu.hust.smarthome.domain.model.JoinRequestStatus
 import vn.edu.hust.smarthome.ui.components.EmptyStateCard
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
 import vn.edu.hust.smarthome.ui.components.HomeRoleBadge
@@ -78,8 +80,11 @@ fun HomesRoomsScreen(
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeSnackbar()
+            try {
+                snackbarHostState.showSnackbar(msg)
+            } finally {
+                viewModel.consumeSnackbar(msg)
+            }
         }
     }
 
@@ -120,6 +125,7 @@ fun HomesRoomsScreen(
                     }
                     IconButton(
                         onClick = viewModel::refreshHomesAndRooms,
+                        enabled = !uiState.isRefreshingProfile,
                         modifier = Modifier.defaultMinSize(
                             minWidth = SpacingTokens.TouchMin,
                             minHeight = SpacingTokens.TouchMin
@@ -127,7 +133,7 @@ fun HomesRoomsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Tải lại Nhà & Phòng"
+                            contentDescription = "Làm mới Nhà & Phòng"
                         )
                     }
                 }
@@ -135,10 +141,17 @@ fun HomesRoomsScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
-        LazyColumn(
+        val isPullRefreshing = uiState.isRefreshingProfile ||
+            (uiState.isLoadingHomeData && uiState.activeHomeDetail != null)
+        PullToRefreshBox(
+            isRefreshing = isPullRefreshing,
+            onRefresh = viewModel::refreshHomesAndRooms,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+        ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(SpacingTokens.md),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.md)
         ) {
@@ -175,6 +188,9 @@ fun HomesRoomsScreen(
                         )
                     }
                 } else {
+                    val pendingJoinCount = uiState.myJoinRequests.count {
+                        it.status == JoinRequestStatus.PENDING
+                    }
                     item(key = "join_other_home_button") {
                         OutlinedButton(
                             onClick = { viewModel.toggleJoinSection(true) },
@@ -188,7 +204,13 @@ fun HomesRoomsScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                            Text("Tham gia nhà khác bằng Mã mời")
+                            Text(
+                                if (pendingJoinCount > 0) {
+                                    "Tham gia nhà khác ($pendingJoinCount chờ duyệt)"
+                                } else {
+                                    "Tham gia nhà khác bằng mã mời"
+                                }
+                            )
                         }
                     }
                 }
@@ -218,22 +240,30 @@ fun HomesRoomsScreen(
             // 2. Homes Selector / Empty State
             val uniqueHomes = uiState.homes.distinctBy { it.homeId }
             if (uniqueHomes.isEmpty()) {
-                if (user?.isSystemAdmin == true) {
-                    item(key = "system_admin_empty_homes") {
-                        EmptyStateCard(
-                            icon = Icons.Default.Home,
-                            title = "Chưa có ngôi nhà nào trên hệ thống",
-                            description = "Nhấn \"Tạo nhà\" để khởi tạo ngôi nhà mới và gán tài khoản Chủ nhà chỉ trong vài giây.",
-                            actionLabel = "+ Tạo ngôi nhà mới",
-                            onAction = viewModel::openCreateHomeDialog
-                        )
+                when {
+                    (user == null || user.isSystemAdmin) &&
+                        (uiState.isLoadingHomeData || uiState.isRefreshingProfile) -> {
+                        item(key = "homes_initial_loading") {
+                            SkeletonCardList(count = 2)
+                        }
+                    }
+                    user?.isSystemAdmin == true && uiState.error == null -> {
+                        item(key = "system_admin_empty_homes") {
+                            EmptyStateCard(
+                                icon = Icons.Default.Home,
+                                title = "Chưa có nhà nào trên hệ thống",
+                                description = "Nhấn \"Tạo nhà\" để tạo nhà mới và gán tài khoản Chủ nhà.",
+                                actionLabel = "Tạo nhà mới",
+                                onAction = viewModel::openCreateHomeDialog
+                            )
+                        }
                     }
                 }
             } else {
                 if (uniqueHomes.size > 1) {
                     item(key = "homes_selector_header") {
                         Text(
-                            text = "Danh sách ngôi nhà (${uniqueHomes.size})",
+                            text = "Danh sách nhà (${uniqueHomes.size})",
                             style = MaterialTheme.typography.titleMedium,
                             color = scheme.onSurface
                         )
@@ -304,9 +334,11 @@ fun HomesRoomsScreen(
 
             // 3. Active Home Management (Info, Invite Code, Join Requests, Members, Rooms)
             val activeHomeId = uiState.selectedHomeId
-            if (activeHomeId != null) {
+            if (activeHomeId != null &&
+                (uniqueHomes.any { it.homeId == activeHomeId } || uiState.activeHomeDetail != null)
+            ) {
                 val activeHomeFallbackName = uniqueHomes
-                    .find { it.homeId == activeHomeId }?.homeName ?: "Ngôi nhà của tôi"
+                    .find { it.homeId == activeHomeId }?.homeName ?: "Nhà của tôi"
 
                 item(key = "active_home_management_card") {
                     ActiveHomeManagementCard(
@@ -316,9 +348,9 @@ fun HomesRoomsScreen(
                         isResidentUser = uiState.isResidentUser,
                         isBusy = uiState.isActionBusy,
                         onCopyInviteCode = { code ->
-                            copyToClipboard(context, "Mã mời ngôi nhà", code)
+                            copyToClipboard(context, "Mã mời vào nhà", code)
                             coroutineScope.launch {
-                                snackbarHostState.showSnackbar("Đã sao chép Mã mời: $code")
+                                snackbarHostState.showSnackbar("Đã sao chép mã mời: $code")
                             }
                         },
                         onRegenerateInviteCode = viewModel::regenerateInviteCode,
@@ -332,7 +364,7 @@ fun HomesRoomsScreen(
                 if (uiState.canManageActiveHome && uniquePendingReqs.isNotEmpty()) {
                     item(key = "pending_home_join_header") {
                         Text(
-                            text = "Yêu cầu xin vào nhà (${uniquePendingReqs.size})",
+                            text = "Yêu cầu tham gia nhà (${uniquePendingReqs.size})",
                             style = MaterialTheme.typography.titleMedium,
                             color = scheme.onSurface
                         )
@@ -392,7 +424,7 @@ fun HomesRoomsScreen(
                                 icon = Icons.Default.MeetingRoom,
                                 title = "Chưa có phòng nào",
                                 description = if (uiState.canManageActiveHome) {
-                                    "Nhấn \"Thêm phòng\" để tạo phòng cho ngôi nhà (ví dụ: Phòng Khách, Phòng Ngủ)."
+                                    "Nhấn \"Thêm phòng\" để tạo phòng mới (ví dụ: Phòng khách, Phòng ngủ)."
                                 } else {
                                     "Danh sách phòng trong nhà sẽ hiển thị tại đây khi Chủ nhà tạo phòng."
                                 },
@@ -447,22 +479,30 @@ fun HomesRoomsScreen(
                     }
                 }
 
-                if (uniqueMembers.isNotEmpty()) {
-                    items(
-                        items = uniqueMembers,
-                        key = { "member_row_${it.userId}" }
-                    ) { member ->
-                        HomeMemberRowCard(
-                            member = member,
-                            currentUserId = user?.id,
-                            canManageMembers = uiState.canManageActiveHome,
-                            isBusy = uiState.isActionBusy,
-                            onToggleRole = { viewModel.toggleMemberRole(member) },
-                            onRemove = { viewModel.requestRemoveMember(member) }
-                        )
+                when {
+                    uiState.isLoadingHomeData && uniqueMembers.isEmpty() -> {
+                        item(key = "members_loading") {
+                            SkeletonCardList(count = 1)
+                        }
+                    }
+                    uniqueMembers.isNotEmpty() -> {
+                        items(
+                            items = uniqueMembers,
+                            key = { "member_row_${it.userId}" }
+                        ) { member ->
+                            HomeMemberRowCard(
+                                member = member,
+                                currentUserId = user?.id,
+                                canManageMembers = uiState.canManageActiveHome,
+                                isBusy = uiState.isActionBusy,
+                                onToggleRole = { viewModel.toggleMemberRole(member) },
+                                onRemove = { viewModel.requestRemoveMember(member) }
+                            )
+                        }
                     }
                 }
             }
+        }
         }
     }
 
@@ -524,7 +564,7 @@ fun HomesRoomsScreen(
     if (uiState.showLeaveHomeConfirm) {
         val activeName = uiState.activeHomeDetail?.name
             ?: uiState.homes.find { it.homeId == uiState.selectedHomeId }?.homeName
-            ?: "ngôi nhà này"
+            ?: "nhà này"
         ConfirmLeaveHomeDialog(
             homeName = activeName,
             isSubmitting = uiState.isActionBusy,

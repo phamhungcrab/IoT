@@ -19,6 +19,8 @@ import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.core.result.NetworkResult
 import vn.edu.hust.smarthome.domain.model.BleDiscoveredDevice
 import vn.edu.hust.smarthome.domain.model.BleProvisionConfigPayload
+import vn.edu.hust.smarthome.domain.model.BleProvisionErrorCode
+import vn.edu.hust.smarthome.domain.model.BleProvisionException
 import vn.edu.hust.smarthome.domain.model.BleProvisionPhase
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
 import vn.edu.hust.smarthome.domain.model.DerivedRoomSummary
@@ -86,6 +88,13 @@ data class ProvisionWizardState(
             BleProvisionPhase.WRITING_CONFIG,
             BleProvisionPhase.WAITING_REBOOT
         )
+
+    val isNonCancellableBleBusy: Boolean
+        get() = blePhase in setOf(
+            BleProvisionPhase.REGISTERING_BACKEND,
+            BleProvisionPhase.WRITING_CONFIG,
+            BleProvisionPhase.WAITING_REBOOT
+        )
 }
 
 data class DevicesUiState(
@@ -149,9 +158,13 @@ class DevicesViewModel(
     private var loadMoreJob: Job? = null
     private var wsSubscriptionJob: Job? = null
     private var observedHomeId: Long? = null
-    private var previousWsState: RealtimeConnectionState = RealtimeConnectionState.DISCONNECTED
+    private var hasBeenWsConnected: Boolean = false
+    private var needsResyncOnWsReconnect: Boolean = false
     private var bleScanJob: Job? = null
+    private var bleScanTimeoutJob: Job? = null
     private var bleActionJob: Job? = null
+    private var wizardRoomsJob: Job? = null
+    private var wizardRequestJob: Job? = null
     private var activeBleSession: BleProvisionSession? = null
     private var lastSyncedMutationVersion: Int = initialMutationVersion
 
@@ -170,6 +183,8 @@ class DevicesViewModel(
                     if (pair == null) {
                         stopRealtimeSubscription()
                         cleanupBleResources()
+                        wizardRoomsJob?.cancel()
+                        wizardRequestJob?.cancel()
                         loadJob?.cancel()
                         loadMoreJob?.cancel()
                         return@collect
@@ -182,11 +197,26 @@ class DevicesViewModel(
                         user.homes.isNotEmpty() -> user.homes.first().homeId
                         else -> null
                     }
-                    _uiState.update {
-                        it.copy(
+                    val prev = _uiState.value
+                    val homeChanged = prev.user != null &&
+                        (prev.selectedHomeId != effectiveHomeId || prev.user.id != user.id)
+                    if (homeChanged) {
+                        rawDevices = emptyList()
+                    }
+                    _uiState.update { state ->
+                        state.copy(
                             user = user,
-                            availableHomes = if (user.isSystemAdmin) it.availableHomes else user.homes.distinctBy { h -> h.homeId },
-                            selectedHomeId = effectiveHomeId
+                            availableHomes = if (user.isSystemAdmin) state.availableHomes else user.homes.distinctBy { h -> h.homeId },
+                            selectedHomeId = effectiveHomeId,
+                            isLoading = if (homeChanged) true else state.isLoading,
+                            devices = if (homeChanged) emptyList() else state.devices,
+                            knownRooms = if (homeChanged) emptyList() else state.knownRooms,
+                            filterRoomId = if (homeChanged) null else state.filterRoomId,
+                            currentPage = if (homeChanged) 0 else state.currentPage,
+                            totalElements = if (homeChanged) 0L else state.totalElements,
+                            hasNext = if (homeChanged) false else state.hasNext,
+                            error = if (homeChanged) null else state.error,
+                            loadMoreError = if (homeChanged) null else state.loadMoreError
                         )
                     }
                     syncRealtimeSubscription(effectiveHomeId)
@@ -199,15 +229,27 @@ class DevicesViewModel(
         val rt = realtimeRepository ?: return
         viewModelScope.launch {
             rt.connectionState.collect { connState ->
-                val wasRecovering = previousWsState == RealtimeConnectionState.RECONNECTING ||
-                    previousWsState == RealtimeConnectionState.ERROR
-                previousWsState = connState
-                _uiState.update { it.copy(wsConnectionState = connState) }
-                if (wasRecovering && connState == RealtimeConnectionState.CONNECTED &&
-                    _uiState.value.user != null && _uiState.value.currentPage == 0
-                ) {
-                    loadFirstPage()
+                when (connState) {
+                    RealtimeConnectionState.RECONNECTING,
+                    RealtimeConnectionState.ERROR -> {
+                        needsResyncOnWsReconnect = true
+                    }
+                    RealtimeConnectionState.DISCONNECTED -> {
+                        if (hasBeenWsConnected) {
+                            needsResyncOnWsReconnect = true
+                        }
+                    }
+                    RealtimeConnectionState.CONNECTED -> {
+                        val shouldResync = needsResyncOnWsReconnect
+                        hasBeenWsConnected = true
+                        needsResyncOnWsReconnect = false
+                        if (shouldResync && _uiState.value.user != null && _uiState.value.currentPage == 0) {
+                            loadFirstPage()
+                        }
+                    }
+                    RealtimeConnectionState.CONNECTING -> Unit
                 }
+                _uiState.update { it.copy(wsConnectionState = connState) }
             }
         }
         viewModelScope.launch {
@@ -294,6 +336,7 @@ class DevicesViewModel(
         val safeType = deviceType?.takeIf {
             it == DeviceType.ENVIRONMENT || it == DeviceType.SECURITY || it == DeviceType.OTHER
         }
+        if (_uiState.value.filterDeviceType == safeType) return
         _uiState.update { it.copy(filterDeviceType = safeType) }
         loadFirstPage()
     }
@@ -302,17 +345,32 @@ class DevicesViewModel(
         val safeStatus = status?.takeIf {
             it == ConnectionStatus.ONLINE || it == ConnectionStatus.OFFLINE
         }
+        if (_uiState.value.filterConnectionStatus == safeStatus) return
         _uiState.update { it.copy(filterConnectionStatus = safeStatus) }
         loadFirstPage()
     }
 
+    fun clearTypeAndStatusFilters() {
+        val cur = _uiState.value
+        if (cur.filterDeviceType == null && cur.filterConnectionStatus == null) return
+        _uiState.update {
+            it.copy(
+                filterDeviceType = null,
+                filterConnectionStatus = null
+            )
+        }
+        loadFirstPage()
+    }
+
     fun setRoomFilter(roomId: Long?) {
+        if (_uiState.value.filterRoomId == roomId) return
         _uiState.update { it.copy(filterRoomId = roomId) }
         loadFirstPage()
     }
 
     fun clearAllFilters() {
         searchDebounceJob?.cancel()
+        if (!_uiState.value.hasActiveFilters) return
         _uiState.update {
             it.copy(
                 keyword = "",
@@ -329,12 +387,46 @@ class DevicesViewModel(
         authRepository.selectHome(homeId)
     }
 
-    fun consumeSnackbar() {
-        _uiState.update { it.copy(snackbarMessage = null) }
+    fun consumeSnackbar(expected: String? = null) {
+        _uiState.update {
+            if (expected == null || it.snackbarMessage == expected) {
+                it.copy(snackbarMessage = null)
+            } else {
+                it
+            }
+        }
     }
 
     fun showSnackbar(message: String) {
         _uiState.update { it.copy(snackbarMessage = message) }
+    }
+
+    fun refreshProfileAndDevices() {
+        val user = _uiState.value.user ?: return
+        if (user.homes.isEmpty() && !user.isSystemAdmin) {
+            loadJob?.cancel()
+            loadJob = viewModelScope.launch {
+                _uiState.update { it.copy(isLoading = true, error = null) }
+                try {
+                    when (val res = authRepository.refreshProfile()) {
+                        is NetworkResult.Success -> loadFirstPage()
+                        is NetworkResult.Error -> {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    error = res.error,
+                                    canRetry = res.canRetry
+                                )
+                            }
+                        }
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                }
+            }
+        } else {
+            loadFirstPage()
+        }
     }
 
     fun loadFirstPage() {
@@ -357,7 +449,7 @@ class DevicesViewModel(
                 } else {
                     user.homes.distinctBy { it.homeId }
                 }
-                if (user.isSystemAdmin && effectiveHomes.isEmpty()) {
+                if (user.isSystemAdmin) {
                     when (val homesRes = homeRepository.listHomes(page = 0, size = 50)) {
                         is NetworkResult.Success -> {
                             effectiveHomes = homesRes.data.items
@@ -376,15 +468,19 @@ class DevicesViewModel(
 
                 val activeHomeId = _uiState.value.selectedHomeId
                     ?: effectiveHomes.singleOrNull()?.homeId
+                var apiRoomsLoaded = false
                 val apiRoomsSummary = if (activeHomeId != null) {
                     when (val rRes = homeRepository.getRooms(homeId = activeHomeId, page = 0, size = 50)) {
-                        is NetworkResult.Success -> rRes.data.items.distinctBy { it.id }.map { r ->
-                            DerivedRoomSummary(
-                                roomId = r.id,
-                                displayName = r.name,
-                                totalDevices = r.deviceCount.toInt(),
-                                onlineDevices = 0
-                            )
+                        is NetworkResult.Success -> {
+                            apiRoomsLoaded = true
+                            rRes.data.items.distinctBy { it.id }.map { r ->
+                                DerivedRoomSummary(
+                                    roomId = r.id,
+                                    displayName = r.name,
+                                    totalDevices = r.deviceCount.toInt(),
+                                    onlineDevices = 0
+                                )
+                            }
                         }
                         is NetworkResult.Error -> emptyList()
                     }
@@ -398,8 +494,13 @@ class DevicesViewModel(
                         val pageData = res.data
                         rawDevices = pageData.items.distinctBy { it.id }
                         val visible = deviceRepository.effectiveDevices(rawDevices)
+                        val baseRooms = if (apiRoomsLoaded) {
+                            apiRoomsSummary
+                        } else {
+                            apiRoomsSummary + _uiState.value.knownRooms
+                        }
                         val mergedRooms = mergeKnownRooms(
-                            existing = apiRoomsSummary + _uiState.value.knownRooms,
+                            existing = baseRooms,
                             devices = visible
                         )
                         _uiState.update {
@@ -522,8 +623,12 @@ class DevicesViewModel(
             writable.any { it.homeId == sel }
         } ?: writable.first().homeId
 
+        cleanupBleResources()
+        wizardRoomsJob?.cancel()
+        wizardRequestJob?.cancel()
         _uiState.update {
             it.copy(
+                wizardRooms = emptyList(),
                 provisionWizard = ProvisionWizardState(
                     isOpen = true,
                     step = 1,
@@ -536,18 +641,27 @@ class DevicesViewModel(
 
     fun closeProvisionWizard() {
         cleanupBleResources()
+        wizardRoomsJob?.cancel()
+        wizardRoomsJob = null
+        wizardRequestJob?.cancel()
+        wizardRequestJob = null
         _uiState.update { it.copy(provisionWizard = ProvisionWizardState(isOpen = false)) }
     }
 
     fun setWizardMode(mode: ProvisionMode) {
-        if (_uiState.value.provisionWizard.mode == mode) return
-        if (mode == ProvisionMode.MANUAL) {
-            stopBleScan()
-        }
-        _uiState.update {
-            it.copy(
-                provisionWizard = it.provisionWizard.copy(
+        val current = _uiState.value.provisionWizard
+        if (current.mode == mode || current.isRegistering || current.isBleBusy) return
+        stopBleScan()
+        _uiState.update { state ->
+            val wiz = state.provisionWizard
+            val resetStepToOne = mode == ProvisionMode.BLE &&
+                (wiz.bleConnectedDevice == null || !wiz.hasParsedCompletePayload)
+            state.copy(
+                provisionWizard = wiz.copy(
                     mode = mode,
+                    step = if (resetStepToOne) 1 else wiz.step,
+                    blePhase = if (mode == ProvisionMode.MANUAL) BleProvisionPhase.IDLE else wiz.blePhase,
+                    bleStatusMessage = if (mode == ProvisionMode.MANUAL) null else wiz.bleStatusMessage,
                     errorMessage = null
                 )
             )
@@ -595,19 +709,29 @@ class DevicesViewModel(
                 it.copy(
                     provisionWizard = it.provisionWizard.copy(
                         blePhase = BleProvisionPhase.ERROR,
-                        bleStatusMessage = "Dịch vụ BLE chưa khả dụng trên phiên bản này."
+                        bleStatusMessage = "Tính năng cài đặt qua Bluetooth chưa khả dụng trên điện thoại này."
                     )
                 )
             }
             return
         }
         stopBleScan()
+        bleActionJob?.cancel()
+        bleActionJob = null
+        runCatching { activeBleSession?.close() }
+        activeBleSession = null
         _uiState.update {
             it.copy(
                 provisionWizard = it.provisionWizard.copy(
+                    step = 1,
                     blePhase = BleProvisionPhase.SCANNING,
-                    bleStatusMessage = "Đang tìm thiết bị SmartHome ESP32 gần đây…",
+                    bleStatusMessage = "Đang tìm thiết bị SmartHome ở gần…",
                     bleDiscoveredDevices = emptyList(),
+                    bleConnectedDevice = null,
+                    nonce = "",
+                    deviceCert = "",
+                    intermediateCert = "",
+                    signature = "",
                     errorMessage = null
                 )
             )
@@ -626,30 +750,34 @@ class DevicesViewModel(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
+                bleScanTimeoutJob?.cancel()
+                bleScanTimeoutJob = null
+                val msg = friendlyBleErrorMessage(t, "Không thể tìm thiết bị qua Bluetooth.")
                 _uiState.update {
                     it.copy(
                         provisionWizard = it.provisionWizard.copy(
                             blePhase = BleProvisionPhase.ERROR,
-                            bleStatusMessage = t.message ?: "Không thể quét Bluetooth.",
-                            errorMessage = t.message
+                            bleStatusMessage = msg,
+                            errorMessage = msg
                         )
                     )
                 }
             }
         }
-        viewModelScope.launch {
+        bleScanTimeoutJob = viewModelScope.launch {
             delay(12_000L)
             if (_uiState.value.provisionWizard.blePhase == BleProvisionPhase.SCANNING) {
-                stopBleScan()
+                bleScanJob?.cancel()
+                bleScanJob = null
                 val foundCount = _uiState.value.provisionWizard.bleDiscoveredDevices.size
                 _uiState.update {
                     it.copy(
                         provisionWizard = it.provisionWizard.copy(
                             blePhase = if (foundCount > 0) BleProvisionPhase.IDLE else BleProvisionPhase.ERROR,
                             bleStatusMessage = if (foundCount > 0) {
-                                "Đã tìm thấy $foundCount thiết bị ESP32."
+                                "Đã tìm thấy $foundCount thiết bị ở gần."
                             } else {
-                                "Không tìm thấy thiết bị SmartHome- nào quanh đây. Hãy kiểm tra mạch đang bật chế độ cài đặt BLE."
+                                "Không tìm thấy thiết bị nào ở gần. Hãy kiểm tra thiết bị đã bật nguồn và ở chế độ cài đặt chưa."
                             }
                         )
                     )
@@ -659,11 +787,18 @@ class DevicesViewModel(
     }
 
     fun stopBleScan() {
+        bleScanTimeoutJob?.cancel()
+        bleScanTimeoutJob = null
         bleScanJob?.cancel()
         bleScanJob = null
         if (_uiState.value.provisionWizard.blePhase == BleProvisionPhase.SCANNING) {
             _uiState.update {
-                it.copy(provisionWizard = it.provisionWizard.copy(blePhase = BleProvisionPhase.IDLE))
+                it.copy(
+                    provisionWizard = it.provisionWizard.copy(
+                        blePhase = BleProvisionPhase.IDLE,
+                        bleStatusMessage = null
+                    )
+                )
             }
         }
     }
@@ -682,7 +817,7 @@ class DevicesViewModel(
                     it.copy(
                         provisionWizard = it.provisionWizard.copy(
                             blePhase = BleProvisionPhase.CONNECTING,
-                            bleStatusMessage = "Đang kết nối ${target.name}…",
+                            bleStatusMessage = "Đang kết nối với ${target.name}…",
                             errorMessage = null
                         )
                     )
@@ -694,7 +829,7 @@ class DevicesViewModel(
                     it.copy(
                         provisionWizard = it.provisionWizard.copy(
                             blePhase = BleProvisionPhase.READING_CERTS,
-                            bleStatusMessage = "Đang đọc thông tin & chứng chỉ X.509…",
+                            bleStatusMessage = "Đang đọc thông tin bảo mật từ thiết bị…",
                             bleConnectedDevice = target
                         )
                     )
@@ -706,7 +841,7 @@ class DevicesViewModel(
                             serialNumber = info.serialNumber,
                             scannedModelCode = info.modelCode.ifBlank { state.provisionWizard.scannedModelCode },
                             deviceName = state.provisionWizard.deviceName.ifBlank { info.serialNumber },
-                            bleStatusMessage = "Đang xin mã xác thực từ máy chủ cho ${info.serialNumber}…"
+                            bleStatusMessage = "Đang tạo mã xác thực cho ${info.serialNumber}…"
                         )
                     )
                 }
@@ -728,12 +863,13 @@ class DevicesViewModel(
                             nonce = challenge.nonce,
                             expiresInSeconds = challenge.expiresInSeconds,
                             blePhase = BleProvisionPhase.SIGNING_NONCE,
-                            bleStatusMessage = "ESP32 đang ký mã xác thực ECDSA…"
+                            bleStatusMessage = "Đang xác thực thiết bị…"
                         )
                     )
                 }
                 val attestation = session.readCertificatesAndSignNonce(info, challenge.nonce)
                 _uiState.update { state ->
+                    if (!state.provisionWizard.isOpen) return@update state
                     state.copy(
                         provisionWizard = state.provisionWizard.copy(
                             step = 2,
@@ -742,7 +878,7 @@ class DevicesViewModel(
                             intermediateCert = attestation.intermediateCertBase64,
                             signature = attestation.signatureBase64,
                             blePhase = BleProvisionPhase.IDLE,
-                            bleStatusMessage = "Đã xác thực X.509 thành công!",
+                            bleStatusMessage = "Đã xác thực thiết bị thành công.",
                             errorMessage = null
                         )
                     )
@@ -752,12 +888,13 @@ class DevicesViewModel(
             } catch (t: Throwable) {
                 runCatching { activeBleSession?.close() }
                 activeBleSession = null
+                val msg = friendlyBleErrorMessage(t, "Không thể kết nối hoặc xác thực thiết bị qua Bluetooth.")
                 _uiState.update {
                     it.copy(
                         provisionWizard = it.provisionWizard.copy(
                             blePhase = BleProvisionPhase.ERROR,
-                            bleStatusMessage = t.message ?: "Kết nối/xác thực BLE thất bại.",
-                            errorMessage = t.message ?: "Kết nối/xác thực BLE thất bại."
+                            bleStatusMessage = msg,
+                            errorMessage = msg
                         )
                     )
                 }
@@ -776,19 +913,23 @@ class DevicesViewModel(
         val trimmedSsid = wiz.wifiSsid.trim()
         if (trimmedName.isEmpty() || trimmedName.length > 120) {
             _uiState.update {
-                it.copy(provisionWizard = wiz.copy(errorMessage = "Tên thiết bị phải từ 1–120 ký tự."))
+                it.copy(provisionWizard = it.provisionWizard.copy(errorMessage = "Tên thiết bị phải từ 1 đến 120 ký tự."))
             }
             return
         }
         if (trimmedSsid.isEmpty()) {
             _uiState.update {
-                it.copy(provisionWizard = wiz.copy(errorMessage = "Vui lòng nhập tên mạng Wi-Fi (SSID)."))
+                it.copy(provisionWizard = it.provisionWizard.copy(errorMessage = "Vui lòng nhập tên mạng Wi-Fi."))
             }
             return
         }
         if (!wiz.hasParsedCompletePayload) {
             _uiState.update {
-                it.copy(provisionWizard = wiz.copy(errorMessage = "Chưa có dữ liệu xác thực X.509 từ thiết bị."))
+                it.copy(
+                    provisionWizard = it.provisionWizard.copy(
+                        errorMessage = "Chưa có thông tin xác thực từ thiết bị. Vui lòng kết nối lại qua Bluetooth."
+                    )
+                )
             }
             return
         }
@@ -829,14 +970,14 @@ class DevicesViewModel(
                         provisionWizard = it.provisionWizard.copy(
                             isRegistering = false,
                             blePhase = BleProvisionPhase.WRITING_CONFIG,
-                            bleStatusMessage = "Đang nạp Wi-Fi & MQTT vào ESP32 qua BLE…"
+                            bleStatusMessage = "Đang gửi cấu hình Wi-Fi tới thiết bị…"
                         )
                     )
                 }
                 val session = activeBleSession ?: ble.connect(targetDevice.address).also {
                     activeBleSession = it
                 }
-                val status = session.writeProvisionConfigAndWaitStatus(
+                session.writeProvisionConfigAndWaitStatus(
                     BleProvisionConfigPayload(
                         deviceName = trimmedName,
                         wifiSsid = trimmedSsid,
@@ -851,7 +992,7 @@ class DevicesViewModel(
                 _uiState.update {
                     it.copy(
                         provisionWizard = ProvisionWizardState(isOpen = false),
-                        snackbarMessage = "Đã cài đặt \"$trimmedName\" qua BLE ($status). Thiết bị đang khởi động lại!"
+                        snackbarMessage = "Đã cài đặt \"$trimmedName\" thành công. Thiết bị đang khởi động lại để kết nối Wi-Fi."
                     )
                 }
                 onDeviceMutated()
@@ -867,19 +1008,20 @@ class DevicesViewModel(
                         it.copy(
                             provisionWizard = ProvisionWizardState(isOpen = false),
                             issuedCredentials = trimmedName to issuedCreds,
-                            snackbarMessage = "Đã đăng ký trên máy chủ nhưng nạp BLE lỗi: ${t.message}"
+                            snackbarMessage = "Đã đăng ký thiết bị nhưng chưa gửi được cấu hình qua Bluetooth. Bạn có thể sao chép mã kết nối bên dưới."
                         )
                     }
                     onDeviceMutated()
                     loadFirstPage()
                 } else {
+                    val msg = friendlyBleErrorMessage(t, "Không thể hoàn tất cài đặt thiết bị qua Bluetooth.")
                     _uiState.update {
                         it.copy(
                             provisionWizard = it.provisionWizard.copy(
                                 isRegistering = false,
                                 blePhase = BleProvisionPhase.ERROR,
-                                bleStatusMessage = t.message ?: "Không thể hoàn tất cài đặt BLE.",
-                                errorMessage = t.message ?: "Không thể hoàn tất cài đặt BLE."
+                                bleStatusMessage = msg,
+                                errorMessage = msg
                             )
                         )
                     }
@@ -888,7 +1030,38 @@ class DevicesViewModel(
         }
     }
 
+    private fun friendlyBleErrorMessage(error: Throwable, fallback: String): String {
+        val bleErr = error as? BleProvisionException
+            ?: return error.message?.takeIf { it.isNotBlank() } ?: fallback
+        return when (bleErr.code) {
+            BleProvisionErrorCode.BLUETOOTH_UNAVAILABLE ->
+                "Điện thoại này không hỗ trợ kết nối Bluetooth năng lượng thấp."
+            BleProvisionErrorCode.BLUETOOTH_OFF ->
+                "Vui lòng bật Bluetooth để tìm và kết nối thiết bị."
+            BleProvisionErrorCode.PERMISSION_MISSING ->
+                "Ứng dụng chưa được cấp quyền Bluetooth. Vui lòng cấp quyền để tiếp tục."
+            BleProvisionErrorCode.SCAN_TIMEOUT ->
+                "Không tìm thấy thiết bị nào ở gần. Hãy đưa điện thoại lại gần thiết bị và thử lại."
+            BleProvisionErrorCode.CONNECT_FAILED ->
+                "Không thể kết nối Bluetooth với thiết bị. Hãy kiểm tra thiết bị đã bật nguồn và ở gần điện thoại."
+            BleProvisionErrorCode.SERVICE_NOT_FOUND ->
+                "Thiết bị này chưa ở chế độ cài đặt hoặc không tương thích."
+            BleProvisionErrorCode.GATT_ERROR ->
+                "Kết nối Bluetooth bị gián đoạn. Vui lòng đưa điện thoại lại gần thiết bị và thử lại."
+            BleProvisionErrorCode.SIGNING_FAILED ->
+                "Không thể xác thực thiết bị. Vui lòng thử kết nối lại."
+            BleProvisionErrorCode.TIMEOUT ->
+                "Quá thời gian chờ phản hồi từ thiết bị. Vui lòng thử lại."
+            BleProvisionErrorCode.PROTOCOL_ERROR ->
+                "Thiết bị không chấp nhận cấu hình Wi-Fi. Vui lòng kiểm tra lại tên và mật khẩu Wi-Fi."
+            BleProvisionErrorCode.CANCELLED ->
+                "Đã hủy kết nối Bluetooth."
+        }
+    }
+
     private fun cleanupBleResources() {
+        bleScanTimeoutJob?.cancel()
+        bleScanTimeoutJob = null
         bleScanJob?.cancel()
         bleScanJob = null
         bleActionJob?.cancel()
@@ -898,11 +1071,27 @@ class DevicesViewModel(
     }
 
     fun selectWizardTargetHome(homeId: Long) {
-        _uiState.update {
-            it.copy(
-                provisionWizard = it.provisionWizard.copy(
+        val current = _uiState.value.provisionWizard
+        if (current.targetHomeId == homeId) return
+        cleanupBleResources()
+        wizardRequestJob?.cancel()
+        wizardRequestJob = null
+        _uiState.update { state ->
+            state.copy(
+                wizardRooms = emptyList(),
+                provisionWizard = state.provisionWizard.copy(
                     targetHomeId = homeId,
                     selectedRoomId = null,
+                    step = 1,
+                    nonce = "",
+                    deviceCert = "",
+                    intermediateCert = "",
+                    signature = "",
+                    pastedDeviceJson = "",
+                    bleConnectedDevice = null,
+                    blePhase = BleProvisionPhase.IDLE,
+                    bleStatusMessage = null,
+                    isRequestingChallenge = false,
                     errorMessage = null
                 )
             )
@@ -911,16 +1100,21 @@ class DevicesViewModel(
     }
 
     private fun loadRoomsForWizardHome(homeId: Long) {
-        viewModelScope.launch {
+        wizardRoomsJob?.cancel()
+        wizardRoomsJob = viewModelScope.launch {
             try {
                 when (val res = homeRepository.getRooms(homeId = homeId, page = 0, size = 50)) {
                     is NetworkResult.Success -> {
-                        _uiState.update {
-                            it.copy(wizardRooms = res.data.items.distinctBy { r -> r.id })
+                        _uiState.update { state ->
+                            if (state.provisionWizard.targetHomeId != homeId) return@update state
+                            state.copy(wizardRooms = res.data.items.distinctBy { r -> r.id })
                         }
                     }
                     is NetworkResult.Error -> {
-                        _uiState.update { it.copy(wizardRooms = emptyList()) }
+                        _uiState.update { state ->
+                            if (state.provisionWizard.targetHomeId != homeId) return@update state
+                            state.copy(wizardRooms = emptyList())
+                        }
                     }
                 }
             } catch (ce: CancellationException) {
@@ -950,24 +1144,26 @@ class DevicesViewModel(
         if (!serialRegex.matches(serial)) {
             _uiState.update {
                 it.copy(
-                    provisionWizard = wiz.copy(
-                        errorMessage = "Mã Serial gồm 2–64 ký tự chữ, số, dấu chấm, gạch ngang hoặc gạch dưới."
+                    provisionWizard = it.provisionWizard.copy(
+                        errorMessage = "Số sê-ri thiết bị gồm 2–64 ký tự (chữ, số, dấu chấm, gạch ngang hoặc gạch dưới)."
                     )
                 )
             }
             return
         }
 
-        viewModelScope.launch {
+        wizardRequestJob?.cancel()
+        wizardRequestJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    provisionWizard = wiz.copy(isRequestingChallenge = true, errorMessage = null)
+                    provisionWizard = it.provisionWizard.copy(isRequestingChallenge = true, errorMessage = null)
                 )
             }
             try {
                 when (val res = deviceRepository.requestProvisionChallenge(homeId = homeId, serialNumber = serial)) {
                     is NetworkResult.Success -> {
                         _uiState.update { state ->
+                            if (!state.provisionWizard.isOpen) return@update state
                             val currentName = state.provisionWizard.deviceName
                             state.copy(
                                 provisionWizard = state.provisionWizard.copy(
@@ -981,9 +1177,10 @@ class DevicesViewModel(
                         }
                     }
                     is NetworkResult.Error -> {
-                        _uiState.update {
-                            it.copy(
-                                provisionWizard = it.provisionWizard.copy(
+                        _uiState.update { state ->
+                            if (!state.provisionWizard.isOpen) return@update state
+                            state.copy(
+                                provisionWizard = state.provisionWizard.copy(
                                     isRequestingChallenge = false,
                                     errorMessage = res.error.userMessage
                                 )
@@ -1043,7 +1240,6 @@ class DevicesViewModel(
     }
 
     fun pasteDeviceAttestationJson(rawInput: String) {
-        val wiz = _uiState.value.provisionWizard
         val startIdx = rawInput.indexOf('{')
         val endIdx = rawInput.lastIndexOf('}')
         if (startIdx >= 0 && endIdx > startIdx) {
@@ -1059,8 +1255,9 @@ class DevicesViewModel(
                 val parsedSerial = parsed.optString("serial_number")
                     .ifBlank { parsed.optString("serialNumber") }
 
-                _uiState.update {
-                    it.copy(
+                _uiState.update { state ->
+                    val wiz = state.provisionWizard
+                    state.copy(
                         provisionWizard = wiz.copy(
                             pastedDeviceJson = rawInput,
                             deviceCert = cert.ifBlank { wiz.deviceCert },
@@ -1075,8 +1272,13 @@ class DevicesViewModel(
                 return
             }
         }
-        _uiState.update {
-            it.copy(provisionWizard = wiz.copy(pastedDeviceJson = rawInput, errorMessage = null))
+        _uiState.update { state ->
+            state.copy(
+                provisionWizard = state.provisionWizard.copy(
+                    pastedDeviceJson = rawInput,
+                    errorMessage = null
+                )
+            )
         }
     }
 
@@ -1089,7 +1291,7 @@ class DevicesViewModel(
         if (trimmedName.isEmpty() || trimmedName.length > 120) {
             _uiState.update {
                 it.copy(
-                    provisionWizard = wiz.copy(errorMessage = "Tên thiết bị phải từ 1–120 ký tự.")
+                    provisionWizard = it.provisionWizard.copy(errorMessage = "Tên thiết bị phải từ 1 đến 120 ký tự.")
                 )
             }
             return
@@ -1100,17 +1302,18 @@ class DevicesViewModel(
         if (trimmedNonce.isEmpty() || trimmedCert.isEmpty() || trimmedSig.isEmpty()) {
             _uiState.update {
                 it.copy(
-                    provisionWizard = wiz.copy(
-                        errorMessage = "Vui lòng dán dữ liệu xác nhận từ mạch (hoặc nhập đầy đủ các mục)."
+                    provisionWizard = it.provisionWizard.copy(
+                        errorMessage = "Vui lòng dán dữ liệu xác thực từ thiết bị hoặc nhập đầy đủ các mục."
                     )
                 )
             }
             return
         }
 
-        viewModelScope.launch {
+        wizardRequestJob?.cancel()
+        wizardRequestJob = viewModelScope.launch {
             _uiState.update {
-                it.copy(provisionWizard = wiz.copy(isRegistering = true, errorMessage = null))
+                it.copy(provisionWizard = it.provisionWizard.copy(isRegistering = true, errorMessage = null))
             }
             try {
                 val input = RegisterX509DeviceInput(
@@ -1134,9 +1337,10 @@ class DevicesViewModel(
                         loadFirstPage()
                     }
                     is NetworkResult.Error -> {
-                        _uiState.update {
-                            it.copy(
-                                provisionWizard = it.provisionWizard.copy(
+                        _uiState.update { state ->
+                            if (!state.provisionWizard.isOpen) return@update state
+                            state.copy(
+                                provisionWizard = state.provisionWizard.copy(
                                     isRegistering = false,
                                     errorMessage = res.error.userMessage
                                 )
@@ -1157,6 +1361,8 @@ class DevicesViewModel(
     override fun onCleared() {
         stopRealtimeSubscription()
         cleanupBleResources()
+        wizardRoomsJob?.cancel()
+        wizardRequestJob?.cancel()
         searchDebounceJob?.cancel()
         loadJob?.cancel()
         loadMoreJob?.cancel()

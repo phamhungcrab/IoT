@@ -2,6 +2,7 @@ package vn.edu.hust.smarthome.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lightbulb
@@ -26,7 +28,6 @@ import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -44,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,7 +86,10 @@ class SduiBindingResolver(
             path.startsWith("telemetry.") -> telemetry[path.removePrefix("telemetry.")]
             path.startsWith("attributes.client.") -> clientAttributes[path.removePrefix("attributes.client.")]
             path.startsWith("attributes.shared.") -> sharedAttributes[path.removePrefix("attributes.shared.")]
-            path.startsWith("attributes.") -> clientAttributes[path.removePrefix("attributes.")]
+            path.startsWith("attributes.") -> {
+                val attrKey = path.removePrefix("attributes.")
+                clientAttributes[attrKey] ?: sharedAttributes[attrKey]
+            }
             else -> telemetry[path]
         }
         return raw?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
@@ -92,7 +97,8 @@ class SduiBindingResolver(
 
     fun resolveWithFallback(binding: String?, fallback: String?): Pair<String?, Boolean> {
         resolve(binding)?.let { return it to false }
-        return resolve(fallback) to true
+        val fb = resolve(fallback)
+        return fb to (fb != null)
     }
 
     fun resolveBoolean(binding: String?): Boolean? = when (resolve(binding)?.lowercase(Locale.ROOT)) {
@@ -104,15 +110,15 @@ class SduiBindingResolver(
 
 /** Human-friendly Vietnamese value for SDUI `display` components. */
 fun formatSduiDisplayValue(component: SduiComponent, raw: String?, usedFallback: Boolean): String {
-    if (raw == null) return component.nullText ?: "--"
+    val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return component.nullText ?: "--"
     val key = component.binding?.substringAfterLast('.').orEmpty()
-    val lower = raw.lowercase(Locale.ROOT)
+    val lower = trimmed.lowercase(Locale.ROOT)
     if (lower == "true" || lower == "false") {
         val on = lower == "true"
         return when {
             key.contains("motion") -> if (on) "Có chuyển động" else "Bình thường"
             key.contains("alarm") -> if (on) "Đang báo động" else "Tắt"
-            else -> if (on) "Bật" else "Tắt"
+            else -> if (on) "Đang bật" else "Đang tắt"
         }
     }
     when (key) {
@@ -121,24 +127,53 @@ fun formatSduiDisplayValue(component: SduiComponent, raw: String?, usedFallback:
             "degraded" -> "Tín hiệu yếu"
             "fault" -> "Lỗi cảm biến"
             "uninitialized" -> "Đang khởi tạo"
-            else -> raw
+            else -> trimmed
         }
-        "mode" -> return formatOperationMode(raw)
-        "security_mode" -> return formatSecurityMode(raw)
-        "event_type" -> return formatSecurityEvent(raw)
-        "trigger_source" -> return formatTriggerSource(raw)
+        "mode" -> return formatOperationMode(trimmed)
+        "security_mode" -> return formatSecurityMode(trimmed)
+        "event_type" -> return formatSecurityEvent(trimmed)
+        "trigger_source" -> return formatTriggerSource(trimmed)
+        "thresholds_sync_status" -> return when (lower) {
+            "applied" -> "Đã áp dụng"
+            "synced", "ok" -> "Đã đồng bộ"
+            "pending" -> "Đang đồng bộ"
+            "failed", "error" -> "Lỗi đồng bộ"
+            else -> trimmed
+        }
+        "fw_state" -> return when (lower) {
+            "updated" -> "Đã cập nhật"
+            "installed" -> "Đã cài đặt"
+            "idle" -> "Sẵn sàng"
+            "downloading" -> "Đang tải xuống"
+            "verified" -> "Đã xác thực"
+            "failed" -> "Cập nhật thất bại"
+            else -> trimmed
+        }
     }
-    val number = raw.toDoubleOrNull()
-    val unit = if (usedFallback) "mức sáng" else displayUnit(component.unit)
-    if (number != null) {
+    val number = trimmed.toDoubleOrNull()
+    val fallbackKey = component.fallbackBinding?.substringAfterLast('.').orEmpty()
+    val unit = if (usedFallback) {
+        if (fallbackKey.contains("raw", ignoreCase = true) || fallbackKey.isEmpty()) {
+            "mức sáng"
+        } else {
+            metricUnitForKey(fallbackKey).ifBlank { displayUnit(component.unit) }
+        }
+    } else {
+        displayUnit(component.unit)
+    }
+    if (number != null && number.isFinite()) {
         val formatted = when {
             unit == "lux" -> formatLightLux(number).removeSuffix(" lux")
             number == Math.floor(number) && abs(number) < 1e12 -> number.toLong().toString()
             else -> String.format(Locale.US, "%.1f", number)
         }
-        return if (unit.isBlank()) formatted else if (unit == "°") "$formatted°" else "$formatted $unit"
+        return when {
+            unit.isBlank() -> formatted
+            unit == "°" || unit == "%" -> "$formatted$unit"
+            else -> "$formatted $unit"
+        }
     }
-    return raw
+    return trimmed
 }
 
 fun displayUnit(unit: String?): String = when (unit?.trim()?.lowercase(Locale.ROOT)) {
@@ -181,7 +216,14 @@ fun SduiDeviceControlCard(
     val semantic = SmartHomeThemeTokens.semanticColors
     val manifest = support.manifest
     val sections = remember(manifest, isHomeAdmin) { manifest.visibleSections(isHomeAdmin) }
-    val hiddenAdminSections = if (manifest.sections.any { it.minRole == RpcMinRole.ADMIN }) 1 else 0
+    val hasHiddenAdminSections = remember(manifest) {
+        manifest.sections.any { section ->
+            section.minRole == RpcMinRole.ADMIN && section.components.any { comp ->
+                comp.type != SduiComponentType.UNKNOWN &&
+                    (comp.rpcMethod.isNullOrBlank() || manifest.findMethod(comp.rpcMethod)?.isInternal != true)
+            }
+        }
+    }
     val busy = pendingComponentIds.isNotEmpty()
 
     Card(
@@ -205,10 +247,13 @@ fun SduiDeviceControlCard(
                         style = MaterialTheme.typography.titleMedium,
                         color = scheme.onSurface
                     )
-                    val fw = listOfNotNull(support.firmwareTitle, support.firmwareVersion?.let { "v$it" })
-                        .joinToString(" ")
+                    val version = support.firmwareVersion?.trim()?.takeIf { it.isNotEmpty() }
                     Text(
-                        text = if (fw.isBlank()) "Giao diện điều khiển do máy chủ cung cấp" else "Theo firmware $fw",
+                        text = if (version == null) {
+                            "Đồng bộ trực tiếp với thiết bị"
+                        } else {
+                            "Phiên bản phần mềm $version"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant
                     )
@@ -232,7 +277,7 @@ fun SduiDeviceControlCard(
                     ) {
                         Icon(Icons.Default.CloudOff, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(
-                            text = "Thiết bị đang ngoại tuyến — lệnh gửi đi có thể hết thời gian chờ.",
+                            text = "Thiết bị đang ngoại tuyến — lệnh điều khiển có thể không được phản hồi.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -256,22 +301,27 @@ fun SduiDeviceControlCard(
                     color = scheme.onSurfaceVariant
                 )
                 section.components.forEach { comp ->
-                    val canInvoke = comp.rpcMethod.isNullOrBlank() || manifest.canInvoke(comp.rpcMethod, isHomeAdmin)
+                    val methodSpec = manifest.findMethod(comp.rpcMethod)
+                    val isAdminRestricted = methodSpec != null &&
+                        !methodSpec.isInternal &&
+                        methodSpec.minRole == RpcMinRole.ADMIN &&
+                        !isHomeAdmin
+                    val canInvoke = !comp.rpcMethod.isNullOrBlank() && manifest.canInvoke(comp.rpcMethod, isHomeAdmin)
                     val isPending = comp.id in pendingComponentIds
                     val enabled = !isPending && canInvoke
                     when (comp.type) {
                         SduiComponentType.DISPLAY -> SduiDisplayRow(comp, resolver)
-                        SduiComponentType.SWITCH -> SduiSwitchRow(comp, resolver, enabled, isPending, canInvoke, onCommand)
-                        SduiComponentType.SELECT -> SduiSelectRow(comp, resolver, enabled, isPending, canInvoke, onCommand)
-                        SduiComponentType.SLIDER -> SduiSliderRow(comp, resolver, enabled, isPending, canInvoke, onCommand)
-                        SduiComponentType.BUTTON -> SduiButtonRow(comp, enabled, isPending, canInvoke, onCommand)
-                        SduiComponentType.FORM -> SduiFormBlock(comp, resolver, enabled, isPending, canInvoke, onCommand)
+                        SduiComponentType.SWITCH -> SduiSwitchRow(comp, resolver, enabled, isPending, isAdminRestricted, onCommand)
+                        SduiComponentType.SELECT -> SduiSelectRow(comp, resolver, enabled, isPending, isAdminRestricted, onCommand)
+                        SduiComponentType.SLIDER -> SduiSliderRow(comp, resolver, enabled, isPending, isAdminRestricted, onCommand)
+                        SduiComponentType.BUTTON -> SduiButtonRow(comp, enabled, isPending, isAdminRestricted, onCommand)
+                        SduiComponentType.FORM -> SduiFormBlock(comp, resolver, enabled, isPending, isAdminRestricted, onCommand)
                         SduiComponentType.UNKNOWN -> Unit
                     }
                 }
             }
 
-            if (hiddenAdminSections > 0 && !isHomeAdmin) {
+            if (hasHiddenAdminSections && !isHomeAdmin) {
                 Text(
                     text = "Một số cấu hình nâng cao chỉ hiển thị với Chủ nhà.",
                     style = MaterialTheme.typography.labelSmall,
@@ -317,8 +367,8 @@ private fun SduiLabelBlock(comp: SduiComponent, subtitle: String?, modifier: Mod
 }
 
 @Composable
-private fun AdminOnlyNote(canInvoke: Boolean) {
-    if (!canInvoke) {
+private fun AdminOnlyNote(showAdminOnlyNote: Boolean) {
+    if (showAdminOnlyNote) {
         Text(
             text = "Chỉ Chủ nhà mới có quyền thay đổi mục này.",
             style = MaterialTheme.typography.labelSmall,
@@ -355,7 +405,7 @@ private fun SduiSwitchRow(
     resolver: SduiBindingResolver,
     enabled: Boolean,
     isPending: Boolean,
-    canInvoke: Boolean,
+    showAdminOnlyNote: Boolean,
     onCommand: (String, String, Map<String, Any?>, String) -> Unit
 ) {
     val current = resolver.resolveBoolean(comp.binding)
@@ -371,28 +421,33 @@ private fun SduiSwitchRow(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             SduiLabelBlock(comp, subtitle = stateText, modifier = Modifier.weight(1f))
-            if (isPending) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-            } else {
-                Switch(
-                    checked = current == true,
-                    enabled = enabled && comp.paramKey != null,
-                    onCheckedChange = { next ->
-                        val key = comp.paramKey ?: return@Switch
-                        onCommand(
-                            comp.id,
-                            comp.rpcMethod.orEmpty(),
-                            mapOf(key to next),
-                            "${if (next) "Bật" else "Tắt"} ${comp.label.lowercase()}"
-                        )
-                    }
-                )
+            Box(
+                modifier = Modifier.defaultMinSize(minWidth = 52.dp, minHeight = SpacingTokens.TouchMin),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isPending) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                } else {
+                    Switch(
+                        checked = current == true,
+                        enabled = enabled && comp.paramKey != null,
+                        onCheckedChange = { next ->
+                            val key = comp.paramKey ?: return@Switch
+                            onCommand(
+                                comp.id,
+                                comp.rpcMethod.orEmpty(),
+                                mapOf(key to next),
+                                "${if (next) "Bật" else "Tắt"} ${comp.label.lowercase(Locale.forLanguageTag("vi"))}"
+                            )
+                        }
+                    )
+                }
             }
         }
         if (!comp.description.isNullOrBlank()) {
             Text(comp.description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        AdminOnlyNote(canInvoke)
+        AdminOnlyNote(showAdminOnlyNote)
     }
 }
 
@@ -403,37 +458,49 @@ private fun SduiSelectRow(
     resolver: SduiBindingResolver,
     enabled: Boolean,
     isPending: Boolean,
-    canInvoke: Boolean,
+    showAdminOnlyNote: Boolean,
     onCommand: (String, String, Map<String, Any?>, String) -> Unit
 ) {
     val current = resolver.resolve(comp.binding)
+    val unmatchedSubtitle = remember(current, comp.options, comp.binding) {
+        if (current != null && comp.options.none { current.equals(it.value.trim(), ignoreCase = true) }) {
+            "Hiện tại: ${formatSduiDisplayValue(comp, current, false)}"
+        } else {
+            null
+        }
+    }
     SduiRowSurface {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SduiLabelBlock(comp, subtitle = null, modifier = Modifier.weight(1f))
+            SduiLabelBlock(comp, subtitle = unmatchedSubtitle, modifier = Modifier.weight(1f))
             if (isPending) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs),
-            modifier = Modifier.padding(top = SpacingTokens.xxs)
-        ) {
-            comp.options.forEach { opt ->
-                val selected = current.equals(opt.value, ignoreCase = true)
-                FilterChip(
-                    selected = selected,
-                    enabled = enabled && comp.paramKey != null,
-                    onClick = {
-                        val key = comp.paramKey ?: return@FilterChip
-                        if (!selected) {
-                            onCommand(comp.id, comp.rpcMethod.orEmpty(), mapOf(key to opt.value), "${comp.label}: ${opt.label}")
-                        }
-                    },
-                    label = { Text(opt.label) },
-                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
-                )
+        if (unmatchedSubtitle != null && !comp.description.isNullOrBlank()) {
+            Text(comp.description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (comp.options.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs),
+                modifier = Modifier.padding(top = SpacingTokens.xxs)
+            ) {
+                comp.options.forEach { opt ->
+                    val selected = current != null && current.equals(opt.value.trim(), ignoreCase = true)
+                    FilterChip(
+                        selected = selected,
+                        enabled = enabled && comp.paramKey != null,
+                        onClick = {
+                            val key = comp.paramKey ?: return@FilterChip
+                            if (!selected) {
+                                onCommand(comp.id, comp.rpcMethod.orEmpty(), mapOf(key to opt.value), "${comp.label}: ${opt.label}")
+                            }
+                        },
+                        label = { Text(opt.label) },
+                        modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                    )
+                }
             }
         }
-        AdminOnlyNote(canInvoke)
+        AdminOnlyNote(showAdminOnlyNote)
     }
 }
 
@@ -444,27 +511,39 @@ private fun SduiSliderRow(
     resolver: SduiBindingResolver,
     enabled: Boolean,
     isPending: Boolean,
-    canInvoke: Boolean,
+    showAdminOnlyNote: Boolean,
     onCommand: (String, String, Map<String, Any?>, String) -> Unit
 ) {
     val min = (comp.min ?: 0.0).toFloat()
-    val max = (comp.max ?: 100.0).toFloat().coerceAtLeast(min + 1f)
     val step = (comp.step ?: 1.0).toFloat().coerceAtLeast(0.0001f)
-    val reported = resolver.resolve(comp.binding)?.toFloatOrNull()
+    val max = (comp.max ?: 100.0).toFloat().coerceAtLeast(min + step)
+    val reported = resolver.resolve(comp.binding)?.toFloatOrNull()?.takeIf { it.isFinite() }
     val unit = displayUnit(comp.unit)
     var dragging by remember(comp.id) { mutableStateOf(false) }
-    var localValue by remember(comp.id) { mutableFloatStateOf(reported ?: min) }
-    if (!dragging && reported != null && localValue != reported) {
-        localValue = reported.coerceIn(min, max)
+    var localValue by remember(comp.id) { mutableFloatStateOf((reported ?: min).coerceIn(min, max)) }
+
+    // Hold localValue while dragging or waiting for RPC completion to prevent visual snap-back flicker;
+    // sync back to reported once idle (both on success and on failure/revert).
+    LaunchedEffect(reported, isPending, dragging, min, max) {
+        if (!dragging && !isPending && reported != null) {
+            localValue = reported.coerceIn(min, max)
+        }
     }
-    val stepsCount = (((max - min) / step).roundToInt() - 1).coerceIn(0, 200)
+
+    val rawSteps = ((max - min) / step).roundToInt() - 1
+    val stepsCount = if (rawSteps in 0..200) rawSteps else 0
+
+    fun snapValue(value: Float): Float =
+        (min + (((value - min) / step).roundToInt() * step)).coerceIn(min, max)
 
     fun send(value: Float) {
         val key = comp.paramKey ?: return
-        val snapped = (min + (((value - min) / step).roundToInt() * step)).coerceIn(min, max)
+        val snapped = snapValue(value)
         val asNumber: Number = if (step >= 1f && step == step.roundToInt().toFloat()) snapped.roundToInt() else snapped.toDouble()
         onCommand(comp.id, comp.rpcMethod.orEmpty(), mapOf(key to asNumber), "${comp.label}: ${formatSliderValue(snapped, unit)}")
     }
+
+    val effectiveValue = if (dragging || isPending) localValue else reported
 
     SduiRowSurface {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -483,6 +562,9 @@ private fun SduiSliderRow(
                 )
             }
         }
+        if (!comp.description.isNullOrBlank()) {
+            Text(comp.description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Slider(
             value = localValue.coerceIn(min, max),
             onValueChange = {
@@ -490,8 +572,10 @@ private fun SduiSliderRow(
                 localValue = it
             },
             onValueChangeFinished = {
+                val snapped = snapValue(localValue)
+                localValue = snapped
                 dragging = false
-                send(localValue)
+                send(snapped)
             },
             valueRange = min..max,
             steps = stepsCount,
@@ -500,9 +584,9 @@ private fun SduiSliderRow(
         if (comp.presets.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
                 comp.presets.forEach { preset ->
-                    val p = preset.toFloat()
+                    val p = preset.toFloat().coerceIn(min, max)
                     FilterChip(
-                        selected = reported != null && abs(reported - p) < step / 2f,
+                        selected = effectiveValue != null && abs(effectiveValue - p) < step / 2f,
                         enabled = enabled && comp.paramKey != null,
                         onClick = {
                             localValue = p
@@ -514,7 +598,7 @@ private fun SduiSliderRow(
                 }
             }
         }
-        AdminOnlyNote(canInvoke)
+        AdminOnlyNote(showAdminOnlyNote)
     }
 }
 
@@ -523,7 +607,7 @@ private fun formatSliderValue(value: Float, unit: String): String {
     else String.format(Locale.US, "%.1f", value)
     return when {
         unit.isBlank() -> text
-        unit == "°" -> "$text°"
+        unit == "°" || unit == "%" -> "$text$unit"
         else -> "$text $unit"
     }
 }
@@ -533,10 +617,13 @@ private fun SduiButtonRow(
     comp: SduiComponent,
     enabled: Boolean,
     isPending: Boolean,
-    canInvoke: Boolean,
+    showAdminOnlyNote: Boolean,
     onCommand: (String, String, Map<String, Any?>, String) -> Unit
 ) {
     var confirmOpen by remember(comp.id) { mutableStateOf(false) }
+    LaunchedEffect(enabled) {
+        if (!enabled && confirmOpen) confirmOpen = false
+    }
     SduiRowSurface {
         FilledTonalButton(
             onClick = {
@@ -560,21 +647,31 @@ private fun SduiButtonRow(
             Spacer(modifier = Modifier.width(6.dp))
             Text(comp.label)
         }
-        AdminOnlyNote(canInvoke)
+        if (!comp.description.isNullOrBlank()) {
+            Text(comp.description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        AdminOnlyNote(showAdminOnlyNote)
     }
-    if (confirmOpen) {
+    if (confirmOpen && enabled) {
         AlertDialog(
             onDismissRequest = { confirmOpen = false },
             title = { Text(comp.label) },
             text = { Text(comp.confirmMessage.orEmpty()) },
             confirmButton = {
-                Button(onClick = {
-                    confirmOpen = false
-                    onCommand(comp.id, comp.rpcMethod.orEmpty(), emptyMap(), comp.label)
-                }) { Text("Xác nhận") }
+                Button(
+                    onClick = {
+                        confirmOpen = false
+                        onCommand(comp.id, comp.rpcMethod.orEmpty(), emptyMap(), comp.label)
+                    },
+                    enabled = enabled,
+                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) { Text("Xác nhận") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmOpen = false }) { Text("Hủy") }
+                TextButton(
+                    onClick = { confirmOpen = false },
+                    modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                ) { Text("Hủy") }
             }
         )
     }
@@ -586,26 +683,65 @@ private fun SduiFormBlock(
     resolver: SduiBindingResolver,
     enabled: Boolean,
     isPending: Boolean,
-    canInvoke: Boolean,
+    showAdminOnlyNote: Boolean,
     onCommand: (String, String, Map<String, Any?>, String) -> Unit
 ) {
-    val initialValues = comp.fields.associate { f -> f.paramKey to (resolver.resolve(f.binding) ?: "") }
-    var values by remember(comp.id, initialValues) { mutableStateOf(initialValues) }
+    val resolvedValues = comp.fields.associate { f -> f.paramKey to (resolver.resolve(f.binding) ?: "") }
+    var values by remember(comp.id) { mutableStateOf(resolvedValues) }
+    var lastResolvedValues by remember(comp.id) { mutableStateOf(resolvedValues) }
+    var dirtyFields by remember(comp.id) { mutableStateOf(emptySet<String>()) }
+    var submittedSnapshot by remember(comp.id) { mutableStateOf<Map<String, String>?>(null) }
     var localError by remember(comp.id) { mutableStateOf<String?>(null) }
+
+    // Preserve user edits while typing or retrying after an error, while cleanly syncing
+    // untouched fields and clearing dirty flags only when server attributes actually reflect the submission.
+    LaunchedEffect(resolvedValues) {
+        val prevResolved = lastResolvedValues
+        lastResolvedValues = resolvedValues
+        val submitted = submittedSnapshot
+        val remainingDirty = dirtyFields.filterTo(mutableSetOf()) { key ->
+            val resolvedChanged = resolvedValues[key] != prevResolved[key]
+            val syncedAfterSubmit = submitted != null && values[key] == submitted[key] && resolvedChanged
+            !syncedAfterSubmit
+        }
+        if (remainingDirty != dirtyFields) {
+            dirtyFields = remainingDirty
+        }
+        if (remainingDirty.isEmpty()) {
+            submittedSnapshot = null
+        }
+        values = comp.fields.associate { f ->
+            val key = f.paramKey
+            key to if (key in remainingDirty) values[key].orEmpty() else resolvedValues[key].orEmpty()
+        }
+    }
 
     SduiRowSurface {
         Text(comp.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = SpacingTokens.xxs))
+        if (!comp.description.isNullOrBlank()) {
+            Text(comp.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         comp.fields.forEach { field ->
+            val isText = field.inputType.equals("string", ignoreCase = true) ||
+                field.inputType.equals("text", ignoreCase = true)
+            val isInteger = field.inputType.equals("integer", ignoreCase = true)
+            val keyboardType = when {
+                isText -> KeyboardType.Text
+                isInteger -> KeyboardType.Number
+                else -> KeyboardType.Decimal
+            }
             OutlinedTextField(
                 value = values[field.paramKey].orEmpty(),
                 onValueChange = { text ->
-                    values = values + (field.paramKey to text.replace(',', '.'))
+                    val normalized = if (isText) text else text.replace(',', '.')
+                    values = values + (field.paramKey to normalized)
+                    dirtyFields = dirtyFields + field.paramKey
                     localError = null
                 },
                 enabled = enabled,
                 singleLine = true,
                 label = { Text(fieldLabel(field)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -618,21 +754,35 @@ private fun SduiFormBlock(
                 for (field in comp.fields) {
                     val text = values[field.paramKey].orEmpty().trim()
                     if (text.isEmpty()) continue
+                    val isText = field.inputType.equals("string", ignoreCase = true) ||
+                        field.inputType.equals("text", ignoreCase = true)
+                    val isInteger = field.inputType.equals("integer", ignoreCase = true)
+                    if (isText) {
+                        params[field.paramKey] = text
+                        continue
+                    }
                     val number = text.toDoubleOrNull()
-                    if (number == null) {
-                        localError = "${field.label}: giá trị không hợp lệ"
+                    if (number == null || !number.isFinite()) {
+                        localError = "${field.label}: giá trị không hợp lệ."
+                        return@Button
+                    }
+                    if (isInteger && number != Math.floor(number)) {
+                        localError = "${field.label}: vui lòng nhập số nguyên."
                         return@Button
                     }
                     if ((field.min != null && number < field.min) || (field.max != null && number > field.max)) {
-                        localError = "${field.label}: phải trong khoảng ${field.min ?: "-∞"} – ${field.max ?: "∞"}"
+                        val minText = field.min?.let(::formatBoundNumber) ?: "-∞"
+                        val maxText = field.max?.let(::formatBoundNumber) ?: "∞"
+                        localError = "${field.label}: phải nằm trong khoảng $minText – $maxText."
                         return@Button
                     }
-                    params[field.paramKey] = number
+                    params[field.paramKey] = if (isInteger) number.toLong() else number
                 }
                 if (params.isEmpty()) {
                     localError = "Vui lòng nhập ít nhất một giá trị."
                     return@Button
                 }
+                submittedSnapshot = values
                 onCommand(comp.id, comp.rpcMethod.orEmpty(), params, comp.submitLabel ?: comp.label)
             },
             enabled = enabled,
@@ -647,9 +797,12 @@ private fun SduiFormBlock(
             }
             Text(comp.submitLabel ?: "Lưu")
         }
-        AdminOnlyNote(canInvoke)
+        AdminOnlyNote(showAdminOnlyNote)
     }
 }
+
+private fun formatBoundNumber(value: Double): String =
+    if (value == Math.floor(value) && abs(value) < 1e12) value.toLong().toString() else value.toString()
 
 private fun fieldLabel(field: SduiFormField): String {
     val unit = displayUnit(field.unit)

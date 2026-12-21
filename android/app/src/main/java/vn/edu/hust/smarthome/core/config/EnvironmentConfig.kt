@@ -67,7 +67,7 @@ object EndpointOriginValidator {
 
         val parsed = trimmed.toHttpUrlOrNull()
             ?: return Result.failure(
-                IllegalArgumentException("Địa chỉ máy chủ chưa đúng định dạng (ví dụ: https://smarthome.vn).")
+                IllegalArgumentException("Địa chỉ máy chủ chưa đúng định dạng (ví dụ: https://api.taika.id.vn).")
             )
 
         if (parsed.encodedPath != "/" || parsed.query != null || parsed.fragment != null) {

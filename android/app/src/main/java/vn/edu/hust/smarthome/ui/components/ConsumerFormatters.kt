@@ -36,7 +36,13 @@ private fun parseToLocalTime(raw: String?): LocalDateTime? {
             try {
                 LocalDateTime.parse(trimmed)
             } catch (_: Exception) {
-                null
+                val epoch = trimmed.toLongOrNull() ?: return null
+                val instant = when {
+                    epoch >= 1_000_000_000_000L -> Instant.ofEpochMilli(epoch)
+                    epoch >= 1_000_000_000L -> Instant.ofEpochSecond(epoch)
+                    else -> return null
+                }
+                instant.atZone(zone).toLocalDateTime()
             }
         }
     }
@@ -58,22 +64,27 @@ fun formatOperationMode(mode: String?): String = when (mode?.trim()?.uppercase(L
 fun formatSecurityMode(mode: String?): String = when (mode?.trim()?.uppercase(Locale.ROOT)) {
     "HOME" -> "Ở nhà"
     "AWAY" -> "Vắng nhà"
+    "NIGHT" -> "Ban đêm"
+    "DISARMED" -> "Đã tắt"
     null, "" -> "--"
     else -> mode.trim()
 }
 
 fun formatSecurityEvent(eventType: String?): String = when (eventType?.trim()?.lowercase(Locale.ROOT)) {
-    "alarm_triggered" -> "Phát hiện cảnh báo"
-    "alarm_cleared" -> "Đã tắt cảnh báo"
+    "alarm_triggered" -> "Kích hoạt báo động"
+    "alarm_cleared" -> "Đã tắt báo động"
     "security_mode_changed" -> "Đổi chế độ bảo vệ"
-    "servo_moved" -> "Cửa thay đổi góc mở"
+    "servo_moved" -> "Thay đổi góc mở cửa"
     "motion_detected" -> "Phát hiện chuyển động"
     "motion_cleared" -> "Hết chuyển động"
+    "door_opened" -> "Cửa đã mở"
+    "door_closed" -> "Cửa đã đóng"
     null, "" -> "--"
     else -> eventType.trim().replace('_', ' ')
 }
 
 fun formatLightLux(lux: Double): String {
+    if (!lux.isFinite()) return "--"
     val pattern = if (lux != 0.0 && kotlin.math.abs(lux) < 10.0) "%.1f lux" else "%.0f lux"
     return String.format(Locale.US, pattern, lux)
 }
@@ -81,27 +92,39 @@ fun formatLightLux(lux: Double): String {
 fun formatTriggerSource(source: String?): String = when (source?.trim()?.lowercase(Locale.ROOT)) {
     "edge_rule" -> "Tự động tại thiết bị"
     "pir" -> "Cảm biến chuyển động"
-    "mqtt_command" -> "Điều khiển từ xa"
+    "mqtt_command", "rpc", "remote_command" -> "Điều khiển từ xa"
     "switch" -> "Công tắc trên thiết bị"
+    "button" -> "Nút bấm trên thiết bị"
     "homeowner_app" -> "Ứng dụng Chủ nhà"
+    "mobile_app", "app" -> "Ứng dụng di động"
+    "schedule", "timer" -> "Lịch hẹn giờ"
     null, "" -> "--"
     else -> source.trim().replace('_', ' ')
 }
 
 fun friendlyFieldLabel(rawKey: String): String = when (rawKey.trim()) {
-    "username_or_email", "usernameOrEmail" -> "Tài khoản"
+    "username_or_email", "usernameOrEmail", "identifier" -> "Tài khoản"
     "username" -> "Tên đăng nhập"
     "email" -> "Email"
     "full_name", "fullName" -> "Họ và tên"
     "password" -> "Mật khẩu"
+    "confirm_password", "confirmPassword" -> "Nhập lại mật khẩu"
     "current_password", "currentPassword" -> "Mật khẩu hiện tại"
     "new_password", "newPassword" -> "Mật khẩu mới"
+    "confirm_new_password", "confirmNewPassword" -> "Nhập lại mật khẩu mới"
     "id" -> "Mã thiết bị"
-    "name" -> "Tên thiết bị"
-    "home_id", "homeId" -> "Mã ngôi nhà"
+    "name" -> "Tên"
+    "home_id", "homeId" -> "Mã nhà"
+    "home_name", "homeName" -> "Tên nhà"
     "room_id", "roomId" -> "Mã phòng"
+    "room_name", "roomName" -> "Tên phòng"
+    "address" -> "Địa chỉ"
+    "description" -> "Mô tả"
+    "role", "home_role", "homeRole" -> "Vai trò"
+    "serial_number", "serialNumber" -> "Mã thiết bị"
     "tb_device_id", "tbDeviceId" -> "Mã liên kết thiết bị"
-    "tb_device_name", "tbDeviceName" -> "Tên liên kết"
+    "tb_device_name", "tbDeviceName" -> "Tên liên kết thiết bị"
     "device_type", "deviceType" -> "Loại thiết bị"
+    "message" -> "Lời nhắn"
     else -> rawKey.trim().replace('_', ' ')
 }

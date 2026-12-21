@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Search
@@ -50,9 +52,12 @@ internal fun CreateHomeAdminDialog(
 
     AlertDialog(
         onDismissRequest = { if (!dialog.isSubmitting) onDismiss() },
-        title = { Text("Tạo ngôi nhà mới") },
+        title = { Text("Tạo nhà mới") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+            ) {
                 if (!dialog.errorMessage.isNullOrBlank()) {
                     Surface(
                         shape = CornerTokens.Input,
@@ -74,7 +79,7 @@ internal fun CreateHomeAdminDialog(
                     enabled = !dialog.isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Tên ngôi nhà") }
+                    label = { Text("Tên nhà") }
                 )
 
                 OutlinedTextField(
@@ -100,7 +105,7 @@ internal fun CreateHomeAdminDialog(
                     enabled = !dialog.isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Tên đăng nhập hoặc Email Chủ nhà") }
+                    label = { Text("Tên đăng nhập hoặc email Chủ nhà") }
                 )
 
                 FilledTonalButton(
@@ -161,7 +166,7 @@ internal fun CreateHomeAdminDialog(
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                Text("Tạo ngôi nhà")
+                Text("Tạo nhà")
             }
         },
         dismissButton = {
@@ -189,7 +194,10 @@ internal fun EditHomeInfoDialog(
         onDismissRequest = { if (!dialog.isSubmitting) onDismiss() },
         title = { Text("Sửa thông tin nhà") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+            ) {
                 if (!dialog.errorMessage.isNullOrBlank()) {
                     Surface(
                         shape = CornerTokens.Input,
@@ -211,7 +219,7 @@ internal fun EditHomeInfoDialog(
                     enabled = !dialog.isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Tên ngôi nhà") }
+                    label = { Text("Tên nhà") }
                 )
 
                 OutlinedTextField(
@@ -262,7 +270,10 @@ internal fun AddHomeMemberDialog(
         onDismissRequest = { if (!dialog.isSubmitting) onDismiss() },
         title = { Text("Thêm thành viên vào nhà") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+            ) {
                 if (!dialog.errorMessage.isNullOrBlank()) {
                     Surface(
                         shape = CornerTokens.Input,
@@ -286,7 +297,7 @@ internal fun AddHomeMemberDialog(
                     enabled = !dialog.isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Tên đăng nhập hoặc Email") }
+                    label = { Text("Tên đăng nhập hoặc email") }
                 )
 
                 Text(
@@ -358,7 +369,10 @@ internal fun RoomFormDialog(
         onDismissRequest = { if (!dialog.isSubmitting) onDismiss() },
         title = { Text(if (isEditing) "Sửa thông tin phòng" else "Thêm phòng mới") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)
+            ) {
                 if (!dialog.errorMessage.isNullOrBlank()) {
                     Surface(
                         shape = CornerTokens.Input,
@@ -380,7 +394,7 @@ internal fun RoomFormDialog(
                     enabled = !dialog.isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Tên phòng (ví dụ: Phòng Khách)") }
+                    label = { Text("Tên phòng (ví dụ: Phòng khách)") }
                 )
 
                 OutlinedTextField(
@@ -431,7 +445,7 @@ internal fun ConfirmRemoveMemberDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = { Text("Xóa thành viên khỏi nhà?") },
         text = {
-            Text("Bạn có chắc muốn xóa ${member.fullName} (@${member.username}) khỏi ngôi nhà này không?")
+            Text("Bạn có chắc muốn xóa ${member.fullName} (@${member.username}) khỏi nhà này không?")
         },
         confirmButton = {
             Button(
@@ -443,6 +457,14 @@ internal fun ConfirmRemoveMemberDialog(
                 ),
                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
             ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = scheme.onError
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 Text("Xóa thành viên")
             }
         },
@@ -471,7 +493,7 @@ internal fun ConfirmDeleteRoomDialog(
         title = { Text("Xóa phòng \"${room.name}\"?") },
         text = {
             Text(
-                "Phòng sẽ bị xóa khỏi ngôi nhà. Các thiết bị đang đặt trong phòng này vẫn được giữ nguyên và chuyển về trạng thái \"Chưa xếp phòng\"."
+                "Phòng sẽ bị xóa khỏi nhà. Các thiết bị đang đặt trong phòng vẫn được giữ nguyên và chuyển về mục \"Chưa xếp phòng\"."
             )
         },
         confirmButton = {
@@ -484,6 +506,14 @@ internal fun ConfirmDeleteRoomDialog(
                 ),
                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
             ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = scheme.onError
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 Text("Xóa phòng")
             }
         },
@@ -509,9 +539,9 @@ internal fun ConfirmLeaveHomeDialog(
     val scheme = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
-        title = { Text("Rời khỏi ngôi nhà?") },
+        title = { Text("Rời khỏi nhà?") },
         text = {
-            Text("Bạn sẽ rời khỏi \"$homeName\" và không còn quyền xem thiết bị của ngôi nhà này cho đến khi được thêm lại.")
+            Text("Bạn sẽ rời khỏi \"$homeName\" và không thể xem hay điều khiển thiết bị trong nhà này cho đến khi tham gia lại.")
         },
         confirmButton = {
             Button(
@@ -523,6 +553,14 @@ internal fun ConfirmLeaveHomeDialog(
                 ),
                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
             ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = scheme.onError
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 Text("Rời khỏi nhà")
             }
         },

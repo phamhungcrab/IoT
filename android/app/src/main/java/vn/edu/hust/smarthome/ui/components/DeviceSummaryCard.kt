@@ -84,25 +84,14 @@ fun DeviceSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = device.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = roomTitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = device.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = scheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Spacer(modifier = Modifier.width(SpacingTokens.xs))
                 ConnectionStatusBadge(
                     status = device.connectionStatus,
@@ -163,7 +152,7 @@ private fun EnvironmentQuickMetrics(
 
     if (!hasAnySensor) {
         Text(
-            text = "Chưa có số liệu cảm biến",
+            text = "Chưa có dữ liệu cảm biến",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -192,7 +181,7 @@ private fun EnvironmentQuickMetrics(
             )
             val lightStr = when {
                 telemetry.lightLux != null -> formatLightLux(telemetry.lightLux)
-                telemetry.lightRaw != null -> "${telemetry.lightRaw} mức sáng"
+                telemetry.lightRaw != null -> "Mức ${telemetry.lightRaw}"
                 else -> "--"
             }
             MiniMetricTile(
@@ -209,8 +198,8 @@ private fun EnvironmentQuickMetrics(
         (telemetry.lampOn != null || telemetry.fanOn != null || !telemetry.mode.isNullOrBlank())
     ) {
         val parts = buildList {
-            telemetry.lampOn?.let { add("Đèn: ${if (it) "Đang bật" else "Đang tắt"}") }
-            telemetry.fanOn?.let { add("Quạt: ${if (it) "Đang bật" else "Đang tắt"}") }
+            telemetry.lampOn?.let { add("Đèn: ${if (it) "Bật" else "Tắt"}") }
+            telemetry.fanOn?.let { add("Quạt: ${if (it) "Bật" else "Tắt"}") }
             if (!telemetry.mode.isNullOrBlank()) {
                 add("Chế độ: ${formatOperationMode(telemetry.mode)}")
             }
@@ -239,7 +228,7 @@ private fun SecurityQuickMetrics(
 
     if (!hasAnySecurityData) {
         Text(
-            text = "Chưa có số liệu cảm biến",
+            text = "Chưa có dữ liệu cảm biến",
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant
         )
@@ -250,7 +239,7 @@ private fun SecurityQuickMetrics(
         ) {
             MiniMetricTile(
                 icon = Icons.Default.Shield,
-                label = "Chế độ bảo vệ",
+                label = "Bảo vệ",
                 value = formatSecurityMode(telemetry.securityMode),
                 isAlert = false,
                 modifier = Modifier.weight(1f)
@@ -259,7 +248,7 @@ private fun SecurityQuickMetrics(
                 icon = Icons.Default.NotificationsActive,
                 label = "Báo động",
                 value = when (telemetry.alarmOn) {
-                    true -> "Đang báo động"
+                    true -> "Kích hoạt"
                     false -> "Tắt"
                     null -> "--"
                 },
@@ -268,7 +257,7 @@ private fun SecurityQuickMetrics(
             )
             MiniMetricTile(
                 icon = Icons.Default.Sensors,
-                label = "Mô hình cửa",
+                label = "Cửa",
                 value = telemetry.servoAngle?.let { angle ->
                     if (angle <= 5) "Đang đóng" else "Mở $angle°"
                 } ?: "--",
@@ -279,9 +268,9 @@ private fun SecurityQuickMetrics(
 
         if (telemetry.motionDetected != null) {
             val motionText = if (telemetry.motionDetected) {
-                "Chuyển động: Có chuyển động"
+                "Phát hiện có chuyển động"
             } else {
-                "Chuyển động: Bình thường"
+                "Không có chuyển động"
             }
             Text(
                 text = motionText,
@@ -296,13 +285,13 @@ private fun SecurityQuickMetrics(
 private fun GenericQuickMetrics(device: SmartDevice) {
     if (device.rawTelemetry.isEmpty()) {
         Text(
-            text = "Chưa có số liệu cảm biến",
+            text = "Chưa có dữ liệu từ thiết bị",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     } else {
         Text(
-            text = "Đã nhận số liệu hoạt động mới",
+            text = "Đã cập nhật dữ liệu hoạt động",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -321,6 +310,8 @@ private fun MiniMetricTile(
     val semantic = SmartHomeThemeTokens.semanticColors
     val containerColor = if (isAlert) semantic.alertContainer else scheme.surfaceContainerLow
     val valueColor = if (isAlert) semantic.onAlertContainer else scheme.onSurface
+    val iconTint = if (isAlert) semantic.onAlertContainer else scheme.primary
+    val labelColor = if (isAlert) semantic.onAlertContainer.copy(alpha = 0.85f) else scheme.onSurfaceVariant
 
     Surface(
         modifier = modifier,
@@ -339,12 +330,12 @@ private fun MiniMetricTile(
                     imageVector = icon,
                     contentDescription = null,
                     modifier = Modifier.size(13.dp),
-                    tint = scheme.primary
+                    tint = iconTint
                 )
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
+                    color = labelColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

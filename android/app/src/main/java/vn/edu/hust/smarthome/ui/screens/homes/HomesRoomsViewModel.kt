@@ -72,7 +72,7 @@ data class HomesRoomsUiState(
     val pendingHomeJoinRequests: List<HomeJoinRequest> = emptyList(),
     val homeMembers: List<HomeMember> = emptyList(),
     val rooms: List<RoomInfo> = emptyList(),
-    val isLoadingHomeData: Boolean = false,
+    val isLoadingHomeData: Boolean = true,
     val isRefreshingProfile: Boolean = false,
     val isActionBusy: Boolean = false,
     val error: AppError? = null,
@@ -98,7 +98,9 @@ data class HomesRoomsUiState(
 
     val canManageActiveHome: Boolean
         get() = user?.isSystemAdmin == true ||
-            activeHomeDetail?.myHomeRole?.isHomeAdmin == true ||
+            (selectedHomeId != null &&
+                activeHomeDetail?.id == selectedHomeId &&
+                activeHomeDetail.myHomeRole?.isHomeAdmin == true) ||
             homes.find { it.homeId == selectedHomeId }?.homeRole?.isHomeAdmin == true
 }
 
@@ -113,6 +115,7 @@ class HomesRoomsViewModel(
     val uiState: StateFlow<HomesRoomsUiState> = _uiState.asStateFlow()
 
     private var loadHomeJob: Job? = null
+    private var ownerLookupJob: Job? = null
     private var lastSyncedMutationVersion: Int = initialMutationVersion
 
     init {
@@ -128,6 +131,7 @@ class HomesRoomsViewModel(
                 .collect { pair ->
                     if (pair == null) {
                         loadHomeJob?.cancel()
+                        ownerLookupJob?.cancel()
                         return@collect
                     }
                     val (user, selectedHomeId) = pair
@@ -137,11 +141,26 @@ class HomesRoomsViewModel(
                             selectedHomeId
                         else -> user.homes.firstOrNull()?.homeId
                     }
-                    _uiState.update {
-                        it.copy(
+                    val prev = _uiState.value
+                    val homeChanged = prev.user != null &&
+                        (prev.selectedHomeId != effectiveHomeId || prev.user.id != user.id)
+                    _uiState.update { state ->
+                        state.copy(
                             user = user,
-                            homes = if (user.isSystemAdmin) it.homes else user.homes.distinctBy { h -> h.homeId },
-                            selectedHomeId = effectiveHomeId
+                            homes = if (user.isSystemAdmin) state.homes else user.homes.distinctBy { h -> h.homeId },
+                            selectedHomeId = effectiveHomeId,
+                            isLoadingHomeData = true,
+                            activeHomeDetail = if (homeChanged) null else state.activeHomeDetail,
+                            pendingHomeJoinRequests = if (homeChanged) emptyList() else state.pendingHomeJoinRequests,
+                            homeMembers = if (homeChanged) emptyList() else state.homeMembers,
+                            rooms = if (homeChanged) emptyList() else state.rooms,
+                            error = if (homeChanged) null else state.error,
+                            editHomeDialog = if (homeChanged) EditHomeInfoDialogState() else state.editHomeDialog,
+                            addMemberDialog = if (homeChanged) AddHomeMemberDialogState() else state.addMemberDialog,
+                            roomFormDialog = if (homeChanged) RoomFormDialogState() else state.roomFormDialog,
+                            confirmRemoveMember = if (homeChanged) null else state.confirmRemoveMember,
+                            confirmDeleteRoom = if (homeChanged) null else state.confirmDeleteRoom,
+                            showLeaveHomeConfirm = if (homeChanged) false else state.showLeaveHomeConfirm
                         )
                     }
                     loadFullHomeManagementState(user, effectiveHomeId)
@@ -153,8 +172,14 @@ class HomesRoomsViewModel(
         authRepository.selectHome(homeId)
     }
 
-    fun consumeSnackbar() {
-        _uiState.update { it.copy(snackbarMessage = null) }
+    fun consumeSnackbar(expected: String? = null) {
+        _uiState.update {
+            if (expected == null || it.snackbarMessage == expected) {
+                it.copy(snackbarMessage = null)
+            } else {
+                it
+            }
+        }
     }
 
     fun syncOnExternalMutation(version: Int) {
@@ -166,6 +191,7 @@ class HomesRoomsViewModel(
     }
 
     fun refreshHomesAndRooms() {
+        if (_uiState.value.isRefreshingProfile) return
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshingProfile = true, error = null) }
             try {
@@ -236,12 +262,17 @@ class HomesRoomsViewModel(
                         currentSelectedHomeId
                     availableHomes.isNotEmpty() -> {
                         val firstId = availableHomes.first().homeId
-                        if (currentSelectedHomeId == null) {
+                        if (currentSelectedHomeId != firstId) {
                             authRepository.selectHome(firstId)
                         }
                         firstId
                     }
-                    else -> null
+                    else -> {
+                        if (currentSelectedHomeId != null) {
+                            authRepository.selectHome(null)
+                        }
+                        null
+                    }
                 }
 
                 if (targetHomeId == null) {
@@ -261,12 +292,22 @@ class HomesRoomsViewModel(
                     return@launch
                 }
 
-                val detail = (homeRepository.getHomeDetail(targetHomeId) as? NetworkResult.Success)?.data
-                val members = (homeRepository.getHomeMembers(targetHomeId) as? NetworkResult.Success)
-                    ?.data?.distinctBy { it.userId }.orEmpty()
+                val sameHomeAsLoaded = _uiState.value.activeHomeDetail?.id == targetHomeId
+                val detailRes = homeRepository.getHomeDetail(targetHomeId)
+                val detail = when (detailRes) {
+                    is NetworkResult.Success -> detailRes.data
+                    is NetworkResult.Error -> if (sameHomeAsLoaded) _uiState.value.activeHomeDetail else null
+                }
+                val membersRes = homeRepository.getHomeMembers(targetHomeId)
+                val members = when (membersRes) {
+                    is NetworkResult.Success -> membersRes.data.distinctBy { it.userId }
+                    is NetworkResult.Error -> if (sameHomeAsLoaded) _uiState.value.homeMembers else emptyList()
+                }
                 val roomsRes = homeRepository.getRooms(homeId = targetHomeId, page = 0, size = 50)
-                val roomsList = (roomsRes as? NetworkResult.Success)?.data?.items
-                    ?.distinctBy { it.id }.orEmpty()
+                val roomsList = when (roomsRes) {
+                    is NetworkResult.Success -> roomsRes.data.items.distinctBy { it.id }
+                    is NetworkResult.Error -> if (sameHomeAsLoaded) _uiState.value.rooms else emptyList()
+                }
 
                 val isHomeAdmin = user.isSystemAdmin ||
                     detail?.myHomeRole?.isHomeAdmin == true ||
@@ -278,10 +319,15 @@ class HomesRoomsViewModel(
                         status = JoinRequestStatus.PENDING,
                         page = 0,
                         size = 30
-                    ) as? NetworkResult.Success)?.data?.items?.distinctBy { it.id }.orEmpty()
+                    ) as? NetworkResult.Success)?.data?.items?.distinctBy { it.id }
+                        ?: if (sameHomeAsLoaded) _uiState.value.pendingHomeJoinRequests else emptyList()
                 } else {
                     emptyList()
                 }
+
+                val firstError = (detailRes as? NetworkResult.Error)?.error
+                    ?: (roomsRes as? NetworkResult.Error)?.error
+                    ?: (membersRes as? NetworkResult.Error)?.error
 
                 _uiState.update {
                     it.copy(
@@ -293,7 +339,7 @@ class HomesRoomsViewModel(
                         rooms = roomsList,
                         myJoinRequests = myRequests,
                         isLoadingHomeData = false,
-                        error = (roomsRes as? NetworkResult.Error)?.error
+                        error = firstError
                     )
                 }
             } catch (ce: CancellationException) {
@@ -304,7 +350,19 @@ class HomesRoomsViewModel(
 
     // --- Join Home Section (ROLE_USER only) ---
     fun toggleJoinSection(show: Boolean) {
-        _uiState.update { it.copy(showJoinSectionWhenHasHome = show, joinSectionError = null) }
+        _uiState.update {
+            if (show) {
+                it.copy(showJoinSectionWhenHasHome = true, joinSectionError = null)
+            } else {
+                it.copy(
+                    showJoinSectionWhenHasHome = false,
+                    inviteCodeInput = "",
+                    joinMessageInput = "",
+                    lookupPreview = null,
+                    joinSectionError = null
+                )
+            }
+        }
     }
 
     fun updateInviteCodeInput(code: String) {
@@ -327,7 +385,7 @@ class HomesRoomsViewModel(
         val code = _uiState.value.inviteCodeInput.trim().uppercase(Locale.ROOT)
         if (code.length !in 4..16) {
             _uiState.update {
-                it.copy(joinSectionError = "Vui lòng nhập Mã mời hợp lệ (4–16 ký tự).")
+                it.copy(joinSectionError = "Vui lòng nhập mã mời hợp lệ (4–16 ký tự).")
             }
             return
         }
@@ -361,14 +419,14 @@ class HomesRoomsViewModel(
         val code = _uiState.value.inviteCodeInput.trim().uppercase(Locale.ROOT)
         if (code.length !in 4..16) {
             _uiState.update {
-                it.copy(joinSectionError = "Vui lòng nhập Mã mời hợp lệ (4–16 ký tự).")
+                it.copy(joinSectionError = "Vui lòng nhập mã mời hợp lệ (4–16 ký tự).")
             }
             return
         }
         val msg = _uiState.value.joinMessageInput.trim().takeIf { it.isNotEmpty() }
         if (msg != null && msg.length > 255) {
             _uiState.update {
-                it.copy(joinSectionError = "Lời nhắn không quá 255 ký tự.")
+                it.copy(joinSectionError = "Lời nhắn không được quá 255 ký tự.")
             }
             return
         }
@@ -386,7 +444,7 @@ class HomesRoomsViewModel(
                                 joinMessageInput = "",
                                 lookupPreview = null,
                                 myJoinRequests = updatedReqs.distinctBy { r -> r.id },
-                                snackbarMessage = "Đã gửi yêu cầu xin vào nhà \"${res.data.homeName}\"."
+                                snackbarMessage = "Đã gửi yêu cầu tham gia nhà \"${res.data.homeName}\"."
                             )
                         }
                         onHomeOrRoomMutated()
@@ -421,7 +479,7 @@ class HomesRoomsViewModel(
                                 myJoinRequests = state.myJoinRequests.map {
                                     if (it.id == requestId) res.data else it
                                 },
-                                snackbarMessage = "Đã hủy yêu cầu xin vào nhà."
+                                snackbarMessage = "Đã hủy yêu cầu tham gia nhà."
                             )
                         }
                         onHomeOrRoomMutated()
@@ -441,10 +499,13 @@ class HomesRoomsViewModel(
     // --- System Admin Create Home (isSystemAdmin ONLY) ---
     fun openCreateHomeDialog() {
         if (_uiState.value.user?.isSystemAdmin != true) return
+        ownerLookupJob?.cancel()
         _uiState.update { it.copy(createHomeDialog = CreateHomeAdminDialogState(isOpen = true)) }
     }
 
     fun closeCreateHomeDialog() {
+        ownerLookupJob?.cancel()
+        ownerLookupJob = null
         _uiState.update { it.copy(createHomeDialog = CreateHomeAdminDialogState(isOpen = false)) }
     }
 
@@ -461,7 +522,7 @@ class HomesRoomsViewModel(
         if (idStr.isEmpty()) {
             _uiState.update {
                 it.copy(
-                    createHomeDialog = dlg.copy(
+                    createHomeDialog = it.createHomeDialog.copy(
                         errorMessage = "Vui lòng nhập tên đăng nhập hoặc email của Chủ nhà."
                     )
                 )
@@ -469,10 +530,11 @@ class HomesRoomsViewModel(
             return
         }
 
-        viewModelScope.launch {
+        ownerLookupJob?.cancel()
+        ownerLookupJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    createHomeDialog = dlg.copy(
+                    createHomeDialog = it.createHomeDialog.copy(
                         isLookingUpOwner = true,
                         errorMessage = null,
                         lookedUpOwner = null
@@ -482,9 +544,10 @@ class HomesRoomsViewModel(
             try {
                 when (val res = authRepository.lookupUser(idStr)) {
                     is NetworkResult.Success -> {
-                        _uiState.update {
-                            it.copy(
-                                createHomeDialog = it.createHomeDialog.copy(
+                        _uiState.update { state ->
+                            if (!state.createHomeDialog.isOpen) return@update state
+                            state.copy(
+                                createHomeDialog = state.createHomeDialog.copy(
                                     isLookingUpOwner = false,
                                     lookedUpOwner = res.data
                                 )
@@ -492,9 +555,10 @@ class HomesRoomsViewModel(
                         }
                     }
                     is NetworkResult.Error -> {
-                        _uiState.update {
-                            it.copy(
-                                createHomeDialog = it.createHomeDialog.copy(
+                        _uiState.update { state ->
+                            if (!state.createHomeDialog.isOpen) return@update state
+                            state.copy(
+                                createHomeDialog = state.createHomeDialog.copy(
                                     isLookingUpOwner = false,
                                     errorMessage = res.error.userMessage
                                 )
@@ -518,7 +582,7 @@ class HomesRoomsViewModel(
         if (trimmedName.isEmpty() || trimmedName.length > 120) {
             _uiState.update {
                 it.copy(
-                    createHomeDialog = dlg.copy(errorMessage = "Tên ngôi nhà phải từ 1–120 ký tự.")
+                    createHomeDialog = it.createHomeDialog.copy(errorMessage = "Tên nhà phải từ 1 đến 120 ký tự.")
                 )
             }
             return
@@ -527,8 +591,8 @@ class HomesRoomsViewModel(
         if (dlg.lookedUpOwner == null && trimmedOwner.isEmpty()) {
             _uiState.update {
                 it.copy(
-                    createHomeDialog = dlg.copy(
-                        errorMessage = "Vui lòng nhập tài khoản Chủ nhà để gán ngôi nhà."
+                    createHomeDialog = it.createHomeDialog.copy(
+                        errorMessage = "Vui lòng nhập tài khoản Chủ nhà."
                     )
                 )
             }
@@ -537,7 +601,7 @@ class HomesRoomsViewModel(
 
         viewModelScope.launch {
             _uiState.update {
-                it.copy(createHomeDialog = dlg.copy(isSubmitting = true, errorMessage = null))
+                it.copy(createHomeDialog = it.createHomeDialog.copy(isSubmitting = true, errorMessage = null))
             }
             try {
                 val resolvedOwner = dlg.lookedUpOwner ?: when (val uRes = authRepository.lookupUser(trimmedOwner)) {
@@ -570,7 +634,7 @@ class HomesRoomsViewModel(
                             it.copy(
                                 createHomeDialog = CreateHomeAdminDialogState(isOpen = false),
                                 selectedHomeId = created.id,
-                                snackbarMessage = "Đã tạo ngôi nhà \"${created.name}\"."
+                                snackbarMessage = "Đã tạo nhà \"${created.name}\"."
                             )
                         }
                         onHomeOrRoomMutated()
@@ -607,7 +671,7 @@ class HomesRoomsViewModel(
                             it.copy(
                                 isActionBusy = false,
                                 activeHomeDetail = res.data,
-                                snackbarMessage = "Đã tạo mã mời mới cho ngôi nhà."
+                                snackbarMessage = "Đã tạo mã mời mới."
                             )
                         }
                     }
@@ -625,7 +689,7 @@ class HomesRoomsViewModel(
 
     fun openEditHomeDialog() {
         if (!_uiState.value.canManageActiveHome) return
-        val detail = _uiState.value.activeHomeDetail
+        val detail = _uiState.value.activeHomeDetail?.takeIf { it.id == _uiState.value.selectedHomeId }
         val fallbackName = _uiState.value.homes
             .find { it.homeId == _uiState.value.selectedHomeId }?.homeName.orEmpty()
         _uiState.update {
@@ -656,7 +720,7 @@ class HomesRoomsViewModel(
         if (trimmedName.isEmpty() || trimmedName.length > 120) {
             _uiState.update {
                 it.copy(
-                    editHomeDialog = dlg.copy(errorMessage = "Tên ngôi nhà phải từ 1–120 ký tự.")
+                    editHomeDialog = it.editHomeDialog.copy(errorMessage = "Tên nhà phải từ 1 đến 120 ký tự.")
                 )
             }
             return
@@ -664,7 +728,7 @@ class HomesRoomsViewModel(
 
         viewModelScope.launch {
             _uiState.update {
-                it.copy(editHomeDialog = dlg.copy(isSubmitting = true, errorMessage = null))
+                it.copy(editHomeDialog = it.editHomeDialog.copy(isSubmitting = true, errorMessage = null))
             }
             try {
                 when (
@@ -682,7 +746,7 @@ class HomesRoomsViewModel(
                                     if (h.homeId == homeId) h.copy(homeName = res.data.name) else h
                                 },
                                 editHomeDialog = EditHomeInfoDialogState(isOpen = false),
-                                snackbarMessage = "Đã lưu thông tin ngôi nhà."
+                                snackbarMessage = "Đã lưu thông tin nhà."
                             )
                         }
                         authRepository.refreshProfile()
@@ -723,7 +787,7 @@ class HomesRoomsViewModel(
                             it.copy(
                                 isActionBusy = false,
                                 showLeaveHomeConfirm = false,
-                                snackbarMessage = "Bạn đã rời khỏi ngôi nhà."
+                                snackbarMessage = "Bạn đã rời khỏi nhà."
                             )
                         }
                         authRepository.refreshProfile()
@@ -759,7 +823,7 @@ class HomesRoomsViewModel(
                         _uiState.update {
                             it.copy(
                                 isActionBusy = false,
-                                snackbarMessage = "Đã chấp nhận thành viên vào nhà."
+                                snackbarMessage = "Đã duyệt thành viên tham gia nhà."
                             )
                         }
                         onHomeOrRoomMutated()
@@ -792,7 +856,7 @@ class HomesRoomsViewModel(
                                 pendingHomeJoinRequests = state.pendingHomeJoinRequests.filterNot {
                                     it.id == requestId
                                 },
-                                snackbarMessage = "Đã từ chối yêu cầu xin vào nhà."
+                                snackbarMessage = "Đã từ chối yêu cầu tham gia nhà."
                             )
                         }
                     }
@@ -832,7 +896,7 @@ class HomesRoomsViewModel(
         if (identifier.isEmpty()) {
             _uiState.update {
                 it.copy(
-                    addMemberDialog = dlg.copy(
+                    addMemberDialog = it.addMemberDialog.copy(
                         errorMessage = "Vui lòng nhập tên đăng nhập hoặc email."
                     )
                 )
@@ -843,7 +907,7 @@ class HomesRoomsViewModel(
         val wireRole = if (dlg.role.isHomeAdmin) HomeRole.ADMIN else HomeRole.MEMBER
         viewModelScope.launch {
             _uiState.update {
-                it.copy(addMemberDialog = dlg.copy(isSubmitting = true, errorMessage = null))
+                it.copy(addMemberDialog = it.addMemberDialog.copy(isSubmitting = true, errorMessage = null))
             }
             try {
                 when (
@@ -857,9 +921,10 @@ class HomesRoomsViewModel(
                         _uiState.update {
                             it.copy(
                                 addMemberDialog = AddHomeMemberDialogState(isOpen = false),
-                                snackbarMessage = "Đã thêm ${res.data.fullName} vào ngôi nhà."
+                                snackbarMessage = "Đã thêm ${res.data.fullName} vào nhà."
                             )
                         }
+                        onHomeOrRoomMutated()
                         loadFullHomeManagementState(user, homeId)
                     }
                     is NetworkResult.Error -> {
@@ -900,9 +965,13 @@ class HomesRoomsViewModel(
                         _uiState.update {
                             it.copy(
                                 isActionBusy = false,
-                                snackbarMessage = "Đã cập nhật vai trò ${member.fullName}: $roleLabel."
+                                snackbarMessage = "Đã đổi vai trò của ${member.fullName} thành $roleLabel."
                             )
                         }
+                        if (member.userId == user.id) {
+                            authRepository.refreshProfile()
+                        }
+                        onHomeOrRoomMutated()
                         loadFullHomeManagementState(user, homeId)
                     }
                     is NetworkResult.Error -> {
@@ -940,9 +1009,10 @@ class HomesRoomsViewModel(
                             it.copy(
                                 isActionBusy = false,
                                 confirmRemoveMember = null,
-                                snackbarMessage = "Đã xóa ${member.fullName} khỏi ngôi nhà."
+                                snackbarMessage = "Đã xóa ${member.fullName} khỏi nhà."
                             )
                         }
+                        onHomeOrRoomMutated()
                         loadFullHomeManagementState(user, homeId)
                     }
                     is NetworkResult.Error -> {
@@ -998,21 +1068,21 @@ class HomesRoomsViewModel(
         val trimmedName = dlg.name.trim()
         if (trimmedName.isEmpty() || trimmedName.length > 120) {
             _uiState.update {
-                it.copy(roomFormDialog = dlg.copy(errorMessage = "Tên phòng phải từ 1–120 ký tự."))
+                it.copy(roomFormDialog = it.roomFormDialog.copy(errorMessage = "Tên phòng phải từ 1 đến 120 ký tự."))
             }
             return
         }
         val trimmedDesc = dlg.description.trim()
         if (trimmedDesc.length > 255) {
             _uiState.update {
-                it.copy(roomFormDialog = dlg.copy(errorMessage = "Mô tả không quá 255 ký tự."))
+                it.copy(roomFormDialog = it.roomFormDialog.copy(errorMessage = "Mô tả không được quá 255 ký tự."))
             }
             return
         }
 
         viewModelScope.launch {
             _uiState.update {
-                it.copy(roomFormDialog = dlg.copy(isSubmitting = true, errorMessage = null))
+                it.copy(roomFormDialog = it.roomFormDialog.copy(isSubmitting = true, errorMessage = null))
             }
             try {
                 val res = if (dlg.editingRoomId == null) {
@@ -1110,6 +1180,7 @@ class HomesRoomsViewModel(
 
     override fun onCleared() {
         loadHomeJob?.cancel()
+        ownerLookupJob?.cancel()
         super.onCleared()
     }
 }

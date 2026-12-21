@@ -2,7 +2,9 @@ package vn.edu.hust.smarthome.ui.screens.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +15,7 @@ import vn.edu.hust.smarthome.core.config.EndpointSettings
 import vn.edu.hust.smarthome.core.result.AppError
 import vn.edu.hust.smarthome.core.result.NetworkResult
 import vn.edu.hust.smarthome.domain.model.ServerHealthStatus
+import vn.edu.hust.smarthome.domain.model.SessionState
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.EnvironmentRepository
 import vn.edu.hust.smarthome.ui.components.consumerLabel
@@ -51,8 +54,30 @@ class AuthViewModel(
 
     val endpointSettings: StateFlow<EndpointSettings> = environmentRepository.endpointSettings
 
+    private var healthProbeJob: Job? = null
+    private var wasAuthenticated = false
+
     init {
         probeServerHealth()
+        viewModelScope.launch {
+            authRepository.sessionState.collect { state ->
+                when (state) {
+                    is SessionState.Authenticated -> {
+                        wasAuthenticated = true
+                        healthProbeJob?.cancel()
+                        healthProbeJob = null
+                        _uiState.value = AuthUiState()
+                    }
+                    is SessionState.Unauthenticated -> {
+                        if (wasAuthenticated) {
+                            wasAuthenticated = false
+                            probeServerHealth()
+                        }
+                    }
+                    is SessionState.Initializing -> Unit
+                }
+            }
+        }
     }
 
     fun switchMode(mode: AuthTabMode) {
@@ -119,7 +144,7 @@ class AuthViewModel(
         _uiState.update {
             it.copy(
                 registerPassword = value,
-                fieldErrors = it.fieldErrors - "password",
+                fieldErrors = it.fieldErrors - "password" - "confirm_password",
                 generalError = null
             )
         }
@@ -143,7 +168,8 @@ class AuthViewModel(
         _uiState.update {
             it.copy(
                 showEnvironmentSheet = visible,
-                envFeedbackMessage = if (visible) it.envFeedbackMessage else null
+                envFeedbackMessage = if (visible) it.envFeedbackMessage else null,
+                isEnvFeedbackError = if (visible) it.isEnvFeedbackError else false
             )
         }
     }
@@ -156,7 +182,8 @@ class AuthViewModel(
                     onSuccess = {
                         _uiState.update {
                             it.copy(
-                                envFeedbackMessage = "Đã chuyển sang ${environment.consumerLabel().lowercase()}.",
+                                healthStatus = null,
+                                envFeedbackMessage = "Đã chuyển sang ${environment.consumerLabel().lowercase(Locale.ROOT)}.",
                                 isEnvFeedbackError = false
                             )
                         }
@@ -183,6 +210,7 @@ class AuthViewModel(
                 environmentRepository.resetToDefault()
                 _uiState.update {
                     it.copy(
+                        healthStatus = null,
                         envFeedbackMessage = "Đã khôi phục cài đặt máy chủ mặc định.",
                         isEnvFeedbackError = false
                     )
@@ -195,7 +223,8 @@ class AuthViewModel(
     }
 
     fun probeServerHealth() {
-        viewModelScope.launch {
+        healthProbeJob?.cancel()
+        healthProbeJob = viewModelScope.launch {
             _uiState.update { it.copy(isCheckingHealth = true) }
             try {
                 val status = environmentRepository.checkServerHealth()
@@ -247,11 +276,12 @@ class AuthViewModel(
                     }
                     is NetworkResult.Error -> {
                         val mappedFields = mapBackendFieldErrors(result.error, isLogin = true)
+                        val showGeneral = shouldShowGeneralError(result.error, mappedFields)
                         _uiState.update {
                             it.copy(
                                 isSubmitting = false,
                                 fieldErrors = mappedFields,
-                                generalError = result.error
+                                generalError = if (showGeneral) result.error else null
                             )
                         }
                     }
@@ -274,7 +304,7 @@ class AuthViewModel(
         val confirm = current.registerConfirmPassword
 
         if (username.length !in 3..50 || !USERNAME_REGEX.matches(username)) {
-            errors["username"] = "Tên đăng nhập dài 3–50 ký tự, chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang."
+            errors["username"] = "Tên đăng nhập dài 3–50 ký tự, chỉ gồm chữ không dấu, số và các ký tự . _ -"
         }
         if (email.isEmpty() || email.length > 120 || !EMAIL_REGEX.matches(email)) {
             errors["email"] = "Vui lòng nhập địa chỉ email hợp lệ (tối đa 120 ký tự)."
@@ -286,7 +316,7 @@ class AuthViewModel(
             errors["password"] = "Mật khẩu phải từ 8 đến 100 ký tự."
         }
         if (confirm != password) {
-            errors["confirm_password"] = "Mật khẩu xác nhận không khớp."
+            errors["confirm_password"] = "Mật khẩu nhập lại không khớp."
         }
 
         if (errors.isNotEmpty()) {
@@ -312,11 +342,12 @@ class AuthViewModel(
                     }
                     is NetworkResult.Error -> {
                         val mappedFields = mapBackendFieldErrors(result.error, isLogin = false)
+                        val showGeneral = shouldShowGeneralError(result.error, mappedFields)
                         _uiState.update {
                             it.copy(
                                 isSubmitting = false,
                                 fieldErrors = mappedFields,
-                                generalError = result.error
+                                generalError = if (showGeneral) result.error else null
                             )
                         }
                     }
@@ -325,6 +356,14 @@ class AuthViewModel(
                 throw ce
             }
         }
+    }
+
+    private fun shouldShowGeneralError(
+        error: AppError,
+        mappedFields: Map<String, String>
+    ): Boolean {
+        if (error !is AppError.ValidationError || mappedFields.isEmpty()) return true
+        return mappedFields.size < error.fieldErrors.size
     }
 
     private fun mapBackendFieldErrors(

@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import vn.edu.hust.smarthome.domain.model.HomeDetail
 import vn.edu.hust.smarthome.domain.model.HomeJoinRequest
@@ -102,7 +103,7 @@ internal fun JoinHomeByInviteCodeCard(
                         tint = scheme.primary
                     )
                     Text(
-                        text = "Xin tham gia ngôi nhà",
+                        text = "Tham gia nhà bằng mã mời",
                         style = MaterialTheme.typography.titleMedium,
                         color = scheme.onSurface
                     )
@@ -115,7 +116,7 @@ internal fun JoinHomeByInviteCodeCard(
             }
 
             Text(
-                text = "Nhập Mã mời vào nhà từ Chủ nhà để xem thông tin và gửi yêu cầu tham gia.",
+                text = "Nhập mã mời từ Chủ nhà để xem thông tin và gửi yêu cầu tham gia.",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant
             )
@@ -166,10 +167,11 @@ internal fun JoinHomeByInviteCodeCard(
             }
 
             if (lookupPreview != null) {
+                val previewBlocked = lookupPreview.alreadyMember || lookupPreview.hasPendingRequest
                 Surface(
                     shape = CornerTokens.Input,
-                    color = semantic.onlineContainer,
-                    contentColor = semantic.onOnlineContainer,
+                    color = if (previewBlocked) semantic.warningContainer else semantic.onlineContainer,
+                    contentColor = if (previewBlocked) semantic.onWarningContainer else semantic.onOnlineContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -195,6 +197,21 @@ internal fun JoinHomeByInviteCodeCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
+                        if (lookupPreview.alreadyMember) {
+                            Text(
+                                text = "Bạn đã là thành viên của nhà này.",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = semantic.onWarningContainer
+                            )
+                        } else if (lookupPreview.hasPendingRequest) {
+                            Text(
+                                text = "Bạn đã gửi yêu cầu và đang chờ Chủ nhà duyệt.",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = semantic.onWarningContainer
+                            )
+                        }
                     }
                 }
             }
@@ -202,7 +219,7 @@ internal fun JoinHomeByInviteCodeCard(
             OutlinedTextField(
                 value = joinMessage,
                 onValueChange = onUpdateMessage,
-                enabled = !isSubmitting,
+                enabled = !isSubmitting && lookupPreview?.alreadyMember != true && lookupPreview?.hasPendingRequest != true,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = { Text("Lời nhắn gửi Chủ nhà (tùy chọn)") }
@@ -210,7 +227,10 @@ internal fun JoinHomeByInviteCodeCard(
 
             Button(
                 onClick = onSubmitJoin,
-                enabled = !isSubmitting && inviteCode.trim().length >= 4,
+                enabled = !isSubmitting &&
+                    inviteCode.trim().length >= 4 &&
+                    lookupPreview?.alreadyMember != true &&
+                    lookupPreview?.hasPendingRequest != true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = SpacingTokens.TouchMin)
@@ -368,7 +388,7 @@ internal fun ActiveHomeManagementCard(
                         verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
                     ) {
                         Text(
-                            text = "Mã mời thành viên vào nhà",
+                            text = "Mã mời tham gia nhà",
                             style = MaterialTheme.typography.labelMedium,
                             color = scheme.onSurfaceVariant
                         )
@@ -571,7 +591,9 @@ internal fun HomeMemberRowCard(
                     Text(
                         text = if (isSelf) "${member.fullName} (Bạn)" else member.fullName,
                         style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     val sub = buildString {
                         append("@${member.username}")
@@ -580,14 +602,16 @@ internal fun HomeMemberRowCard(
                     Text(
                         text = sub,
                         style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(modifier = Modifier.width(SpacingTokens.xs))
                 HomeRoleBadge(role = member.homeRole)
             }
 
-            if (canManageMembers) {
+            if (canManageMembers && !member.isPrimaryAdmin) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs)
@@ -672,25 +696,28 @@ internal fun RealRoomCard(
                     Text(
                         text = room.name,
                         style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     val desc = room.description?.takeIf { it.isNotBlank() }
-                        ?: "${room.deviceCount} thiết bị • Chạm để xem"
+                    val subtitle = if (desc != null) {
+                        "${room.deviceCount} thiết bị • $desc"
+                    } else {
+                        "${room.deviceCount} thiết bị • Chạm để xem"
+                    }
                     Text(
-                        text = desc,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "${room.deviceCount} TB",
-                    style = MaterialTheme.typography.labelLarge.tabularFigures(),
-                    color = scheme.primary
-                )
-                if (canManageRooms) {
+            if (canManageRooms) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onEdit,
                         modifier = Modifier.defaultMinSize(

@@ -43,7 +43,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,6 +57,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.edu.hust.smarthome.R
 import vn.edu.hust.smarthome.core.ble.BleProvisioningClient
@@ -81,6 +86,7 @@ fun DevicesScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val user = uiState.user
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val bleProbe = remember(context) { BleProvisioningClient(context.applicationContext) }
     var bleStateVersion by remember { mutableIntStateOf(0) }
     val bleAvailable = remember(bleProbe) { bleProbe.isBluetoothSupported() }
@@ -91,11 +97,24 @@ fun DevicesScreen(
         bleProbe.isBluetoothEnabled()
     }
 
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                bleStateVersion++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeSnackbar()
+            try {
+                snackbarHostState.showSnackbar(msg)
+            } finally {
+                viewModel.consumeSnackbar(msg)
+            }
         }
     }
 
@@ -106,8 +125,9 @@ fun DevicesScreen(
                     Column {
                         Text(stringResource(R.string.ui_nav_devices))
                         if (uiState.totalElements > 0 || uiState.devices.isNotEmpty()) {
+                            val totalDisplay = maxOf(uiState.totalElements, uiState.devices.size.toLong())
                             Text(
-                                text = "Hiển thị ${uiState.devices.size} / ${uiState.totalElements} thiết bị",
+                                text = "Hiển thị ${uiState.devices.size} / $totalDisplay thiết bị",
                                 style = MaterialTheme.typography.bodySmall.tabularFigures(),
                                 color = scheme.onSurfaceVariant
                             )
@@ -130,7 +150,7 @@ fun DevicesScreen(
                         }
                     }
                     IconButton(
-                        onClick = viewModel::loadFirstPage,
+                        onClick = viewModel::refreshProfileAndDevices,
                         modifier = Modifier.defaultMinSize(
                             minWidth = SpacingTokens.TouchMin,
                             minHeight = SpacingTokens.TouchMin
@@ -146,11 +166,16 @@ fun DevicesScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 310.dp),
+        PullToRefreshBox(
+            isRefreshing = uiState.isLoading && uiState.devices.isNotEmpty(),
+            onRefresh = viewModel::refreshProfileAndDevices,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+        ) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 310.dp),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = SpacingTokens.md,
                 end = SpacingTokens.md,
@@ -182,7 +207,7 @@ fun DevicesScreen(
                                 FilterChip(
                                     selected = uiState.selectedHomeId == null,
                                     onClick = { viewModel.selectHome(null) },
-                                    label = { Text("Tất cả ngôi nhà") },
+                                    label = { Text("Tất cả nhà") },
                                     modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                 )
                             }
@@ -283,10 +308,7 @@ fun DevicesScreen(
                         FilterChip(
                             selected = uiState.filterDeviceType == null &&
                                 uiState.filterConnectionStatus == null,
-                            onClick = {
-                                viewModel.setDeviceTypeFilter(null)
-                                viewModel.setConnectionStatusFilter(null)
-                            },
+                            onClick = viewModel::clearTypeAndStatusFilters,
                             label = { Text("Tất cả") },
                             modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                         )
@@ -331,7 +353,7 @@ fun DevicesScreen(
                                     else ConnectionStatus.ONLINE
                                 )
                             },
-                            label = { Text("Đang hoạt động") },
+                            label = { Text("Trực tuyến") },
                             modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                         )
                         FilterChip(
@@ -413,10 +435,10 @@ fun DevicesScreen(
                             EmptyStateCard(
                                 icon = Icons.Default.Home,
                                 title = stringResource(R.string.ui_dashboard_no_home_title),
-                                description = "Tài khoản @${user.username} chưa được thêm vào ngôi nhà nào. Hãy nhờ Chủ nhà thêm bạn vào nhà để bắt đầu sử dụng.",
+                                description = "Tài khoản @${user.username} chưa tham gia nhà nào. Hãy nhập mã mời hoặc nhờ Chủ nhà thêm bạn để bắt đầu sử dụng.",
                                 supportingMetadata = "Mã tài khoản: #${user.id}",
                                 actionLabel = stringResource(R.string.ui_dashboard_refresh_profile),
-                                onAction = viewModel::loadFirstPage
+                                onAction = viewModel::refreshProfileAndDevices
                             )
                         } else {
                             EmptyStateCard(
@@ -429,13 +451,13 @@ fun DevicesScreen(
                                 description = if (uiState.hasActiveFilters) {
                                     "Hãy thử từ khóa khác hoặc bỏ bớt bộ lọc đang chọn."
                                 } else if (uiState.canAddDevice) {
-                                    "Nhấn \"Thêm thiết bị\" để kích hoạt và kết nối thiết bị thông minh mới vào nhà."
+                                    "Nhấn \"Thêm thiết bị\" để cài đặt và kết nối thiết bị mới vào nhà."
                                 } else {
-                                    "Các thiết bị thông minh của ngôi nhà sẽ tự động hiển thị tại đây."
+                                    "Các thiết bị trong nhà sẽ tự động hiển thị tại đây."
                                 },
                                 actionLabel = when {
                                     uiState.hasActiveFilters -> "Xóa bộ lọc"
-                                    uiState.canAddDevice -> "+ Thêm thiết bị"
+                                    uiState.canAddDevice -> "Thêm thiết bị"
                                     else -> null
                                 },
                                 onAction = when {
@@ -498,6 +520,7 @@ fun DevicesScreen(
                     }
                 }
             }
+        }
         }
     }
 

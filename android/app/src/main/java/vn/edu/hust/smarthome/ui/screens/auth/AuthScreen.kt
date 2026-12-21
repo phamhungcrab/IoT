@@ -48,8 +48,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -71,6 +73,7 @@ fun AuthScreen(
     val endpointSettings by viewModel.endpointSettings.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
     val semantic = SmartHomeThemeTokens.semanticColors
+    val focusManager = LocalFocusManager.current
 
     var showPassword by rememberSaveable { mutableStateOf(false) }
     var showConfirmPassword by rememberSaveable { mutableStateOf(false) }
@@ -245,13 +248,25 @@ fun AuthScreen(
                         ) {
                             Tab(
                                 selected = uiState.mode == AuthTabMode.LOGIN,
-                                onClick = { viewModel.switchMode(AuthTabMode.LOGIN) },
+                                enabled = !uiState.isSubmitting,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    showPassword = false
+                                    showConfirmPassword = false
+                                    viewModel.switchMode(AuthTabMode.LOGIN)
+                                },
                                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin),
                                 text = { Text(stringResource(R.string.ui_auth_tab_login)) }
                             )
                             Tab(
                                 selected = uiState.mode == AuthTabMode.REGISTER,
-                                onClick = { viewModel.switchMode(AuthTabMode.REGISTER) },
+                                enabled = !uiState.isSubmitting,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    showPassword = false
+                                    showConfirmPassword = false
+                                    viewModel.switchMode(AuthTabMode.REGISTER)
+                                },
                                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin),
                                 text = { Text(stringResource(R.string.ui_auth_tab_register)) }
                             )
@@ -268,6 +283,7 @@ fun AuthScreen(
                             OutlinedTextField(
                                 value = uiState.loginIdentifier,
                                 onValueChange = viewModel::updateLoginIdentifier,
+                                enabled = !uiState.isSubmitting,
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 label = { Text(stringResource(R.string.ui_auth_username_or_email)) },
@@ -277,6 +293,7 @@ fun AuthScreen(
                                 },
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Email,
+                                    autoCorrectEnabled = false,
                                     imeAction = ImeAction.Next
                                 )
                             )
@@ -284,6 +301,7 @@ fun AuthScreen(
                             OutlinedTextField(
                                 value = uiState.loginPassword,
                                 onValueChange = viewModel::updateLoginPassword,
+                                enabled = !uiState.isSubmitting,
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 label = { Text(stringResource(R.string.ui_auth_password)) },
@@ -323,12 +341,18 @@ fun AuthScreen(
                                     imeAction = ImeAction.Done
                                 ),
                                 keyboardActions = KeyboardActions(
-                                    onDone = { viewModel.submitLogin() }
+                                    onDone = {
+                                        focusManager.clearFocus()
+                                        viewModel.submitLogin()
+                                    }
                                 )
                             )
 
                             Button(
-                                onClick = viewModel::submitLogin,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    viewModel.submitLogin()
+                                },
                                 enabled = !uiState.isSubmitting,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -348,6 +372,7 @@ fun AuthScreen(
                             OutlinedTextField(
                                 value = uiState.registerFullName,
                                 onValueChange = viewModel::updateRegisterFullName,
+                                enabled = !uiState.isSubmitting,
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 label = { Text(stringResource(R.string.ui_auth_full_name)) },
@@ -355,12 +380,16 @@ fun AuthScreen(
                                 supportingText = uiState.fieldErrors["full_name"]?.let { msg ->
                                     { Text(msg) }
                                 },
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Words,
+                                    imeAction = ImeAction.Next
+                                )
                             )
 
                             OutlinedTextField(
                                 value = uiState.registerUsername,
                                 onValueChange = viewModel::updateRegisterUsername,
+                                enabled = !uiState.isSubmitting,
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 label = { Text(stringResource(R.string.ui_auth_username)) },
@@ -368,12 +397,17 @@ fun AuthScreen(
                                 supportingText = uiState.fieldErrors["username"]?.let { msg ->
                                     { Text(msg) }
                                 },
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Ascii,
+                                    autoCorrectEnabled = false,
+                                    imeAction = ImeAction.Next
+                                )
                             )
 
                             OutlinedTextField(
                                 value = uiState.registerEmail,
                                 onValueChange = viewModel::updateRegisterEmail,
+                                enabled = !uiState.isSubmitting,
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 label = { Text(stringResource(R.string.ui_auth_email)) },
@@ -383,6 +417,7 @@ fun AuthScreen(
                                 },
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Email,
+                                    autoCorrectEnabled = false,
                                     imeAction = ImeAction.Next
                                 )
                             )
@@ -390,6 +425,7 @@ fun AuthScreen(
                             OutlinedTextField(
                                 value = uiState.registerPassword,
                                 onValueChange = viewModel::updateRegisterPassword,
+                                enabled = !uiState.isSubmitting,
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 label = { Text(stringResource(R.string.ui_auth_password_hint)) },
@@ -433,6 +469,7 @@ fun AuthScreen(
                             OutlinedTextField(
                                 value = uiState.registerConfirmPassword,
                                 onValueChange = viewModel::updateRegisterConfirmPassword,
+                                enabled = !uiState.isSubmitting,
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 label = { Text(stringResource(R.string.ui_auth_confirm_password)) },
@@ -472,12 +509,18 @@ fun AuthScreen(
                                     imeAction = ImeAction.Done
                                 ),
                                 keyboardActions = KeyboardActions(
-                                    onDone = { viewModel.submitRegister() }
+                                    onDone = {
+                                        focusManager.clearFocus()
+                                        viewModel.submitRegister()
+                                    }
                                 )
                             )
 
                             Button(
-                                onClick = viewModel::submitRegister,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    viewModel.submitRegister()
+                                },
                                 enabled = !uiState.isSubmitting,
                                 modifier = Modifier
                                     .fillMaxWidth()

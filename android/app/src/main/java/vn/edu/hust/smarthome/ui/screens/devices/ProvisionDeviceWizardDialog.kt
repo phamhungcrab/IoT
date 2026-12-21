@@ -101,23 +101,25 @@ internal fun ProvisionDeviceWizardDialog(
 
     AlertDialog(
         onDismissRequest = {
-            if (!wizard.isRequestingChallenge && !wizard.isRegistering && !wizard.isBleBusy) onDismiss()
+            if (!wizard.isRequestingChallenge && !wizard.isRegistering && !wizard.isNonCancellableBleBusy) {
+                onDismiss()
+            }
         },
         title = {
             Column {
-                Text("Thêm thiết bị thông minh")
+                Text("Cài đặt thiết bị mới")
                 Text(
                     text = if (wizard.step == 1) {
                         if (wizard.mode == ProvisionMode.BLE) {
-                            "Bước 1/2: Quét QR hoặc kết nối Bluetooth ESP32"
+                            "Bước 1/2: Quét mã QR hoặc kết nối Bluetooth"
                         } else {
                             "Bước 1/2: Lấy mã xác thực cho thiết bị"
                         }
                     } else {
                         if (wizard.mode == ProvisionMode.BLE) {
-                            "Bước 2/2: Đặt tên, chọn phòng & nạp Wi-Fi"
+                            "Bước 2/2: Đặt tên, chọn phòng và cấu hình Wi-Fi"
                         } else {
-                            "Bước 2/2: Đặt tên & xác nhận thiết bị"
+                            "Bước 2/2: Đặt tên và hoàn tất cài đặt"
                         }
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -145,9 +147,9 @@ internal fun ProvisionDeviceWizardDialog(
                     }
                 }
 
-                if (writableHomes.size > 1) {
+                if (wizard.step == 1 && writableHomes.size > 1) {
                     Text(
-                        text = "Ngôi nhà thêm thiết bị",
+                        text = "Chọn nhà để thêm thiết bị",
                         style = MaterialTheme.typography.labelLarge,
                         color = scheme.onSurfaceVariant
                     )
@@ -161,7 +163,7 @@ internal fun ProvisionDeviceWizardDialog(
                             FilterChip(
                                 selected = wizard.targetHomeId == home.homeId,
                                 onClick = { onSelectHome(home.homeId) },
-                                enabled = !wizard.isRequestingChallenge && !wizard.isRegistering,
+                                enabled = !wizard.isRequestingChallenge && !wizard.isRegistering && !wizard.isBleBusy,
                                 label = { Text(home.homeName) },
                                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                             )
@@ -184,7 +186,7 @@ internal fun ProvisionDeviceWizardDialog(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text("Bluetooth (BLE)") },
+                        label = { Text("Bluetooth") },
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = SpacingTokens.TouchMin)
@@ -214,8 +216,8 @@ internal fun ProvisionDeviceWizardDialog(
                         enabled = !wizard.isRequestingChallenge && !wizard.isBleBusy,
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text("Mã Serial thiết bị") },
-                        placeholder = { Text("Ví dụ: node-a hoặc ESP32-ENV-001") }
+                        label = { Text("Số sê-ri thiết bị") },
+                        placeholder = { Text("Ví dụ: SMARTHOME-001") }
                     )
 
                     FilledTonalButton(
@@ -246,14 +248,14 @@ internal fun ProvisionDeviceWizardDialog(
                             ) {
                                 wizard.scannedModelCode?.let { mc ->
                                     Text(
-                                        text = "Mẫu thiết bị: $mc",
+                                        text = "Dòng thiết bị: $mc",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = scheme.onSurface
                                     )
                                 }
                                 wizard.scannedCertSerialHex?.let { certSn ->
                                     Text(
-                                        text = "Serial chứng chỉ: $certSn",
+                                        text = "Mã chứng thư: $certSn",
                                         style = MaterialTheme.typography.labelSmall.tabularFigures(),
                                         color = scheme.onSurfaceVariant
                                     )
@@ -319,8 +321,8 @@ internal fun ProvisionDeviceWizardDialog(
                                     val signCommand = "PKI_SIGN ${wizard.nonce}"
                                     FilledTonalButton(
                                         onClick = {
-                                            copyText(context, "Lệnh ký thiết bị", signCommand)
-                                            onCopiedFeedback("Đã sao chép lệnh: $signCommand")
+                                            copyText(context, "Lệnh xác thực thiết bị", signCommand)
+                                            onCopiedFeedback("Đã sao chép lệnh xác thực.")
                                         },
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -332,7 +334,7 @@ internal fun ProvisionDeviceWizardDialog(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Sao chép lệnh ký (PKI_SIGN)")
+                                        Text("Sao chép lệnh xác thực")
                                     }
                                 }
                             }
@@ -342,11 +344,11 @@ internal fun ProvisionDeviceWizardDialog(
                     OutlinedTextField(
                         value = wizard.deviceName,
                         onValueChange = onUpdateDeviceName,
-                        enabled = !wizard.isRegistering,
+                        enabled = !wizard.isRegistering && !wizard.isBleBusy,
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         label = { Text("Tên thiết bị") },
-                        placeholder = { Text("Ví dụ: Cảm biến Phòng Khách") }
+                        placeholder = { Text("Ví dụ: Cảm biến phòng khách") }
                     )
 
                     Text(
@@ -361,7 +363,7 @@ internal fun ProvisionDeviceWizardDialog(
                         FilterChip(
                             selected = wizard.selectedRoomId == null,
                             onClick = { onSelectRoom(null) },
-                            enabled = !wizard.isRegistering,
+                            enabled = !wizard.isRegistering && !wizard.isBleBusy,
                             label = { Text("Chưa xếp phòng") },
                             modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                         )
@@ -369,7 +371,7 @@ internal fun ProvisionDeviceWizardDialog(
                             FilterChip(
                                 selected = wizard.selectedRoomId == room.id,
                                 onClick = { onSelectRoom(room.id) },
-                                enabled = !wizard.isRegistering,
+                                enabled = !wizard.isRegistering && !wizard.isBleBusy,
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.MeetingRoom,
@@ -407,8 +409,8 @@ internal fun ProvisionDeviceWizardDialog(
                             modifier = Modifier.fillMaxWidth(),
                             minLines = 3,
                             maxLines = 5,
-                            label = { Text("Dán dữ liệu xác nhận từ mạch") },
-                            placeholder = { Text("Dán dòng dữ liệu trả về sau lệnh PKI_SIGN…") }
+                            label = { Text("Dán dữ liệu xác thực từ thiết bị") },
+                            placeholder = { Text("Dán nội dung xác thực thu được từ thiết bị…") }
                         )
 
                         if (wizard.hasParsedCompletePayload) {
@@ -429,7 +431,7 @@ internal fun ProvisionDeviceWizardDialog(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = "Đã nhận diện đầy đủ dữ liệu xác nhận từ thiết bị.",
+                                        text = "Đã nhận diện đầy đủ thông tin xác thực của thiết bị.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = scheme.onSurface
                                     )
@@ -443,58 +445,58 @@ internal fun ProvisionDeviceWizardDialog(
                         ) {
                             Text(
                                 if (wizard.showManualFields) {
-                                    "Ẩn mục nhập thủ công"
+                                    "Ẩn nhập chi tiết"
                                 } else {
-                                    "Nhập thủ công từng mục"
+                                    "Nhập chi tiết từng mục"
                                 }
                             )
                         }
 
                         if (wizard.showManualFields) {
-                        OutlinedTextField(
-                            value = wizard.nonce,
-                            onValueChange = { v ->
-                                onUpdateManualField { it.copy(nonce = v, errorMessage = null) }
-                            },
-                            enabled = !wizard.isRegistering,
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            label = { Text("Mã xác thực") }
-                        )
-                        OutlinedTextField(
-                            value = wizard.deviceCert,
-                            onValueChange = { v ->
-                                onUpdateManualField { it.copy(deviceCert = v, errorMessage = null) }
-                            },
-                            enabled = !wizard.isRegistering,
-                            modifier = Modifier.fillMaxWidth(),
-                            minLines = 2,
-                            maxLines = 4,
-                            label = { Text("Giấy chứng nhận thiết bị") }
-                        )
-                        OutlinedTextField(
-                            value = wizard.intermediateCert,
-                            onValueChange = { v ->
-                                onUpdateManualField {
-                                    it.copy(intermediateCert = v, errorMessage = null)
-                                }
-                            },
-                            enabled = !wizard.isRegistering,
-                            modifier = Modifier.fillMaxWidth(),
-                            minLines = 2,
-                            maxLines = 3,
-                            label = { Text("Giấy chứng nhận trung gian (tùy chọn)") }
-                        )
-                        OutlinedTextField(
-                            value = wizard.signature,
-                            onValueChange = { v ->
-                                onUpdateManualField { it.copy(signature = v, errorMessage = null) }
-                            },
-                            enabled = !wizard.isRegistering,
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            label = { Text("Chữ ký xác nhận") }
-                        )
+                            OutlinedTextField(
+                                value = wizard.nonce,
+                                onValueChange = { v ->
+                                    onUpdateManualField { it.copy(nonce = v, errorMessage = null) }
+                                },
+                                enabled = !wizard.isRegistering,
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Mã xác thực") }
+                            )
+                            OutlinedTextField(
+                                value = wizard.deviceCert,
+                                onValueChange = { v ->
+                                    onUpdateManualField { it.copy(deviceCert = v, errorMessage = null) }
+                                },
+                                enabled = !wizard.isRegistering,
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 2,
+                                maxLines = 4,
+                                label = { Text("Chứng thư thiết bị") }
+                            )
+                            OutlinedTextField(
+                                value = wizard.intermediateCert,
+                                onValueChange = { v ->
+                                    onUpdateManualField {
+                                        it.copy(intermediateCert = v, errorMessage = null)
+                                    }
+                                },
+                                enabled = !wizard.isRegistering,
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 2,
+                                maxLines = 3,
+                                label = { Text("Chứng thư trung gian (tùy chọn)") }
+                            )
+                            OutlinedTextField(
+                                value = wizard.signature,
+                                onValueChange = { v ->
+                                    onUpdateManualField { it.copy(signature = v, errorMessage = null) }
+                                },
+                                enabled = !wizard.isRegistering,
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Chữ ký xác thực") }
+                            )
                         }
                     }
                 }
@@ -502,16 +504,19 @@ internal fun ProvisionDeviceWizardDialog(
         },
         confirmButton = {
             when {
-                wizard.step == 1 -> {
+                wizard.step == 1 && (
+                    wizard.mode == ProvisionMode.MANUAL ||
+                        (wizard.hasParsedCompletePayload && wizard.bleConnectedDevice != null)
+                    ) -> {
                     Button(
                         onClick = { onGoToStep(2) },
                         enabled = !wizard.isRequestingChallenge && !wizard.isBleBusy,
                         modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                     ) {
-                        Text("Tiếp tục Bước 2")
+                        Text("Tiếp tục")
                     }
                 }
-                wizard.mode == ProvisionMode.MANUAL -> {
+                wizard.step == 2 && wizard.mode == ProvisionMode.MANUAL -> {
                     Button(
                         onClick = onSubmitRegister,
                         enabled = !wizard.isRegistering,
@@ -535,15 +540,17 @@ internal fun ProvisionDeviceWizardDialog(
                 if (wizard.step == 2) {
                     OutlinedButton(
                         onClick = { onGoToStep(1) },
-                        enabled = !wizard.isRegistering,
+                        enabled = !wizard.isRegistering && !wizard.isBleBusy,
                         modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                     ) {
-                        Text("Bước 1")
+                        Text("Quay lại")
                     }
                 }
                 TextButton(
                     onClick = onDismiss,
-                    enabled = !wizard.isRequestingChallenge && !wizard.isRegistering,
+                    enabled = !wizard.isRequestingChallenge &&
+                        !wizard.isRegistering &&
+                        !wizard.isNonCancellableBleBusy,
                     modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                 ) {
                     Text(stringResource(R.string.ui_action_cancel))
@@ -571,7 +578,7 @@ internal fun IssuedDeviceTokenDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.sm)) {
                 Text(
-                    text = "Thiết bị \"$deviceLabel\" đã sẵn sàng kết nối. Hãy sao chép Mã kết nối dưới đây để cấu hình vào mạch thiết bị.",
+                    text = "Thiết bị \"$deviceLabel\" đã được tạo. Hãy sao chép mã kết nối bên dưới để cấu hình cho thiết bị.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant
                 )
@@ -609,7 +616,7 @@ internal fun IssuedDeviceTokenDialog(
                 FilledTonalButton(
                     onClick = {
                         copyText(context, "Mã kết nối thiết bị", accessToken)
-                        onCopiedFeedback("Đã sao chép Mã kết nối thiết bị.")
+                        onCopiedFeedback("Đã sao chép mã kết nối thiết bị.")
                     },
                     modifier = Modifier
                         .fillMaxWidth()
