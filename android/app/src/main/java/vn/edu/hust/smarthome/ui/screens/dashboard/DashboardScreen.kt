@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sensors
@@ -47,10 +48,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -69,6 +75,8 @@ import vn.edu.hust.smarthome.ui.components.DeviceSummaryCard
 import vn.edu.hust.smarthome.ui.components.EmptyStateCard
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
 import vn.edu.hust.smarthome.ui.components.JoinRequestStatusBadge
+import vn.edu.hust.smarthome.ui.components.LiveSecurityAlertRow
+import vn.edu.hust.smarthome.ui.components.RealtimeStatusBadge
 import vn.edu.hust.smarthome.ui.components.SemanticPillBadge
 import vn.edu.hust.smarthome.ui.components.SkeletonCardList
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
@@ -90,12 +98,26 @@ fun DashboardScreen(
     val semantic = SmartHomeThemeTokens.semanticColors
     val snackbarHostState = remember { SnackbarHostState() }
     val user = uiState.user
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onScreenResumed()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeSnackbar()
+            try {
+                snackbarHostState.showSnackbar(msg)
+            } finally {
+                viewModel.consumeSnackbar(msg)
+            }
         }
     }
 
@@ -128,6 +150,7 @@ fun DashboardScreen(
                 actions = {
                     IconButton(
                         onClick = viewModel::refreshProfileAndDevices,
+                        enabled = !uiState.isRefreshingProfile,
                         modifier = Modifier.defaultMinSize(
                             minWidth = SpacingTokens.TouchMin,
                             minHeight = SpacingTokens.TouchMin
@@ -143,10 +166,17 @@ fun DashboardScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
-        LazyColumn(
+        val isPullRefreshing = uiState.isRefreshingProfile ||
+            (uiState.isLoading && uiState.devices.isNotEmpty())
+        PullToRefreshBox(
+            isRefreshing = isPullRefreshing,
+            onRefresh = viewModel::refreshProfileAndDevices,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+        ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(SpacingTokens.md),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.md)
         ) {
@@ -191,7 +221,7 @@ fun DashboardScreen(
                                 )
                             }
                             Text(
-                                text = "Tài khoản @${user.username} chưa tham gia ngôi nhà nào. Bạn có thể nhập Mã mời từ Chủ nhà để gửi yêu cầu tham gia ngay.",
+                                text = "Tài khoản @${user.username} chưa tham gia nhà nào. Hãy nhập mã mời từ Chủ nhà để gửi yêu cầu tham gia.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = scheme.onSurfaceVariant
                             )
@@ -230,7 +260,7 @@ fun DashboardScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                                Text("Xin vào ngôi nhà")
+                                Text("Tham gia nhà bằng mã mời")
                             }
 
                             OutlinedButton(
@@ -286,24 +316,34 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                SemanticPillBadge(
-                                    label = if (uiState.isHomeownerRole) "Chủ nhà" else "Thành viên",
-                                    icon = if (uiState.isHomeownerRole) {
-                                        Icons.Default.Home
-                                    } else {
-                                        Icons.Default.Person
-                                    },
-                                    containerColor = if (uiState.isHomeownerRole) {
-                                        scheme.primaryContainer
-                                    } else {
-                                        scheme.secondaryContainer
-                                    },
-                                    contentColor = if (uiState.isHomeownerRole) {
-                                        scheme.onPrimaryContainer
-                                    } else {
-                                        scheme.onSecondaryContainer
-                                    }
-                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.xxs),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    SemanticPillBadge(
+                                        label = if (uiState.isHomeownerRole) "Chủ nhà" else "Thành viên",
+                                        icon = if (uiState.isHomeownerRole) {
+                                            Icons.Default.Home
+                                        } else {
+                                            Icons.Default.Person
+                                        },
+                                        containerColor = if (uiState.isHomeownerRole) {
+                                            scheme.primaryContainer
+                                        } else {
+                                            scheme.secondaryContainer
+                                        },
+                                        contentColor = if (uiState.isHomeownerRole) {
+                                            scheme.onPrimaryContainer
+                                        } else {
+                                            scheme.onSecondaryContainer
+                                        }
+                                    )
+                                    RealtimeStatusBadge(
+                                        state = uiState.wsConnectionState,
+                                        autoRefreshEnabled = uiState.autoRefreshEnabled
+                                    )
+                                }
 
                                 FilterChip(
                                     selected = uiState.autoRefreshEnabled,
@@ -312,12 +352,24 @@ fun DashboardScreen(
                                     },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Default.Autorenew,
+                                            imageVector = if (uiState.autoRefreshEnabled) {
+                                                Icons.Default.Autorenew
+                                            } else {
+                                                Icons.Default.Pause
+                                            },
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     },
-                                    label = { Text(stringResource(R.string.ui_dashboard_auto_refresh)) },
+                                    label = {
+                                        Text(
+                                            if (uiState.autoRefreshEnabled) {
+                                                "Đồng bộ: Bật"
+                                            } else {
+                                                "Đồng bộ: Tắt"
+                                            }
+                                        )
+                                    },
                                     modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                 )
                             }
@@ -334,7 +386,7 @@ fun DashboardScreen(
                                         FilterChip(
                                             selected = uiState.selectedHomeId == null,
                                             onClick = { viewModel.selectHome(null) },
-                                            label = { Text("Tất cả ngôi nhà") },
+                                            label = { Text("Tất cả nhà") },
                                             modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                                         )
                                     }
@@ -356,7 +408,16 @@ fun DashboardScreen(
             // Active Security Alarm Banner (from authentic server telemetry)
             if (uiState.summary.activeAlarmCount > 0) {
                 item(key = "active_alarm_banner") {
+                    val alarmingDevices = uiState.devices.filter { it.securityTelemetry?.alarmOn == true }
                     Surface(
+                        onClick = {
+                            val single = alarmingDevices.singleOrNull()
+                            if (single != null) {
+                                onOpenDeviceDetail(single.id)
+                            } else {
+                                onOpenAllDevices()
+                            }
+                        },
                         shape = CornerTokens.Card,
                         color = semantic.alertContainer,
                         contentColor = semantic.onAlertContainer,
@@ -372,11 +433,44 @@ fun DashboardScreen(
                                 contentDescription = null
                             )
                             Text(
-                                text = "Cảnh báo an ninh: Phát hiện báo động tại ${uiState.summary.activeAlarmCount} thiết bị!",
+                                text = "Cảnh báo an ninh: Đang có báo động tại ${uiState.summary.activeAlarmCount} thiết bị",
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }
                     }
+                }
+            }
+
+            // Live Security Alerts Stream (session-scoped)
+            if (uiState.liveAlerts.isNotEmpty()) {
+                item(key = "live_ws_alerts_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Cảnh báo trực tiếp (${uiState.liveAlerts.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurface
+                        )
+                        TextButton(
+                            onClick = viewModel::clearAllAlerts,
+                            modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
+                        ) {
+                            Text("Xóa tất cả")
+                        }
+                    }
+                }
+                items(
+                    items = uiState.liveAlerts.distinctBy { it.localId },
+                    key = { "ws_alert_${it.localId}" }
+                ) { alert ->
+                    LiveSecurityAlertRow(
+                        alert = alert,
+                        onDismiss = { viewModel.dismissAlert(alert.localId) },
+                        onClick = alert.deviceId?.let { devId -> { onOpenDeviceDetail(devId) } }
+                    )
                 }
             }
 
@@ -394,7 +488,7 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
                     ) {
                         LiveStatCard(
-                            title = "Đang hoạt động",
+                            title = "Trực tuyến",
                             value = "${uiState.summary.onlineCount} / ${uiState.summary.totalDevices}",
                             icon = Icons.Default.CheckCircle,
                             accentColor = semantic.online,
@@ -493,7 +587,7 @@ fun DashboardScreen(
                         EmptyStateCard(
                             icon = Icons.Default.Sensors,
                             title = "Chưa có thiết bị nào trong nhà",
-                            description = "Các thiết bị thông minh của ngôi nhà sẽ hiển thị tại đây ngay khi được kết nối.",
+                            description = "Các thiết bị trong nhà sẽ hiển thị tại đây ngay khi được thêm và kết nối.",
                             actionLabel = "Tải lại",
                             onAction = { viewModel.loadDashboardDevices(silent = false) }
                         )
@@ -515,7 +609,7 @@ fun DashboardScreen(
                                 onClick = onOpenAllDevices,
                                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                             ) {
-                                Text("Tất cả (${uiState.devices.size})")
+                                Text("Xem tất cả (${uiState.devices.size})")
                             }
                         }
                     }
@@ -532,6 +626,7 @@ fun DashboardScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -618,13 +713,17 @@ private fun QuickRoomCard(
                 Text(
                     text = room.displayName,
                     style = MaterialTheme.typography.titleSmall,
-                    color = scheme.onSurface
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Text(
-                text = "${room.onlineDevices}/${room.totalDevices} đang hoạt động",
+                text = "${room.onlineDevices}/${room.totalDevices} trực tuyến",
                 style = MaterialTheme.typography.bodySmall.tabularFigures(),
-                color = scheme.onSurfaceVariant
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

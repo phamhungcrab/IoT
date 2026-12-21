@@ -78,7 +78,7 @@ class RedactingLoggingInterceptor(
         )
 
         private val SENSITIVE_JSON_FIELD_REGEX = Regex(
-            pattern = """("(?:password|current_password|new_password|access_token|refresh_token|token|signature)"\s*:\s*)"([^"\\]*(?:\\.[^"\\]*)*)"""",
+            pattern = """("(?:password|current_password|new_password|wifi_password|wifiPassword|access_token|refresh_token|device_access_token|token|signature)"\s*:\s*)"([^"\\]*(?:\\.[^"\\]*)*)"""",
             options = setOf(RegexOption.IGNORE_CASE)
         )
 

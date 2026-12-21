@@ -12,6 +12,12 @@ namespace node_profile {
 
 constexpr const char* kNodeId = "node-a";
 constexpr const char* kNodeRole = "environment";
+constexpr const char* kFirmwareTitle = "smarthome-node-a";
+#if defined(FIRMWARE_VERSION)
+constexpr const char* kFirmwareVersion = FIRMWARE_VERSION;
+#else
+constexpr const char* kFirmwareVersion = "1.2.0";
+#endif
 constexpr uint32_t kSerialBaudRate = 115200UL;
 constexpr uint32_t kHeartbeatIntervalMs = 5000UL;
 constexpr uint8_t kDhtDataPin = 16U;
@@ -27,6 +33,11 @@ constexpr float kLightMaxValidLux = 150000.0f;
 constexpr uint8_t kLampGpioPin = 26U;  // Digital output LED
 constexpr uint8_t kFanGpioPin = 25U;   // REAL: MOSFET gate/driver signal (5V fan); SIM: fan indicator LED
 constexpr bool kActuatorActiveHigh = true;
+constexpr uint8_t kLampButtonPin = 32U;          // Physical toggle push button to GND (INPUT_PULLUP)
+constexpr uint8_t kFanButtonPin = 33U;           // Physical toggle push button to GND (INPUT_PULLUP)
+constexpr uint32_t kButtonDebounceMs = 50UL;     // Debounce window for physical lamp/fan buttons
+constexpr uint8_t kFactoryResetButtonPin = 0U;  // ESP32 DevKit BOOT button (active LOW)
+constexpr uint32_t kFactoryResetHoldMs = 3000UL;
 constexpr uint32_t kSensorLogIntervalMs = 5000UL;
 
 // Wi-Fi Station timing and rate-limited logging defaults (non-blocking loop tick).

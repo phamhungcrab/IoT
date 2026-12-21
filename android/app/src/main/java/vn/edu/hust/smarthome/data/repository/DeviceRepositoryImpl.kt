@@ -19,15 +19,20 @@ import vn.edu.hust.smarthome.core.result.NetworkResult
 import vn.edu.hust.smarthome.data.remote.api.SmartHomeDeviceApi
 import vn.edu.hust.smarthome.data.remote.dto.ProvisionChallengeRequestDto
 import vn.edu.hust.smarthome.data.remote.error.ApiErrorMapper
+import vn.edu.hust.smarthome.data.remote.mapper.buildRpcParamsJson
 import vn.edu.hust.smarthome.data.remote.mapper.parseIsoInstantOrNull
 import vn.edu.hust.smarthome.data.remote.mapper.toDomain
+import vn.edu.hust.smarthome.data.remote.mapper.toDomainOrNull
 import vn.edu.hust.smarthome.data.remote.mapper.toRequestDto
 import vn.edu.hust.smarthome.data.remote.mapper.toWireQueryOrNull
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
 import vn.edu.hust.smarthome.domain.model.ControlCommandReceipt
 import vn.edu.hust.smarthome.domain.model.CreateDeviceInput
 import vn.edu.hust.smarthome.domain.model.DeviceControlCommand
+import vn.edu.hust.smarthome.domain.model.DeviceLatestTelemetry
 import vn.edu.hust.smarthome.domain.model.DeviceQueryFilter
+import vn.edu.hust.smarthome.domain.model.DeviceScopeAttributes
+import vn.edu.hust.smarthome.domain.model.DeviceTelemetryHistory
 import vn.edu.hust.smarthome.domain.model.DeviceType
 import vn.edu.hust.smarthome.domain.model.EnvironmentTelemetry
 import vn.edu.hust.smarthome.domain.model.HomeAutomationDraft
@@ -42,6 +47,8 @@ import vn.edu.hust.smarthome.domain.model.RotatedDeviceToken
 import vn.edu.hust.smarthome.domain.model.SecurityTelemetry
 import vn.edu.hust.smarthome.domain.model.SensorHealth
 import vn.edu.hust.smarthome.domain.model.SmartDevice
+import vn.edu.hust.smarthome.domain.model.TelemetryAttributeScope
+import vn.edu.hust.smarthome.domain.model.TelemetryHistoryAgg
 import vn.edu.hust.smarthome.domain.model.TelemetrySamplePoint
 import vn.edu.hust.smarthome.domain.model.UpdateDeviceInput
 import vn.edu.hust.smarthome.domain.repository.DeviceRepository
@@ -175,6 +182,110 @@ class DeviceRepositoryImpl(
         )
     }
 
+    override suspend fun getTelemetryHistory(
+        deviceId: String,
+        keys: String?,
+        startTsIso: String,
+        endTsIso: String,
+        intervalMs: Long?,
+        agg: TelemetryHistoryAgg,
+        limit: Int?
+    ): NetworkResult<DeviceTelemetryHistory> = withContext(ioDispatcher) {
+        ApiErrorMapper.executeWrapped(
+            onUnauthorizedSession = onUnauthorizedSession,
+            call = {
+                deviceApi.getTelemetryHistory(
+                    deviceId = deviceId,
+                    keys = keys?.trim()?.takeIf { it.isNotEmpty() },
+                    startTs = startTsIso,
+                    endTs = endTsIso,
+                    intervalMs = intervalMs?.takeIf { agg != TelemetryHistoryAgg.NONE },
+                    agg = agg.wireValue,
+                    limit = limit?.coerceIn(1, 1000)?.takeIf { agg == TelemetryHistoryAgg.NONE }
+                )
+            },
+            mapper = { it.toDomain() }
+        )
+    }
+
+    override suspend fun getLatestTelemetry(
+        deviceId: String,
+        keys: String?,
+        refresh: Boolean
+    ): NetworkResult<DeviceLatestTelemetry> = withContext(ioDispatcher) {
+        ApiErrorMapper.executeWrapped(
+            onUnauthorizedSession = onUnauthorizedSession,
+            call = {
+                deviceApi.getLatestTelemetry(
+                    deviceId = deviceId,
+                    keys = keys?.trim()?.takeIf { it.isNotEmpty() },
+                    refresh = refresh
+                )
+            },
+            mapper = { it.toDomain() }
+        )
+    }
+
+    override suspend fun getRpcSupport(
+        deviceId: String
+    ): NetworkResult<vn.edu.hust.smarthome.domain.model.DeviceRpcSupport> = withContext(ioDispatcher) {
+        when (
+            val res = ApiErrorMapper.executeWrapped(
+                onUnauthorizedSession = onUnauthorizedSession,
+                call = { deviceApi.getRpcSupport(deviceId = deviceId) },
+                mapper = { it.toDomainOrNull() }
+            )
+        ) {
+            is NetworkResult.Success -> res.data?.let { NetworkResult.Success(it) }
+                ?: NetworkResult.Error(
+                    vn.edu.hust.smarthome.core.result.AppError.NotFound(
+                        "Máy chủ chưa có cấu hình điều khiển (rpc-manifest) cho thiết bị này."
+                    ),
+                    canRetry = false
+                )
+            is NetworkResult.Error -> res
+        }
+    }
+
+    override suspend fun sendRpcCommand(
+        deviceId: String,
+        method: String,
+        params: Map<String, Any?>,
+        methodSpec: vn.edu.hust.smarthome.domain.model.RpcMethodSpec?
+    ): NetworkResult<vn.edu.hust.smarthome.domain.model.RpcCommandResult> = withContext(ioDispatcher) {
+        ApiErrorMapper.executeWrapped(
+            onUnauthorizedSession = onUnauthorizedSession,
+            call = {
+                deviceApi.sendRpcCommand(
+                    vn.edu.hust.smarthome.data.remote.dto.RpcCommandRequestDto(
+                        deviceId = deviceId,
+                        method = method,
+                        params = buildRpcParamsJson(methodSpec, params)
+                    )
+                )
+            },
+            mapper = { it.toDomain() }
+        )
+    }
+
+    override suspend fun getDeviceAttributes(
+        deviceId: String,
+        scope: TelemetryAttributeScope,
+        keys: String?
+    ): NetworkResult<DeviceScopeAttributes> = withContext(ioDispatcher) {
+        ApiErrorMapper.executeWrapped(
+            onUnauthorizedSession = onUnauthorizedSession,
+            call = {
+                deviceApi.getDeviceAttributes(
+                    deviceId = deviceId,
+                    scope = scope.wireValue,
+                    keys = keys?.trim()?.takeIf { it.isNotEmpty() }
+                )
+            },
+            mapper = { it.toDomain() }
+        )
+    }
+
     override suspend fun updateDevice(
         deviceId: String,
         input: UpdateDeviceInput
@@ -266,21 +377,17 @@ class DeviceRepositoryImpl(
     }
 
     override fun effectiveDevice(device: SmartDevice): SmartDevice = synchronized(engineLock) {
-        val rawBase = rawDevicesById[device.id]?.copy(
-            name = device.name,
-            roomId = device.roomId,
-            roomName = device.roomName
-        ) ?: device.also { rawDevicesById[device.id] = it }
+        rawDevicesById[device.id] = device
 
         if (!_demoSimulationEnabled.value) {
-            return@synchronized rawBase
+            return@synchronized device
         }
 
-        val overlay = getOrInitOverlayLocked(rawBase)
-        if (!rawBase.hasRealNumericEnvironmentTelemetry()) {
-            seedInitialDemoSamplesIfNeededLocked(rawBase, overlay)
+        val overlay = getOrInitOverlayLocked(device)
+        if (!device.hasRealNumericEnvironmentTelemetry()) {
+            seedInitialDemoSamplesIfNeededLocked(device, overlay)
         }
-        applyOverlayLocked(rawBase, overlay)
+        applyOverlayLocked(device, overlay)
     }
 
     override fun effectiveDevices(devices: List<SmartDevice>): List<SmartDevice> =

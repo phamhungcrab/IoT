@@ -24,7 +24,15 @@ MappedSecurityInput SecurityInputSampler::mapRawSample(
     }
 
     mapped.pir_motion_detected = (raw.pir_level_high == polarity.pir_motion_active_high);
-    mapped.door_raw_open = (raw.reed_level_high == polarity.reed_door_open_high);
+    mapped.has_reed_switch = raw.has_reed_switch;
+    if (raw.has_reed_switch) {
+        mapped.door_raw_open = (raw.reed_level_high == polarity.reed_door_open_high);
+    }
+    mapped.has_alarm_button = raw.has_alarm_button;
+    if (raw.has_alarm_button) {
+        mapped.alarm_button_pressed =
+            (raw.alarm_button_level_high == polarity.alarm_button_active_high);
+    }
     return mapped;
 }
 
@@ -36,6 +44,8 @@ SecuritySamplerStep SecurityInputSampler::poll(ISecurityInputSource& source,
     step.door_outcome.state = controller.state();
     step.motion_outcome.trigger_source = TriggerSource::PIR;
     step.motion_outcome.state = controller.state();
+    step.alarm_button_outcome.trigger_source = TriggerSource::PHYSICAL_SWITCH;
+    step.alarm_button_outcome.state = controller.state();
     step.state = controller.state();
 
     if (has_polled_ &&
@@ -54,17 +64,27 @@ SecuritySamplerStep SecurityInputSampler::poll(ISecurityInputSource& source,
     if (!step.mapped.valid) {
         if (has_valid_sample_) {
             // Cancel any pending debounce transition so recovery requires a full valid debounce window.
-            step.door_outcome = controller.updateDoorInput(controller.state().door_open, now_ms);
+            if (step.mapped.has_reed_switch) {
+                step.door_outcome = controller.updateDoorInput(controller.state().door_open, now_ms);
+            }
+            step.alarm_button_outcome = controller.updateAlarmToggleButton(false, now_ms);
         }
         step.state = controller.state();
         return step;
     }
 
     has_valid_sample_ = true;
-    step.door_outcome = controller.updateDoorInput(step.mapped.door_raw_open, now_ms);
+    if (step.mapped.has_reed_switch) {
+        step.door_outcome = controller.updateDoorInput(step.mapped.door_raw_open, now_ms);
+    }
     step.motion_outcome = controller.updateMotionInput(step.mapped.pir_motion_detected);
-    step.any_alarm_triggered =
-        step.door_outcome.alarm_triggered || step.motion_outcome.alarm_triggered;
+    if (step.mapped.has_alarm_button) {
+        step.alarm_button_outcome =
+            controller.updateAlarmToggleButton(step.mapped.alarm_button_pressed, now_ms);
+    }
+    step.any_alarm_triggered = step.door_outcome.alarm_triggered ||
+                               step.motion_outcome.alarm_triggered ||
+                               step.alarm_button_outcome.alarm_triggered;
     step.state = controller.state();
     return step;
 }

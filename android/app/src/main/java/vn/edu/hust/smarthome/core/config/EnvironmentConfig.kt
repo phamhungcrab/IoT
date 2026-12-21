@@ -34,6 +34,17 @@ data class EndpointSettings(
         get() = (customOriginOverride?.takeIf { it.isNotBlank() } ?: environment.defaultOriginUrl).trimEnd('/')
     val apiBaseUrl: String get() = "$activeOriginUrl/smarthome/api/v1/"
     val healthUrl: String get() = "$activeOriginUrl/actuator/health"
+    val wsUrl: String
+        get() {
+            val wsOrigin = when {
+                activeOriginUrl.startsWith("https://", ignoreCase = true) ->
+                    "wss://" + activeOriginUrl.substring(8)
+                activeOriginUrl.startsWith("http://", ignoreCase = true) ->
+                    "ws://" + activeOriginUrl.substring(7)
+                else -> activeOriginUrl
+            }
+            return "$wsOrigin/smarthome/ws"
+        }
     val isHttps: Boolean get() = activeOriginUrl.startsWith("https://", ignoreCase = true)
 }
 
@@ -56,7 +67,7 @@ object EndpointOriginValidator {
 
         val parsed = trimmed.toHttpUrlOrNull()
             ?: return Result.failure(
-                IllegalArgumentException("Địa chỉ máy chủ chưa đúng định dạng (ví dụ: https://smarthome.vn).")
+                IllegalArgumentException("Địa chỉ máy chủ chưa đúng định dạng (ví dụ: https://api.taika.id.vn).")
             )
 
         if (parsed.encodedPath != "/" || parsed.query != null || parsed.fragment != null) {

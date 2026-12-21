@@ -4,8 +4,10 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -33,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -200,7 +203,14 @@ private fun AuthenticatedResponsiveShell(
                                 contentDescription = stringResource(dest.labelRes)
                             )
                         },
-                        label = { Text(stringResource(dest.labelRes)) }
+                        label = {
+                            Text(
+                                text = stringResource(dest.labelRes),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 }
             }
@@ -230,17 +240,26 @@ private fun AuthenticatedResponsiveShell(
                                         contentDescription = stringResource(dest.labelRes)
                                     )
                                 },
-                                label = { Text(stringResource(dest.labelRes)) }
+                                label = {
+                                    Text(
+                                        text = stringResource(dest.labelRes),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
                 }
             }
         ) { innerPadding ->
+            val bottomPadding = innerPadding.calculateBottomPadding()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = innerPadding.calculateBottomPadding())
+                    .padding(bottom = bottomPadding)
+                    .consumeWindowInsets(PaddingValues(bottom = bottomPadding))
             ) {
                 SmartHomeNavHost(
                     navController = navController,
@@ -259,6 +278,8 @@ private fun SmartHomeNavHost(
     userKey: Long
 ) {
     var devicesMutationVersion by rememberSaveable(userKey) { mutableIntStateOf(0) }
+    var externalRoomFilterVersion by rememberSaveable(userKey) { mutableIntStateOf(0) }
+    var appliedRoomFilterVersion by rememberSaveable(userKey) { mutableIntStateOf(0) }
 
     fun openTopRoute(route: String) {
         navController.navigate(route) {
@@ -267,6 +288,16 @@ private fun SmartHomeNavHost(
             }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    fun openDevicesWithExplicitRoomFilter(roomId: Long?) {
+        externalRoomFilterVersion++
+        navController.navigate(SmartHomeRoutes.devicesRoute(roomId)) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
         }
     }
 
@@ -282,6 +313,7 @@ private fun SmartHomeNavHost(
                         authRepository = appContainer.authRepository,
                         homeRepository = appContainer.homeRepository,
                         deviceRepository = appContainer.deviceRepository,
+                        realtimeRepository = appContainer.realtimeRepository,
                         initialMutationVersion = devicesMutationVersion
                     )
                 }
@@ -295,20 +327,10 @@ private fun SmartHomeNavHost(
                     navController.navigate(SmartHomeRoutes.deviceDetailRoute(id))
                 },
                 onOpenDevicesForRoom = { roomId ->
-                    navController.navigate(SmartHomeRoutes.devicesRoute(roomId)) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                    }
+                    openDevicesWithExplicitRoomFilter(roomId)
                 },
                 onOpenAllDevices = {
-                    navController.navigate(SmartHomeRoutes.devicesRoute(null)) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                    }
+                    openDevicesWithExplicitRoomFilter(null)
                 },
                 onOpenJoinHome = {
                     openTopRoute(SmartHomeRoutes.HOMES_ROOMS)
@@ -336,6 +358,8 @@ private fun SmartHomeNavHost(
                         authRepository = appContainer.authRepository,
                         homeRepository = appContainer.homeRepository,
                         deviceRepository = appContainer.deviceRepository,
+                        realtimeRepository = appContainer.realtimeRepository,
+                        bleProvisioningClient = appContainer.bleProvisioningClient,
                         initialRoomId = targetRoomId,
                         initialMutationVersion = devicesMutationVersion,
                         onDeviceMutated = { devicesMutationVersion++ }
@@ -343,8 +367,11 @@ private fun SmartHomeNavHost(
                 }
             )
 
-            LaunchedEffect(targetRoomId) {
-                vm.applyExternalRoomFilter(targetRoomId)
+            LaunchedEffect(externalRoomFilterVersion, targetRoomId) {
+                if (externalRoomFilterVersion > appliedRoomFilterVersion) {
+                    appliedRoomFilterVersion = externalRoomFilterVersion
+                    vm.applyExternalRoomFilter(targetRoomId)
+                }
             }
             LaunchedEffect(devicesMutationVersion) {
                 vm.syncOnExternalMutation(devicesMutationVersion)
@@ -394,20 +421,10 @@ private fun SmartHomeNavHost(
             HomesRoomsScreen(
                 viewModel = vm,
                 onFilterDevicesByRoom = { roomId ->
-                    navController.navigate(SmartHomeRoutes.devicesRoute(roomId)) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                    }
+                    openDevicesWithExplicitRoomFilter(roomId)
                 },
                 onOpenAllDevices = {
-                    navController.navigate(SmartHomeRoutes.devicesRoute(null)) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                    }
+                    openDevicesWithExplicitRoomFilter(null)
                 }
             )
         }
@@ -433,6 +450,7 @@ private fun SmartHomeNavHost(
                         authRepository = appContainer.authRepository,
                         homeRepository = appContainer.homeRepository,
                         deviceRepository = appContainer.deviceRepository,
+                        realtimeRepository = appContainer.realtimeRepository,
                         onDeviceMutated = { devicesMutationVersion++ }
                     )
                 }

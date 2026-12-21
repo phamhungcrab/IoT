@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Edit
@@ -56,12 +59,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.edu.hust.smarthome.R
@@ -69,7 +76,6 @@ import vn.edu.hust.smarthome.domain.model.HomeRole
 import vn.edu.hust.smarthome.ui.components.CollapsibleServerSettingsCard
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
 import vn.edu.hust.smarthome.ui.components.HomeRoleBadge
-import vn.edu.hust.smarthome.ui.components.SystemRoleBadge
 import vn.edu.hust.smarthome.ui.components.formatDateOnly
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
@@ -90,8 +96,11 @@ fun ProfileScreen(
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeSnackbar()
+            try {
+                snackbarHostState.showSnackbar(msg)
+            } finally {
+                viewModel.consumeSnackbar()
+            }
         }
     }
 
@@ -108,10 +117,17 @@ fun ProfileScreen(
                             minHeight = SpacingTokens.TouchMin
                         )
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Tải lại thông tin tài khoản"
-                        )
+                        if (uiState.isRefreshingProfile) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Tải lại thông tin tài khoản"
+                            )
+                        }
                     }
                 }
             )
@@ -179,7 +195,9 @@ fun ProfileScreen(
                                     Text(
                                         text = "@${user.username}",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = scheme.onSurfaceVariant
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 if (user.isSystemAdmin ||
@@ -202,16 +220,16 @@ fun ProfileScreen(
                             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
 
                             Text(
-                                text = "Ngôi nhà của tôi",
+                                text = "Nhà của bạn",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = scheme.onSurface
                             )
                             if (user.homes.isEmpty()) {
                                 Text(
                                     text = if (user.isSystemAdmin) {
-                                        "Vai trò Chủ nhà • Quản lý toàn bộ thiết bị trong nhà."
+                                        "Vai trò Chủ nhà • Có quyền quản lý toàn bộ nhà và thiết bị."
                                     } else {
-                                        "Bạn chưa tham gia ngôi nhà nào."
+                                        "Bạn chưa tham gia nhà nào."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = scheme.onSurfaceVariant
@@ -265,7 +283,7 @@ fun ProfileScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                                    Text("Xem danh sách Nhà & Phòng")
+                                    Text("Quản lý Nhà & Phòng")
                                 }
                             }
                         }
@@ -323,13 +341,22 @@ fun ProfileScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = SpacingTokens.TouchMin)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(SpacingTokens.xs))
-                            Text("Đăng xuất")
+                            if (uiState.isLoggingOut) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                                Text("Đang đăng xuất…")
+                            } else {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                                Text("Đăng xuất")
+                            }
                         }
 
                         TextButton(
@@ -384,16 +411,17 @@ fun ProfileScreen(
 
     if (uiState.showLogoutAllConfirm) {
         AlertDialog(
-            onDismissRequest = { viewModel.toggleLogoutAllConfirm(false) },
+            onDismissRequest = { if (!uiState.isLoggingOut) viewModel.toggleLogoutAllConfirm(false) },
             title = { Text("Đăng xuất khỏi tất cả thiết bị?") },
             text = {
                 Text(
-                    "Tài khoản của bạn sẽ được đăng xuất trên tất cả điện thoại và thiết bị khác đang đăng nhập."
+                    "Tài khoản của bạn sẽ bị đăng xuất trên mọi thiết bị đang đăng nhập, kể cả thiết bị này."
                 )
             },
             confirmButton = {
                 Button(
                     onClick = viewModel::logoutAllDevices,
+                    enabled = !uiState.isLoggingOut,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = scheme.error,
                         contentColor = scheme.onError
@@ -406,6 +434,7 @@ fun ProfileScreen(
             dismissButton = {
                 TextButton(
                     onClick = { viewModel.toggleLogoutAllConfirm(false) },
+                    enabled = !uiState.isLoggingOut,
                     modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
                 ) {
                     Text(stringResource(R.string.ui_action_cancel))
@@ -422,11 +451,16 @@ private fun EditProfileDialog(
     onDismiss: () -> Unit,
     onSubmit: () -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
+
     AlertDialog(
         onDismissRequest = { if (!dialog.isSubmitting) onDismiss() },
         title = { Text("Chỉnh sửa hồ sơ") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+            ) {
                 if (dialog.generalError != null) {
                     ErrorStateCard(error = dialog.generalError, canRetry = false)
                 }
@@ -437,7 +471,8 @@ private fun EditProfileDialog(
                         onUpdate {
                             it.copy(
                                 fullName = v,
-                                fieldErrors = it.fieldErrors - "full_name"
+                                fieldErrors = it.fieldErrors - "full_name",
+                                generalError = null
                             )
                         }
                     },
@@ -446,7 +481,11 @@ private fun EditProfileDialog(
                     singleLine = true,
                     label = { Text("Họ và tên") },
                     isError = dialog.fieldErrors.containsKey("full_name"),
-                    supportingText = dialog.fieldErrors["full_name"]?.let { m -> { Text(m) } }
+                    supportingText = dialog.fieldErrors["full_name"]?.let { m -> { Text(m) } },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Next
+                    )
                 )
 
                 OutlinedTextField(
@@ -455,7 +494,8 @@ private fun EditProfileDialog(
                         onUpdate {
                             it.copy(
                                 email = v,
-                                fieldErrors = it.fieldErrors - "email"
+                                fieldErrors = it.fieldErrors - "email",
+                                generalError = null
                             )
                         }
                     },
@@ -465,18 +505,35 @@ private fun EditProfileDialog(
                     label = { Text("Email") },
                     isError = dialog.fieldErrors.containsKey("email"),
                     supportingText = dialog.fieldErrors["email"]?.let { m -> { Text(m) } },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            focusManager.clearFocus()
+                            onSubmit()
+                        }
+                    )
                 )
             }
         },
         confirmButton = {
             Button(
-                onClick = onSubmit,
+                onClick = {
+                    focusManager.clearFocus()
+                    onSubmit()
+                },
                 enabled = !dialog.isSubmitting,
                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
             ) {
                 if (dialog.isSubmitting) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
                 Text(stringResource(R.string.ui_action_save))
@@ -527,14 +584,18 @@ private fun ChangePasswordDialog(
     onSubmit: () -> Unit
 ) {
     var showPasswords by rememberSaveable { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
 
     AlertDialog(
         onDismissRequest = { if (!dialog.isSubmitting) onDismiss() },
         title = { Text("Đổi mật khẩu") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.xs)
+            ) {
                 Text(
-                    text = "Sau khi đổi mật khẩu thành công, bạn sẽ đăng nhập lại bằng mật khẩu mới.",
+                    text = "Sau khi đổi mật khẩu thành công, bạn sẽ cần đăng nhập lại bằng mật khẩu mới.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -555,10 +616,12 @@ private fun ChangePasswordDialog(
                         onUpdate {
                             it.copy(
                                 currentPassword = v,
-                                fieldErrors = it.fieldErrors - "current_password"
+                                fieldErrors = it.fieldErrors - "current_password",
+                                generalError = null
                             )
                         }
                     },
+                    enabled = !dialog.isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text("Mật khẩu hiện tại") },
@@ -579,11 +642,18 @@ private fun ChangePasswordDialog(
                                 } else {
                                     Icons.Default.Visibility
                                 },
-                                contentDescription = "Hiện hoặc ẩn mật khẩu"
+                                contentDescription = if (showPasswords) {
+                                    stringResource(R.string.ui_auth_hide_password)
+                                } else {
+                                    stringResource(R.string.ui_auth_show_password)
+                                }
                             )
                         }
                     },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Next
+                    )
                 )
 
                 OutlinedTextField(
@@ -592,17 +662,22 @@ private fun ChangePasswordDialog(
                         onUpdate {
                             it.copy(
                                 newPassword = v,
-                                fieldErrors = it.fieldErrors - "new_password"
+                                fieldErrors = it.fieldErrors - "new_password" - "confirm_new_password",
+                                generalError = null
                             )
                         }
                     },
+                    enabled = !dialog.isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text("Mật khẩu mới (tối thiểu 8 ký tự)") },
                     isError = dialog.fieldErrors.containsKey("new_password"),
                     supportingText = dialog.fieldErrors["new_password"]?.let { m -> { Text(m) } },
                     visualTransformation = transform,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Next
+                    )
                 )
 
                 OutlinedTextField(
@@ -611,10 +686,12 @@ private fun ChangePasswordDialog(
                         onUpdate {
                             it.copy(
                                 confirmNewPassword = v,
-                                fieldErrors = it.fieldErrors - "confirm_new_password"
+                                fieldErrors = it.fieldErrors - "confirm_new_password",
+                                generalError = null
                             )
                         }
                     },
+                    enabled = !dialog.isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text("Nhập lại mật khẩu mới") },
@@ -623,18 +700,34 @@ private fun ChangePasswordDialog(
                         { Text(m) }
                     },
                     visualTransformation = transform,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            focusManager.clearFocus()
+                            onSubmit()
+                        }
+                    )
                 )
             }
         },
         confirmButton = {
             Button(
-                onClick = onSubmit,
+                onClick = {
+                    focusManager.clearFocus()
+                    onSubmit()
+                },
                 enabled = !dialog.isSubmitting,
                 modifier = Modifier.defaultMinSize(minHeight = SpacingTokens.TouchMin)
             ) {
                 if (dialog.isSubmitting) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
                 Text("Lưu mật khẩu")

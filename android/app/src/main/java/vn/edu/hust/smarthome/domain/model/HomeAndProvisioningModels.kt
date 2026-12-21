@@ -87,7 +87,8 @@ data class ProvisionedDeviceCredentials(
     val deviceType: DeviceType,
     val mqttHost: String,
     val mqttPort: Int,
-    val accessToken: String
+    val accessToken: String,
+    val mqttScheme: String? = null
 )
 
 data class RotatedDeviceToken(

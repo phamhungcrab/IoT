@@ -14,7 +14,7 @@
     <!-- Auth: Login & Register -->
     <string name="ui_auth_tab_login">Đăng nhập</string>
     <string name="ui_auth_tab_register">Đăng ký</string>
-    <string name="ui_auth_username_or_email">Tên đăng nhập hoặc Email</string>
+    <string name="ui_auth_username_or_email">Tên đăng nhập hoặc email</string>
     <string name="ui_auth_username">Tên đăng nhập</string>
     <string name="ui_auth_email">Email</string>
     <string name="ui_auth_full_name">Họ và tên</string>
@@ -26,18 +26,18 @@
     <string name="ui_auth_show_password">Hiện mật khẩu</string>
     <string name="ui_auth_hide_password">Ẩn mật khẩu</string>
     <string name="ui_auth_server_settings_cd">Cài đặt máy chủ</string>
-    <string name="ui_auth_server_unreachable">Chưa kết nối được máy chủ</string>
+    <string name="ui_auth_server_unreachable">Chưa kết nối được với máy chủ</string>
 
     <!-- Dashboard & Empty Home Welcome -->
     <string name="ui_dashboard_no_home_title">Chào mừng đến với SmartHome</string>
     <string name="ui_dashboard_refresh_profile">Tải lại</string>
-    <string name="ui_dashboard_auto_refresh">Tự làm mới</string>
+    <string name="ui_dashboard_auto_refresh">Tự động làm mới</string>
     <string name="ui_dashboard_refresh_now">Làm mới</string>
 
     <!-- Device Detail Deferred Notices -->
     <string name="ui_device_offline_banner">Thiết bị đang ngoại tuyến. Số liệu mới sẽ hiển thị ngay khi thiết bị kết nối lại.</string>
-    <string name="ui_control_pending_backend">Đang chờ máy chủ mở API điều khiển thiết bị</string>
-    <string name="ui_history_7d_pending_backend">Biểu đồ lịch sử 7 ngày sẽ hiển thị khi máy chủ mở API lịch sử.</string>
+    <string name="ui_control_pending_backend">Chức năng điều khiển từ xa hiện chưa sẵn sàng trên máy chủ.</string>
+    <string name="ui_history_7d_pending_backend">Chưa có dữ liệu lịch sử cho khoảng thời gian này.</string>
     <string name="ui_security_member_view_only">Chỉ Chủ nhà mới có quyền thay đổi chế độ bảo vệ và điều khiển cửa.</string>
 
     <!-- Common Actions -->

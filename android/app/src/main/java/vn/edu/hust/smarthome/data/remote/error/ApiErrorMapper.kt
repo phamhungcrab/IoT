@@ -97,7 +97,14 @@ object ApiErrorMapper {
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
         val traceId = decodedErrorEnvelope?.traceId ?: headerTraceId
-        val effectiveCode = if (httpCode > 0) httpCode else (decodedErrorEnvelope?.code ?: 500)
+        // Some Backend endpoints (e.g. /devices/rpc/*) answer HTTP 200 with `success=false`
+        // and the real status in the envelope `code` (404 schema missing, 408 RPC timeout).
+        val envelopeCode = decodedErrorEnvelope?.code?.takeIf { it >= 400 }
+        val effectiveCode = when {
+            httpCode in 200..299 && envelopeCode != null -> envelopeCode
+            httpCode > 0 -> httpCode
+            else -> decodedErrorEnvelope?.code ?: 500
+        }
 
         return when (effectiveCode) {
             400, 422 -> NetworkResult.Error(
@@ -129,15 +136,29 @@ object ApiErrorMapper {
             )
             404 -> NetworkResult.Error(
                 error = AppError.NotFound(
-                    userMessage = backendMessage ?: "Không tìm thấy tài nguyên yêu cầu."
+                    userMessage = backendMessage ?: "Không tìm thấy thông tin yêu cầu."
                 ),
                 canRetry = false
             )
+            408 -> NetworkResult.Error(
+                error = AppError.Timeout(
+                    userMessage = backendMessage ?: "Yêu cầu quá thời gian chờ. Vui lòng thử lại."
+                ),
+                canRetry = true
+            )
             409 -> NetworkResult.Error(
                 error = AppError.Conflict(
-                    userMessage = backendMessage ?: "Dữ liệu bị trùng lặp với bản ghi hiện có."
+                    userMessage = backendMessage ?: "Thông tin đã tồn tại trên hệ thống."
                 ),
                 canRetry = false
+            )
+            429 -> NetworkResult.Error(
+                error = AppError.ServerError(
+                    statusCode = 429,
+                    userMessage = backendMessage ?: "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.",
+                    traceId = traceId
+                ),
+                canRetry = true
             )
             in 500..599 -> NetworkResult.Error(
                 error = AppError.ServerError(
@@ -197,7 +218,7 @@ object ApiErrorMapper {
                 canRetry = true
             )
             else -> NetworkResult.Error(
-                error = AppError.Unknown(t.message ?: "Đã xảy ra lỗi không xác định."),
+                error = AppError.Unknown("Đã xảy ra sự cố không mong muốn. Vui lòng thử lại sau."),
                 canRetry = true
             )
         }

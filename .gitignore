@@ -64,3 +64,6 @@ Thumbs.db
 /AGENTS.md
 .gradle/
 **/build/
+
+# Firmware unit tests (kept locally, not tracked in Git)
+firmware/*/test/

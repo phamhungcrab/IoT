@@ -11,7 +11,12 @@ import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import vn.edu.hust.smarthome.data.remote.dto.ApiResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.DeviceAttributesResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.DeviceLatestTelemetryResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.DeviceResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.DeviceRpcSupportResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.RpcCommandRequestDto
+import vn.edu.hust.smarthome.data.remote.dto.RpcCommandResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.PageResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.PatchDeviceRequestDto
 import vn.edu.hust.smarthome.data.remote.dto.ProvisionChallengeRequestDto
@@ -19,6 +24,7 @@ import vn.edu.hust.smarthome.data.remote.dto.ProvisionChallengeResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.ProvisionedDeviceCredentialsResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.RegisterX509DeviceRequestDto
 import vn.edu.hust.smarthome.data.remote.dto.RotateDeviceTokenResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.TelemetryHistoryResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.UpdateDeviceRequestDto
 
 /**
@@ -29,10 +35,10 @@ import vn.edu.hust.smarthome.data.remote.dto.UpdateDeviceRequestDto
 interface SmartHomeDeviceApi {
     @GET("devices")
     suspend fun listDevices(
-        @Query("homeId") homeId: Long? = null,
-        @Query("roomId") roomId: Long? = null,
-        @Query("deviceType") deviceType: String? = null,
-        @Query("connectionStatus") connectionStatus: String? = null,
+        @Query("home_id") homeId: Long? = null,
+        @Query("room_id") roomId: Long? = null,
+        @Query("device_type") deviceType: String? = null,
+        @Query("connection_status") connectionStatus: String? = null,
         @Query("keyword") keyword: String? = null,
         @Query("page") page: Int = 0,
         @Query("size") size: Int = 20,
@@ -61,10 +67,47 @@ interface SmartHomeDeviceApi {
         @Path("deviceId") deviceId: String
     ): Response<ApiResponseDto<RotateDeviceTokenResponseDto>>
 
+    @GET("devices/{deviceId}/telemetry/history")
+    suspend fun getTelemetryHistory(
+        @Path("deviceId") deviceId: String,
+        @Query("keys") keys: String? = null,
+        @Query("start_ts") startTs: String,
+        @Query("end_ts") endTs: String,
+        @Query("interval_ms") intervalMs: Long? = null,
+        @Query("agg") agg: String = "NONE",
+        @Query("limit") limit: Int? = null
+    ): Response<ApiResponseDto<TelemetryHistoryResponseDto>>
+
+    @GET("devices/{deviceId}/telemetry/latest")
+    suspend fun getLatestTelemetry(
+        @Path("deviceId") deviceId: String,
+        @Query("keys") keys: String? = null,
+        @Query("refresh") refresh: Boolean = false
+    ): Response<ApiResponseDto<DeviceLatestTelemetryResponseDto>>
+
+    @GET("devices/{deviceId}/attributes")
+    suspend fun getDeviceAttributes(
+        @Path("deviceId") deviceId: String,
+        @Query("scope") scope: String = "CLIENT_SCOPE",
+        @Query("keys") keys: String? = null
+    ): Response<ApiResponseDto<DeviceAttributesResponseDto>>
+
     @DELETE("devices/{deviceId}")
     suspend fun deleteDevice(
         @Path("deviceId") deviceId: String
     ): Response<ApiResponseDto<JsonElement>>
+
+    /** RPC manifest + minimal SDUI resolved from the device's ThingsBoard OTA package. */
+    @GET("devices/rpc/support")
+    suspend fun getRpcSupport(
+        @Query("device_id") deviceId: String
+    ): Response<ApiResponseDto<DeviceRpcSupportResponseDto>>
+
+    /** Two-way ThingsBoard RPC validated server-side against `rpc_methods[].params_schema`. */
+    @POST("devices/rpc/command")
+    suspend fun sendRpcCommand(
+        @Body request: RpcCommandRequestDto
+    ): Response<ApiResponseDto<RpcCommandResponseDto>>
 
     @POST("homes/{homeId}/devices/provision-challenge")
     suspend fun requestProvisionChallenge(

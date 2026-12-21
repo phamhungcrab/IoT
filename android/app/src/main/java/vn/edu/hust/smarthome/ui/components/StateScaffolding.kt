@@ -25,7 +25,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -92,6 +92,10 @@ fun ConnectivityBanner(
                 Spacer(modifier = Modifier.width(SpacingTokens.sm))
                 OutlinedButton(
                     onClick = onRetry,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = semantic.onWarningContainer
+                    ),
+                    border = BorderStroke(1.dp, semantic.onWarningContainer.copy(alpha = 0.45f)),
                     modifier = Modifier.defaultMinSize(
                         minWidth = SpacingTokens.TouchMin,
                         minHeight = SpacingTokens.TouchMin
@@ -103,7 +107,11 @@ fun ConnectivityBanner(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(SpacingTokens.xxs))
-                    Text("Thử lại")
+                    Text(
+                        text = "Thử lại",
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -256,6 +264,11 @@ fun EmptyStateCard(
                 }
             }
             if (!actionLabel.isNullOrBlank() && onAction != null) {
+                val showRefreshIcon = actionLabel.trim().let {
+                    it.startsWith("Tải lại", ignoreCase = true) ||
+                        it.startsWith("Thử lại", ignoreCase = true) ||
+                        it.startsWith("Làm mới", ignoreCase = true)
+                }
                 Spacer(modifier = Modifier.height(SpacingTokens.xxs))
                 FilledTonalButton(
                     onClick = onAction,
@@ -264,12 +277,14 @@ fun EmptyStateCard(
                         minHeight = SpacingTokens.TouchMin
                     )
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                    if (showRefreshIcon) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(SpacingTokens.xs))
+                    }
                     Text(actionLabel)
                 }
             }
@@ -290,19 +305,28 @@ fun ErrorStateCard(
     val (icon, title, isWarningTone) = when (error) {
         is AppError.Offline -> Triple(Icons.Default.WifiOff, "Không có kết nối tới máy chủ", true)
         is AppError.Timeout -> Triple(Icons.Default.Schedule, "Máy chủ phản hồi chậm", true)
-        is AppError.Forbidden -> Triple(Icons.Default.Lock, "Chưa được cấp quyền thao tác", false)
+        is AppError.Forbidden -> Triple(Icons.Default.Lock, "Không có quyền thao tác", false)
         is AppError.Unauthorized -> Triple(Icons.Default.Lock, "Phiên đăng nhập đã hết hạn", false)
         is AppError.InvalidCredentials -> Triple(Icons.Default.Lock, "Đăng nhập chưa thành công", false)
         is AppError.NotFound -> Triple(Icons.Default.Warning, "Không tìm thấy thông tin", true)
-        is AppError.Conflict -> Triple(Icons.Default.Warning, "Thông tin đã được sử dụng", true)
+        is AppError.Conflict -> Triple(Icons.Default.Warning, "Thông tin đã tồn tại", true)
         is AppError.ValidationError -> Triple(Icons.Default.Warning, "Vui lòng kiểm tra lại thông tin", true)
         is AppError.ServerError -> Triple(Icons.Default.ErrorOutline, "Hệ thống đang bận", false)
         is AppError.Unknown -> Triple(Icons.Default.ErrorOutline, "Đã xảy ra sự cố", false)
     }
 
     val friendlyBody = when (error) {
-        is AppError.Offline -> "Không thể kết nối tới máy chủ. Vui lòng kiểm tra lại kết nối mạng."
-        is AppError.Timeout -> "Kết nối mất nhiều thời gian hơn bình thường. Vui lòng thử lại."
+        is AppError.Offline -> error.userMessage.ifBlank {
+            "Không thể kết nối tới máy chủ. Vui lòng kiểm tra lại kết nối mạng."
+        }
+        is AppError.Timeout -> error.userMessage.ifBlank {
+            "Kết nối mất nhiều thời gian hơn bình thường. Vui lòng thử lại."
+        }
+        is AppError.ValidationError -> if (error.fieldErrors.isNotEmpty()) {
+            "Một số thông tin chưa hợp lệ. Vui lòng kiểm tra lại các mục bên dưới:"
+        } else {
+            error.userMessage
+        }
         else -> error.userMessage
     }
 
@@ -356,8 +380,12 @@ fun ErrorStateCard(
             }
             if (canRetry && onRetry != null) {
                 Spacer(modifier = Modifier.height(SpacingTokens.xxs))
-                Button(
+                OutlinedButton(
                     onClick = onRetry,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = contentColor
+                    ),
+                    border = BorderStroke(1.dp, contentColor.copy(alpha = 0.5f)),
                     modifier = Modifier.defaultMinSize(
                         minWidth = SpacingTokens.TouchMin,
                         minHeight = SpacingTokens.TouchMin

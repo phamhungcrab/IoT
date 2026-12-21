@@ -11,7 +11,11 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import vn.edu.hust.smarthome.data.remote.dto.DeviceAttributesResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.DeviceLatestTelemetryResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.DeviceResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.TelemetryHistoryResponseDto
+import vn.edu.hust.smarthome.data.remote.dto.TelemetryPointResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.HomeJoinRequestResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.HomeLookupResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.HomeMemberResponseDto
@@ -29,7 +33,11 @@ import vn.edu.hust.smarthome.data.remote.dto.UserProfileResponseDto
 import vn.edu.hust.smarthome.data.remote.dto.UserSummaryResponseDto
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
 import vn.edu.hust.smarthome.domain.model.DeviceAttributes
+import vn.edu.hust.smarthome.domain.model.DeviceLatestTelemetry
+import vn.edu.hust.smarthome.domain.model.DeviceScopeAttributes
+import vn.edu.hust.smarthome.domain.model.DeviceTelemetryHistory
 import vn.edu.hust.smarthome.domain.model.DeviceType
+import vn.edu.hust.smarthome.domain.model.TelemetryHistorySeriesPoint
 import vn.edu.hust.smarthome.domain.model.EnvironmentTelemetry
 import vn.edu.hust.smarthome.domain.model.HomeDetail
 import vn.edu.hust.smarthome.domain.model.HomeJoinRequest
@@ -200,8 +208,112 @@ fun ProvisionedDeviceCredentialsResponseDto.toDomain(): ProvisionedDeviceCredent
         deviceType = parseDeviceType(deviceType),
         mqttHost = mqttHost,
         mqttPort = mqttPort,
-        accessToken = accessToken
+        accessToken = accessToken,
+        mqttScheme = mqttScheme?.takeIf { it.isNotBlank() }
     )
+
+fun TelemetryPointResponseDto.toDomain(): TelemetryHistorySeriesPoint {
+    val prim = (value as? JsonPrimitive)?.takeIf { value !is JsonNull }
+    val numeric = prim?.doubleOrNull?.takeIf { it.isFinite() }
+        ?: prim?.booleanOrNull?.let { if (it) 1.0 else 0.0 }
+    val rawText = when {
+        value == null || value is JsonNull -> ""
+        prim != null -> prim.content
+        else -> value.toString()
+    }
+    val epoch = parseIsoInstantOrNull(ts)?.toEpochMilli() ?: 0L
+    return TelemetryHistorySeriesPoint(
+        ts = ts,
+        epochMs = epoch,
+        numericValue = numeric,
+        rawValue = rawText
+    )
+}
+
+fun TelemetryHistoryResponseDto.toDomain(): DeviceTelemetryHistory = DeviceTelemetryHistory(
+    deviceId = deviceId,
+    tbDeviceId = tbDeviceId,
+    startTs = startTs,
+    endTs = endTs,
+    agg = agg,
+    intervalMs = intervalMs,
+    series = series.mapValues { (_, points) ->
+        points.map { it.toDomain() }.sortedBy { it.epochMs }
+    }
+)
+
+fun DeviceLatestTelemetryResponseDto.toDomain(): DeviceLatestTelemetry {
+    val obj = values
+    val env = obj?.takeIf { it.hasAnyEnvironmentKeys() }?.let {
+        EnvironmentTelemetry(
+            temperatureC = it.optFiniteDouble("temperature_c"),
+            humidityPct = it.optFiniteDouble("humidity_pct"),
+            lightLux = it.optFiniteDouble("light_lux"),
+            lightRaw = it.optInt("light_raw"),
+            lampOn = it.optBoolean("lamp_on"),
+            fanOn = it.optBoolean("fan_on"),
+            mode = it.optString("mode") ?: it.optString("device_mode"),
+            sensorHealth = parseSensorHealth(it.optString("sensor_health")),
+            uptimeMs = it.optLong("uptime_ms")
+        )
+    }
+    val sec = obj?.takeIf { it.hasAnySecurityKeys() }?.let {
+        SecurityTelemetry(
+            securityMode = it.optString("security_mode"),
+            motionDetected = it.optBoolean("motion_detected"),
+            alarmOn = it.optBoolean("alarm_on"),
+            servoAngle = it.optInt("servo_angle"),
+            eventType = it.optString("event_type"),
+            triggerSource = it.optString("trigger_source"),
+            uptimeMs = it.optLong("uptime_ms")
+        )
+    }
+    return DeviceLatestTelemetry(
+        deviceId = deviceId,
+        source = source,
+        lastTelemetryTs = lastTelemetryTs,
+        rawValues = obj.toDisplayMap(),
+        environmentTelemetry = env,
+        securityTelemetry = sec
+    )
+}
+
+fun DeviceAttributesResponseDto.toDomain(): DeviceScopeAttributes = DeviceScopeAttributes(
+    deviceId = deviceId,
+    scope = scope,
+    attributes = attributes.toDisplayMap()
+)
+
+fun JsonObject.toEnvironmentTelemetry(existing: EnvironmentTelemetry? = null): EnvironmentTelemetry =
+    EnvironmentTelemetry(
+        temperatureC = optFiniteDouble("temperature_c") ?: existing?.temperatureC,
+        humidityPct = optFiniteDouble("humidity_pct") ?: existing?.humidityPct,
+        lightLux = optFiniteDouble("light_lux") ?: existing?.lightLux,
+        lightRaw = optInt("light_raw") ?: existing?.lightRaw,
+        lampOn = optBoolean("lamp_on") ?: existing?.lampOn,
+        fanOn = optBoolean("fan_on") ?: existing?.fanOn,
+        mode = optString("mode") ?: optString("device_mode") ?: existing?.mode,
+        sensorHealth = optString("sensor_health")?.let(::parseSensorHealth)
+            ?: existing?.sensorHealth
+            ?: SensorHealth.UNKNOWN,
+        uptimeMs = optLong("uptime_ms") ?: existing?.uptimeMs
+    )
+
+fun JsonObject.toSecurityTelemetry(existing: SecurityTelemetry? = null): SecurityTelemetry =
+    SecurityTelemetry(
+        securityMode = optString("security_mode") ?: existing?.securityMode,
+        motionDetected = optBoolean("motion_detected") ?: existing?.motionDetected,
+        alarmOn = optBoolean("alarm_on") ?: existing?.alarmOn,
+        servoAngle = optInt("servo_angle") ?: existing?.servoAngle,
+        eventType = optString("event_type") ?: existing?.eventType,
+        triggerSource = optString("trigger_source") ?: existing?.triggerSource,
+        uptimeMs = optLong("uptime_ms") ?: existing?.uptimeMs
+    )
+
+fun JsonObject.toTelemetryDisplayMap(): Map<String, String> = toDisplayMap()
+
+fun JsonObject.hasEnvironmentKeys(): Boolean = hasAnyEnvironmentKeys()
+fun JsonObject.hasSecurityKeys(): Boolean = hasAnySecurityKeys()
 
 fun RotateDeviceTokenResponseDto.toDomain(): RotatedDeviceToken = RotatedDeviceToken(
     deviceId = deviceId,

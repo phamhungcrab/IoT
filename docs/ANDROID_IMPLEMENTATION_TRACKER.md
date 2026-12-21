@@ -115,10 +115,10 @@ Flyway migrations `V1`–`V5` define **13 tables**, and Backend v2 (`54f5581` & 
 | `devices` (`V1`, `V4`) | **YES** (`DeviceController` + `DeviceProvisioningController`) | `GET` list/detail (`ENVIRONMENT`, `SECURITY`, `OTHER` + X.509 metadata), `PUT`/`PATCH` (`name`, `room_id`, `clear_room`), `POST /rotate-token`, `DELETE` unbind + TB revoke, and 2-step `provision-challenge` + `register-x509` onboarding. |
 | `revoked_certificates` (`V4`) | **YES (`ROLE_ADMIN` ONLY)** (`PkiAdminController`) | Server-side X.509 CRL enforced automatically during `register-x509`; `GET`/`POST`/`DELETE /pki/revocations` restricted strictly to system `ROLE_ADMIN` (`403` for `ROLE_USER`). |
 | `device_latest_state` (`V1`) | **EMBEDDED READ-ONLY** | Joined automatically into `DeviceResponse.latest_telemetry` (`JSONB`) and `DeviceResponse.last_telemetry_ts`. |
-| `telemetry_records` (`V1`) | **AWAITING BACKEND REST v3** | Unmapped in `/v3/api-docs` v2. Android renders an authentic in-session `Canvas` trend chart from live-polled samples and honestly notes 7-day history awaits Backend REST v3. |
-| `control_logs` (`V1`) | **AWAITING BACKEND REST v3** | `ThingsboardService` in `54f5581` implements `provisionDevice`, `rotateAccessToken`, and `deleteDeviceSafely` only — zero downlink RPC actuation endpoints exist yet. Android renders actuator previews explicitly disabled pending Backend v3 RPC. |
-| `automation_configs` (`V1`) | **AWAITING BACKEND REST v3** | Node A firmware (`69cb1fd`) syncs thresholds directly from ThingsBoard Shared Attributes / NVS; no Spring Boot REST endpoint exists yet in v2. |
-| `security_alerts` (`V1`) | **AWAITING BACKEND REST v3** | No `/alerts` or WebSocket/SSE endpoint exists yet in v2; Node B security status (`alarm_on`, `motion_detected`, `event_type`, `trigger_source`) is surfaced live from `latest_telemetry`. |
+| `telemetry_records` (`V1`) | **LIVE (đọc từ ThingsBoard timeseries)** | `GET /devices/{id}/telemetry/history` + `/telemetry/latest` (Backend đọc trực tiếp timeseries ThingsBoard; bảng `telemetry_records` không được ghi ở Phase 1). Android vẽ `TelemetryHistoryChartCard` (`1h/6h/24h/7d`). |
+| `control_logs` (`V1`) | **LIVE (`POST /devices/rpc/command`)** | Mỗi lệnh RPC được Backend ghi `control_logs` (`APPLIED`/`REJECTED`/`TIMEOUT`/`ERROR`, `latency_ms`). Android vẽ điều khiển từ `rpc-manifest` SDUI (`GET /devices/rpc/support`) — xem §8.3. |
+| `automation_configs` (`V1`) | **QUA RPC `setThresholds`** | Ngưỡng hysteresis Node A được gửi qua RPC `setThresholds` (form SDUI chỉ Chủ nhà) và firmware đồng bộ Shared Attributes/NVS; chưa có REST CRUD riêng cho bảng này. |
+| `security_alerts` (`V1`) | **LIVE qua WebSocket** | STOMP `/topic/homes/{homeId}/alerts` (`SECURITY_ALERT`); chưa có REST `GET /alerts` lịch sử. |
 
 ### 2.3. OpenAPI (`/v3/api-docs`) vs Live Runtime Discrepancies Caught in Wave 1
 
@@ -394,3 +394,62 @@ $adb = "C:\Users\HUNG PHAM\AppData\Local\Android\Sdk\platform-tools\adb.exe"
   - **Gate A — Backend v2 `50`-Operation Contract, `@PreAuthorize` Parity & 4-Tab Consumer UX:** **`PASS`** (1:1 parity across all 38 modified/new Wave 11 files against `openapi_v2.json`, Spring Boot v2 controllers, and firmware `0d8104a` `PKI_SIGN` JSON format; `HomeRole` strictly `"ADMIN"`/`"MEMBER"` on wire; `DeviceType.OTHER` exhaustive; non-paginated `GET /homes/{id}/members`; `UpdateHomeRequestDto` `@PreAuthorize` compliance; `hasRole('USER')` vs `ROLE_ADMIN` gating; and honest deferred Backend v3 RPC/history boundaries).
   - **Gate B — Official `https://api.taika.id.vn` TLS 1.3 Default, Keystore, Origin Isolation & Secret Hygiene:** **`PASS`** (out-of-the-box `https://api.taika.id.vn` `PRODUCTION` default over system CA `TLSv1.3`, `network_security_config.xml` global HTTPS, zero TLS bypasses, origin-bound Keystore AES-256-GCM storage with `allowBackup="false"`, and full header/JSON/raw-JWT/TB-token/ECDSA-signature redaction verified across `33,344` cumulative live Logcat lines).
   - **Gate C — Compose `Lazy*` Crash Elimination, Single-Flight Refresh & Runtime Stability:** **`PASS`** (`BUG-18` `LazyColumn` duplicate-key crash eliminated across 100% of `LazyColumn`/`LazyVerticalGrid` blocks via disjoint type-prefixed keys + `.distinctBy`, single-flight `TokenAuthenticator`, **`27 / 27` unit tests `PASS`**, and single-PID `0`-crash multi-account E2E verification on Official Android Studio Emulator `Pixel5_API30_Play` `emulator-5560`).
+
+---
+
+## 8. Phase 12 — QR Scanner, BLE GATT X.509 Provisioning, WebSocket STOMP 1.2 & Telemetry History/Attributes (`2026-12-20`)
+
+- **Base Sync:** Fast-forwarded local `main` from `22f76f1` to `origin/main` (`2b42821`, pulling firmware BLE GATT provisioning `44de425` and OTA updates). **Did NOT merge `origin/smarthome-backend` (`072c7e3`) into `main`** per backend guidance; contracts were audited read-only from `origin/smarthome-backend` and live `https://api.taika.id.vn`.
+- **Live Backend Probe (`VERIFIED`):**
+  - `GET https://api.taika.id.vn/actuator/health` → `{"groups":["liveness","readiness"],"status":"UP"}`
+  - `GET https://api.taika.id.vn/v3/api-docs` → exposes `/devices/{deviceId}/telemetry/history`, `/devices/{deviceId}/telemetry/latest`, and `/devices/{deviceId}/attributes` (35 paths total).
+  - `GET wss://api.taika.id.vn/smarthome/ws` TLS WebSocket Upgrade → **`HTTP/1.1 101 Switching Protocols`** via Cloudflare.
+- **Implemented Modules (Android only):**
+  - **CameraX `1.4.2` + bundled ML Kit Barcode Scanning `17.3.0`** (offline QR decoding) + manifest runtime permissions (`CAMERA`, `BLUETOOTH`/`BLUETOOTH_ADMIN`/`ACCESS_FINE_LOCATION` with `maxSdkVersion="30"`, `BLUETOOTH_SCAN` `neverForLocation`, `BLUETOOTH_CONNECT`, `uses-feature required="false"`).
+  - **New REST APIs + DTOs:** `GET /devices/{deviceId}/telemetry/history`, `GET /devices/{deviceId}/telemetry/latest`, `GET /devices/{deviceId}/attributes`, plus optional `mqtt_scheme` on `ProvisionedDeviceCredentialsResponseDto`.
+  - **Native OkHttp WebSocket STOMP 1.2 Client:** `StompFrameCodec` + `SmartHomeStompClient` + `RealtimeRepositoryImpl` (`Authorization: Bearer <token>` in STOMP `CONNECT` header only, `10000ms` heartbeats, shared `TokenAuthenticator.getOrRefreshAccessToken` lock, exponential backoff reconnect, automatic resubscribe, automatic disconnect on logout/origin change, HTTP 5s polling fallback).
+  - **QR Payload Parser:** `DeviceQrParser` matching `pki-cli` `qr_payload.json` (`{"v":1,"sn":"...","mc":"...","cert_sn":"..."}`) with optional raw serial fallback.
+  - **BLE GATT X.509 Provisioning Client:** `BleProvisioningProtocol` + `BleProvisioningClient` matching synced firmware `ble_provisioning_protocol.{h,cpp}` (`e7b50001`–`e7b50008`, `SmartHome-` prefix, `MTU=512`, chunked certs, nonce notify/read fallback, `<=512B` JSON config chunks, `SAVED_REBOOTING` wait, sequential mutex, strict `gatt.close()`).
+  - **UI Updates:** `RealtimeStatusBadge` + session-scoped `LiveSecurityAlertRow` on Dashboard; `TelemetryHistoryChartCard` (`1h/6h/24h/7d`) & `DeviceScopeAttributesCard` (`CLIENT_SCOPE`/`SHARED_SCOPE`/`SERVER_SCOPE`) on Device Detail; `QrScannerDialog` (live CameraX + flash + gallery picker + manual fallback) & `BleProvisioningPanel` inside `ProvisionDeviceWizardDialog` (preserving manual `PKI_SIGN` mode); `wifi_password` & `device_access_token` added to `RedactingLoggingInterceptor`.
+- **Verification Receipts:**
+  - `.\gradlew.bat testDebugUnitTest assembleDebug --stacktrace` → **`BUILD SUCCESSFUL` (exit `0`)**, **`41 / 41` unit tests `PASS`** (`0` failures/errors/skipped).
+  - Debug APK: `E:\IoT\android\app\build\outputs\apk\debug\app-debug.apk` (**`45,228,637` bytes**, includes bundled ML Kit `libbarhopper_v3.so`).
+  - Emulator `Pixel5_API30_Play` (`emulator-5560`): cold install & launch **`Status: ok` (`TotalTime: 6772ms`)**, graceful expired-refresh redirect (`401 Refresh token không hợp lệ`), `dumpsys package` verified `MlKitInitProvider` & declared permissions, **`0` crashes / `0` ANRs / `0` secret leaks in Logcat**.
+  - **NOT_VERIFIED (awaiting test account & USB debugging):** Authenticated live `wss://` STOMP frames, `/telemetry/history` & `/attributes` live data rendering, CameraX QR scan on real hardware, and physical ESP32 BLE GATT handshake (no Android USB device visible in `adb devices -l` / `Get-PnpDevice` during this session; off-limits MuMu `emulator-5554` / `127.0.0.1:16384` untouched).
+
+### 8.1. Real-Device E2E Verification (`OPPO CPH2109`, Android 12 / SDK 31 / `arm64-v8a`) & Live Fixes (`2026-12-20`)
+
+- **Physical Test Target:** `ec33abab` (`OPPO CPH2109`, Android `12` / SDK `31`, `arm64-v8a`, `BLE=true`, `Camera=true`).
+- **SDK 31 Permission Audit (`dumpsys package`):** Strictly requests `CAMERA`, `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT`, `INTERNET`, `ACCESS_NETWORK_STATE` — **zero** `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` requested on Android 12+.
+- **3 Real-Device Bugs Caught & Fixed:**
+  1. `QrScannerDialog.kt`: Added `.clipToBounds()` + clipped `FrameLayout` wrapper around `PreviewView` (`clipChildren/clipToPadding/clipToOutline = true`) so `FILL_CENTER` `TextureView` cannot bleed over top/bottom bars in portrait or landscape.
+  2. `DeviceDetailViewModel.kt`: Pass explicit `keys` (`resolveHistoryKeysForDevice`) to `GET /devices/{deviceId}/telemetry/history` to work around a live Backend/ThingsBoard bug where omitting `keys` returns `series: {}`.
+  3. `DashboardViewModel.kt` / `DevicesViewModel.kt`: Automatically subscribe WebSocket STOMP when `ROLE_ADMIN` has `selectedHomeId == null` and a single home exists in `availableHomes`, eliminating misleading `"Chờ kết nối"` on initial load.
+- **Real-Device & Live Backend E2E Receipts (`PASS`):**
+  - Cold launch on `OPPO CPH2109`: `2086ms` (`PID 10379`), automatic **`Trực tiếp • WS`** (`WS OPEN (101) -> STOMP CONNECTED; resubscribing 4 topic(s)`).
+  - Live Kafka → STOMP stream verified receiving real `TELEMETRY` messages from `Node B An Ninh` (`3` live events in `12s` on `/topic/homes/1/telemetry`).
+  - Live `Node A Moi Truong` Detail: rendered **46 real server data points** (`12:26–13:25`, `Min: 5 lux / Max: 298 lux`) on `TelemetryHistoryChartCard` + all 18 `CLIENT_SCOPE` attributes (`BH1750`, `DHT11`, `firmware_version=1.2.0`, `mqtt_protocol=wss`, etc.).
+  - Live CameraX + bundled offline ML Kit (`Selected local version of com.google.mlkit.dynamite.barcode`, `CameraState{type=OPEN, error=null}`): crisp clipped top/bottom bars, flash button detected, viewfinder overlay verified visually.
+  - Live Android 12 BLE Scanner (`BluetoothLeScanner: onScannerRegistered() - status=0 scannerId=7`): starts & updates UI cleanly (`Đang tìm thiết bị SmartHome ESP32 gần đây…`).
+  - **`41 / 41` unit tests `PASS`**, **`0` crashes / `0` ANRs / `0` secret leaks** in real-device Logcat.
+  - **Still NOT_VERIFIED (awaiting physical ESP32 in BLE pairing mode + printed QR):** physical ESP32 GATT attestation/config push & physical QR scan recognition on actual hardware enclosure.
+
+### 8.2. Live Meeting Multi-Role Audit (`ROLE_ADMIN` / `owner` / `member`) & Polish Fixes (`2026-12-20 21:00–21:16`)
+
+- **Live Backend Timezone Update (`origin/smarthome-backend@50213a8`, UTC+7 `+07:00`):** Verified live on `https://api.taika.id.vn` across all 3 accounts (`admin` `ROLE_ADMIN`, `owner` `ROLE_USER` + `HomeRole.ADMIN`, `member` `ROLE_USER` + `HomeRole.MEMBER`); all Android timestamps (`dd/MM/yyyy • HH:mm` & chart axis `HH:mm`) render accurately in local `+07:00` time.
+- **Full 3-Role UI & API RBAC Matrix (`PASS`):**
+  - **`admin` (`OPPO CPH2109`, `ec33abab`):** `Chủ nhà` badge, `Trực tiếp • WS`, global `+ Tạo nhà`, Home/Room/Member management, `Node A` & `Node B` live charts/attributes/disabled RPC previews/management actions, `Tài khoản` dialogs (`Chỉnh sửa hồ sơ`, `Đổi mật khẩu`, `Cài đặt máy chủ`).
+  - **`owner` (`emulator-5560`):** `Chủ nhà` badge, `Trực tiếp • WS`, `+ Thêm thiết bị`, `Sửa thông tin nhà`, `Thêm phòng`, `Thêm thành viên`, `Tham gia nhà khác bằng Mã mời`, `Rời khỏi nhà`, without global `+ Tạo nhà` (`GET /users` -> `HTTP 403`).
+  - **`member` (`emulator-5560`):** `Thành viên` badge, `Trực tiếp • WS`, `Rời khỏi nhà`, read-only Rooms & Members list (zero edit/delete/invite-code/join-request controls; `GET /homes/1/join-requests` -> `HTTP 403`; `invite_code` redacted), zero `+ Thêm thiết bị`, zero device management buttons, and explicit read-only Security card notice (`Chỉ Chủ nhà mới có quyền...`).
+- **Polish & Firmware Sync Fixes Shipped:**
+  1. `ConsumerFormatters.kt`: Added `"motion_cleared" -> "Hết chuyển động"` to `formatSecurityEvent(...)` (eliminating raw `"motion cleared"` on `Node B An Ninh`) and added `formatLightLux(...)` (`< 10 lux` shows 1 decimal e.g. `0.8 lux`, `>= 10 lux` shows integer e.g. `228 lux`) wired into `DeviceSummaryCard.kt`, `DeviceDetailScreen.kt`, and `TelemetryCanvasChart.kt`.
+  2. `TelemetryCanvasChart.kt`: Added Vietnamese labels for `lamp_on`, `fan_on`, `motion_detected`, `alarm_on` in `metricLabelForKey(...)`.
+  3. `BleProvisioningClient.kt`: Increased `CONNECT_TIMEOUT_MS` from `12_000L` to `20_000L` matching firmware `origin/feat/firmware-mqtt-wss` (`c534cc6`).
+- **Verification Receipts:** `.\gradlew.bat testDebugUnitTest assembleDebug --stacktrace` → **`BUILD SUCCESSFUL` (exit `0`)**, **`42 / 42` unit tests `PASS`**, live reinstalled & verified on `OPPO CPH2109` (`ec33abab`) with `0` app crashes and `0` secret leaks in Logcat.
+
+### 8.3. RPC Control + Server-Driven UI (`GET /devices/rpc/support`, `POST /devices/rpc/command`) (`2026-12-21`)
+
+- **Backend source:** `origin/smarthome-backend@fb47b30` (`DeviceRpcController`, `DeviceRpcService`, `RpcCommandValidator`), deployed live (`/v3/api-docs` = 38 paths). Not merged into `main` per backend team decision.
+- **Android (main):** `RpcDtos.kt`, `RpcManifestMapper.kt`, `RpcSduiModels.kt`, `SduiDeviceControlCard.kt`, `DeviceDetailViewModel.loadRpcSupport()/sendSduiCommand()`, `NoReplayOnRequestTimeoutInterceptor` (blocks OkHttp auto-replay of POST on HTTP 408), `ApiErrorMapper` reads envelope `code` when Backend answers HTTP 200 + `success=false`.
+- **Verification:** **`49 / 49` unit tests `PASS`** (`RpcSduiManifestTest`: parser, role filtering, validator incl. `lt` cross-field rule, integer coercion, string/object `rpc_schema`, MockWebServer contract incl. 404/408 + no-replay). Real device `OPPO CPH2109`: `TEST` device renders all 6 SDUI components from the live manifest; `calibrateSensors` → `10.3s` → Backend `408` timeout surfaced cleanly; `Node A` (`rpc_schema` 404) falls back to the locked preview with reason + retry. `0` crashes / `0` secret leaks.
+- **NOT_VERIFIED:** real `APPLIED` round-trip on `Node A`/`Node B` (no `rpc-manifest` uploaded for their firmware yet). Details & open questions: [BACKEND_STACK_AND_RPC_SDUI_GUIDE.md](BACKEND_STACK_AND_RPC_SDUI_GUIDE.md).

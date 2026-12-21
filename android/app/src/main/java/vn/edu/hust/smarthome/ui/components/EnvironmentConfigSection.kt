@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -50,8 +53,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import vn.edu.hust.smarthome.core.config.AppEnvironment
 import vn.edu.hust.smarthome.core.config.EndpointSettings
@@ -110,9 +115,11 @@ fun CollapsibleServerSettingsCard(
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "Tùy chọn kết nối nâng cao",
+                            text = "Đang dùng: ${endpointSettings.environment.consumerLabel()}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -229,6 +236,7 @@ private fun ServerSettingsFormContent(
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = SmartHomeThemeTokens.semanticColors
+    val focusManager = LocalFocusManager.current
 
     var draftEnvironment by rememberSaveable(endpointSettings.environment) {
         mutableStateOf(endpointSettings.environment)
@@ -245,9 +253,13 @@ private fun ServerSettingsFormContent(
         draftOriginOverride = endpointSettings.customOriginOverride.orEmpty()
     }
 
+    val trimmedOverride = draftOriginOverride.trim().takeIf { it.isNotEmpty() }
+    val savedOverride = endpointSettings.customOriginOverride?.trim()?.takeIf { it.isNotEmpty() }
+    val hasUnsavedChanges = draftEnvironment != endpointSettings.environment || trimmedOverride != savedOverride
+
     val previewSettings = EndpointSettings(
         environment = draftEnvironment,
-        customOriginOverride = draftOriginOverride.trim().takeIf { it.isNotEmpty() }
+        customOriginOverride = trimmedOverride
     )
     val isInvalidProductionHttp = draftEnvironment == AppEnvironment.PRODUCTION &&
         !previewSettings.activeOriginUrl.startsWith("https://", ignoreCase = true)
@@ -277,7 +289,13 @@ private fun ServerSettingsFormContent(
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
         label = { Text("Địa chỉ máy chủ") },
-        placeholder = { Text(draftEnvironment.defaultOriginUrl) },
+        placeholder = {
+            Text(
+                text = draftEnvironment.defaultOriginUrl,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
         isError = isInvalidProductionHttp,
         supportingText = {
             if (isInvalidProductionHttp) {
@@ -289,6 +307,9 @@ private fun ServerSettingsFormContent(
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Uri,
             imeAction = ImeAction.Done
+        ),
+        keyboardActions = KeyboardActions(
+            onDone = { focusManager.clearFocus() }
         )
     )
 
@@ -314,10 +335,8 @@ private fun ServerSettingsFormContent(
     ) {
         Button(
             onClick = {
-                onApplyEnvironment(
-                    draftEnvironment,
-                    draftOriginOverride.trim().takeIf { it.isNotEmpty() }
-                )
+                focusManager.clearFocus()
+                onApplyEnvironment(draftEnvironment, trimmedOverride)
             },
             enabled = !isInvalidProductionHttp,
             modifier = Modifier
@@ -328,6 +347,7 @@ private fun ServerSettingsFormContent(
         }
         OutlinedButton(
             onClick = {
+                focusManager.clearFocus()
                 draftEnvironment = AppEnvironment.PRODUCTION
                 draftOriginOverride = ""
                 onResetDefault()
@@ -347,8 +367,19 @@ private fun ServerSettingsFormContent(
         }
     }
 
+    if (hasUnsavedChanges && !isInvalidProductionHttp) {
+        Text(
+            text = "Bạn có thay đổi chưa lưu. Nhấn \"Lưu cài đặt\" để áp dụng trước khi kiểm tra kết nối.",
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant
+        )
+    }
+
     FilledTonalButton(
-        onClick = onCheckHealth,
+        onClick = {
+            focusManager.clearFocus()
+            onCheckHealth()
+        },
         enabled = !isCheckingHealth,
         modifier = Modifier
             .fillMaxWidth()
@@ -407,7 +438,7 @@ private fun ServerSettingsFormContent(
                     text = if (healthStatus.isReachable) {
                         "Kết nối ổn định (${healthStatus.latencyMs} ms)"
                     } else {
-                        "Chưa kết nối được máy chủ"
+                        "Chưa kết nối được với máy chủ"
                     },
                     style = MaterialTheme.typography.labelLarge.tabularFigures()
                 )
@@ -449,6 +480,8 @@ fun EnvironmentQuickModalSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = SpacingTokens.md)
                 .padding(bottom = SpacingTokens.xl),

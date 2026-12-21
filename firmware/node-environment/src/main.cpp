@@ -2,6 +2,7 @@
 #include <DHT.h>
 #include <stdint.h>
 
+#include "ble_provisioning_server.h"
 #include "command_guard.h"
 #include "dht_arduino_driver.h"
 #include "gpio_arduino_sink.h"
@@ -10,6 +11,9 @@
 #include "node_actuators.h"
 #include "node_automation.h"
 #include "node_profile.h"
+#include "nvs_credential_store.h"
+#include "ota_esp32.h"
+#include "tb_provisioning.h"
 #include "temp_humidity_sensor.h"
 #include "thingsboard_client.h"
 #include "utc_time.h"
@@ -68,8 +72,67 @@ node_env::ArduinoWiFiAdapter g_wifi_adapter;
 node_env::WiFiConnectionManager g_wifi_manager(
     node_env::ArduinoWiFiAdapter::defaultConfigFromProfile());
 node_env::ThingsBoardClient g_tb_client;
+ota_esp32::EspBootGuard g_boot_guard;
+tb_auth::FactoryResetDetector g_factory_reset(node_profile::kFactoryResetHoldMs);
+ble_prov::BleProvisioningServer g_ble_server;
+
+void preOtaRebootSafeOff(void* /*ctx*/) {
+    g_actuator_sync.beginSafeOff(g_gpio_sink);
+}
+
+/// Non-blocking active-LOW push-button debouncer using unsigned millis() delta.
+struct DebouncedButton {
+    uint8_t pin;
+    bool last_raw_pressed = false;
+    bool stable_pressed = false;
+    uint32_t last_change_ms = 0;
+
+    void begin() const {
+        pinMode(pin, INPUT_PULLUP);
+    }
+
+    bool pollPressedEdge(uint32_t now_ms, uint32_t debounce_ms) {
+        const bool raw_pressed = (digitalRead(pin) == LOW);
+        if (raw_pressed != last_raw_pressed) {
+            last_raw_pressed = raw_pressed;
+            last_change_ms = now_ms;
+        }
+        if ((now_ms - last_change_ms) >= debounce_ms && raw_pressed != stable_pressed) {
+            stable_pressed = raw_pressed;
+            if (stable_pressed) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+DebouncedButton g_lamp_button{node_profile::kLampButtonPin};
+DebouncedButton g_fan_button{node_profile::kFanButtonPin};
+
+bool applyBleConfigCallback(const char* json, size_t len, void* ctx) {
+    auto* tb = static_cast<node_env::ThingsBoardClient*>(ctx);
+    if (tb == nullptr) {
+        return false;
+    }
+    tb_auth::RuntimeNetworkConfig parsed{};
+    if (!tb_auth::parseRuntimeConfigJson(json, len, &parsed)) {
+        return false;
+    }
+#if defined(NODE_ENV_REAL)
+    if (!parsed.hasWifiSsid()) {
+        tb_auth::RuntimeNetworkConfig existing{};
+        tb->loadSavedRuntimeConfig(&existing);
+        if (!existing.hasWifiSsid()) {
+            return false;
+        }
+    }
+#endif
+    return tb->applyRuntimeConfigJson(json, len);
+}
 
 bool g_light_begin_ok = false;
+bool g_wifi_loaded_from_nvs = false;
 uint32_t g_last_heartbeat_ms = 0;
 uint32_t g_heartbeat_seq = 0;
 bool g_has_logged_dht = false;
@@ -79,6 +142,7 @@ uint32_t g_last_light_log_ms = 0;
 bool g_has_logged_wifi = false;
 bool g_wifi_log_pending = false;
 uint32_t g_last_wifi_log_ms = 0;
+constexpr uint8_t kStatusLedPin = 2U;  // Onboard LED2 (GPIO 2), kept OFF during normal operation
 
 void logBootBanner() {
     const node_env::AutomationState& auto_state = g_automation.state();
@@ -91,7 +155,11 @@ void logBootBanner() {
     Serial.print(F(" role="));
     Serial.print(node_profile::kNodeRole);
     Serial.print(F(" env="));
-    Serial.println(node_profile::kBuildEnvName);
+    Serial.print(node_profile::kBuildEnvName);
+    Serial.print(F(" fw="));
+    Serial.print(node_profile::kFirmwareTitle);
+    Serial.print(F("@"));
+    Serial.println(node_profile::kFirmwareVersion);
 
     Serial.print(F("planned_sensors: temp_hum="));
     Serial.print(node_profile::kExpectedTempHumSensor);
@@ -163,7 +231,11 @@ void logBootBanner() {
     const node_env::WiFiStatusSnapshot& wifi_snap = g_wifi_manager.snapshot();
     Serial.print(F("wifi_sta: config_source="));
 #if defined(NODE_ENV_REAL)
-    Serial.print(wifi_snap.configured ? "real_secrets_h" : node_profile::kWifiConfigSource);
+    if (g_wifi_loaded_from_nvs) {
+        Serial.print(F("real_nvs"));
+    } else {
+        Serial.print(wifi_snap.configured ? "real_secrets_h" : node_profile::kWifiConfigSource);
+    }
 #else
     Serial.print(node_profile::kWifiConfigSource);
 #endif
@@ -180,9 +252,11 @@ void logBootBanner() {
     Serial.print(F(".."));
     Serial.print(node_profile::kWifiBackoffMaxMs);
     Serial.print(F(" mqtt_transport=thingsboard_v1 server="));
-    Serial.print(thingsboard_config::kServer);
+    Serial.print(g_tb_client.effectiveMqttHost());
     Serial.print(F(":"));
-    Serial.println(thingsboard_config::kPort);
+    Serial.print(g_tb_client.effectiveMqttPort());
+    Serial.print(F(" tls="));
+    Serial.println(g_tb_client.effectiveUseTls() ? F("true") : F("false"));
 
     Serial.print(F("cpu_freq_mhz="));
     Serial.print(getCpuFrequencyMhz());
@@ -336,17 +410,49 @@ void logHeartbeat(uint32_t now_ms) {
 void setup() {
     g_actuator_sync.beginSafeOff(g_gpio_sink);
     Serial.begin(node_profile::kSerialBaudRate);
+    g_boot_guard.begin(node_profile::kFirmwareVersion);
+    ota_esp32::EspOtaWatchdog::begin();
+    pinMode(kStatusLedPin, OUTPUT);
+    digitalWrite(kStatusLedPin, LOW);
+    pinMode(node_profile::kFactoryResetButtonPin, INPUT_PULLUP);
+    g_lamp_button.begin();
+    g_fan_button.begin();
     g_dht_driver.begin();
     g_light_begin_ok = g_light_driver.begin();
+
+    tb_auth::NvsCredentialStore nvs_store;
+    tb_auth::RuntimeNetworkConfig runtime_cfg{};
+    nvs_store.loadRuntimeConfig(&runtime_cfg);
+    g_wifi_loaded_from_nvs = runtime_cfg.hasWifiSsid();
+    g_wifi_manager.configure(
+        node_env::ArduinoWiFiAdapter::configFromRuntimeOrProfile(&runtime_cfg));
     g_wifi_manager.begin(g_wifi_adapter);
+
+    g_tb_client.setBootGuard(&g_boot_guard);
+    g_tb_client.setPreRebootCallback(preOtaRebootSafeOff, nullptr);
     g_tb_client.begin();
     g_tb_client.loadPersistedThresholds(g_automation);
+#if defined(NODE_ENV_REAL)
+    if (!g_wifi_manager.isConfigured() ||
+        g_tb_client.authPhase() != tb_auth::AuthPhase::READY_OPERATIONAL) {
+        g_ble_server.begin(g_tb_client.pkiSigner());
+    }
+#endif
     logBootBanner();
     g_last_heartbeat_ms = millis();
 }
 
 void loop() {
     const uint32_t now_ms = millis();
+
+    if (g_factory_reset.update(now_ms, digitalRead(node_profile::kFactoryResetButtonPin) == LOW)) {
+        Serial.println(F("[factory_reset] BOOT held 3000ms; clearing NVS credentials and restarting..."));
+        g_ble_server.stopAndDeinit();
+        g_tb_client.resetProvisionedCredentials();
+        g_wifi_manager.requestDisconnect(g_wifi_adapter);
+        Serial.flush();
+        ESP.restart();
+    }
 
     const node_env::WiFiStepOutcome wifi_outcome = g_wifi_manager.tick(now_ms, g_wifi_adapter);
     if (wifi_outcome.state_changed) {
@@ -394,6 +500,20 @@ void loop() {
         }
     }
 
+    if (g_lamp_button.pollPressedEdge(now_ms, node_profile::kButtonDebounceMs)) {
+        const bool next_lamp = !g_automation.state().lamp_on;
+        g_automation.setLampManual(next_lamp);
+        Serial.print(F("[button] lamp_toggle -> lamp="));
+        Serial.println(next_lamp ? 1 : 0);
+    }
+
+    if (g_fan_button.pollPressedEdge(now_ms, node_profile::kButtonDebounceMs)) {
+        const bool next_fan = !g_automation.state().fan_on;
+        g_automation.setFanManual(next_fan);
+        Serial.print(F("[button] fan_toggle -> fan="));
+        Serial.println(next_fan ? 1 : 0);
+    }
+
     const node_env::ActuatorSyncOutcome act_outcome =
         g_actuator_sync.sync(g_automation.state(), g_gpio_sink);
     if (act_outcome.changed) {
@@ -411,6 +531,22 @@ void loop() {
     const bool wifi_online = wifi_outcome.snapshot.connected && wifi_outcome.snapshot.has_valid_ip;
     g_tb_client.tick(now_ms, wifi_online, g_automation, telemetry_snap, act_outcome.changed);
 
+    if (g_ble_server.isActive()) {
+        g_ble_server.tick(
+            now_ms, g_tb_client.mutablePkiSigner(), applyBleConfigCallback, &g_tb_client);
+    }
+
+    tb_auth::RuntimeNetworkConfig new_wifi_cfg{};
+    if (g_tb_client.consumePendingWifiReconfig(&new_wifi_cfg)) {
+        g_ble_server.stopAndDeinit();
+        g_wifi_loaded_from_nvs = true;
+        g_wifi_manager.requestDisconnect(g_wifi_adapter);
+        g_wifi_manager.configure(
+            node_env::ArduinoWiFiAdapter::configFromRuntimeOrProfile(&new_wifi_cfg));
+        g_wifi_manager.begin(g_wifi_adapter);
+        g_wifi_log_pending = true;
+    }
+
     // If an incoming RPC command updated automation state during tick(), immediately drive actuators
     const node_env::ActuatorSyncOutcome post_rpc_outcome =
         g_actuator_sync.sync(g_automation.state(), g_gpio_sink);
@@ -423,4 +559,6 @@ void loop() {
         g_last_heartbeat_ms = now_ms;
         logHeartbeat(now_ms);
     }
+
+    ota_esp32::EspOtaWatchdog::feed();
 }

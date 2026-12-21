@@ -126,3 +126,50 @@ data class ServerHealthStatus(
     val checkedUrl: String,
     val errorDetail: String? = null
 )
+
+enum class TelemetryHistoryAgg(val wireValue: String) {
+    NONE("NONE"),
+    MIN("MIN"),
+    MAX("MAX"),
+    AVG("AVG"),
+    SUM("SUM"),
+    COUNT("COUNT")
+}
+
+enum class TelemetryAttributeScope(val wireValue: String, val displayLabel: String) {
+    CLIENT_SCOPE("CLIENT_SCOPE", "Thiết bị gửi (Client)"),
+    SHARED_SCOPE("SHARED_SCOPE", "Cấu hình chung (Shared)"),
+    SERVER_SCOPE("SERVER_SCOPE", "Máy chủ (Server)")
+}
+
+data class TelemetryHistorySeriesPoint(
+    val ts: String,
+    val epochMs: Long,
+    val numericValue: Double?,
+    val rawValue: String
+)
+
+data class DeviceTelemetryHistory(
+    val deviceId: String,
+    val tbDeviceId: String,
+    val startTs: String,
+    val endTs: String,
+    val agg: String,
+    val intervalMs: Long?,
+    val series: Map<String, List<TelemetryHistorySeriesPoint>>
+)
+
+data class DeviceLatestTelemetry(
+    val deviceId: String,
+    val source: String,
+    val lastTelemetryTs: String?,
+    val rawValues: Map<String, String>,
+    val environmentTelemetry: EnvironmentTelemetry?,
+    val securityTelemetry: SecurityTelemetry?
+)
+
+data class DeviceScopeAttributes(
+    val deviceId: String,
+    val scope: String,
+    val attributes: Map<String, String>
+)

@@ -36,6 +36,18 @@ constexpr uint16_t kPort = static_cast<uint16_t>(TB_PORT);
 constexpr uint16_t kPort = kUseTls ? 8883U : 1883U;
 #endif
 
+#if defined(TB_HTTP_SERVER)
+constexpr const char* kHttpServer = TB_HTTP_SERVER;
+#else
+constexpr const char* kHttpServer = "";
+#endif
+
+#if defined(TB_HTTP_PORT)
+constexpr uint16_t kHttpPort = static_cast<uint16_t>(TB_HTTP_PORT);
+#else
+constexpr uint16_t kHttpPort = kUseTls ? 443U : 8080U;
+#endif
+
 #if defined(TB_DEVICE_NAME)
 constexpr const char* kDeviceName = TB_DEVICE_NAME;
 #else
@@ -92,5 +104,10 @@ constexpr const char* kTopicAttributesResponsePrefix = "v1/devices/me/attributes
 constexpr const char* kTopicRpcRequestPattern = "v1/devices/me/rpc/request/+";
 constexpr const char* kTopicRpcRequestPrefix = "v1/devices/me/rpc/request/";
 constexpr const char* kTopicRpcResponsePrefix = "v1/devices/me/rpc/response/";
+
+// Shared Attribute keys requested on connect (thresholds + ThingsBoard OTA metadata)
+constexpr const char* kSharedAttrRequestPayload =
+    "{\"sharedKeys\":\"light_on_lux,light_off_lux,fan_on_temp_c,fan_off_temp_c,"
+    "fw_title,fw_version,fw_size,fw_checksum,fw_checksum_algorithm,fw_url,fw_tag\"}";
 
 }  // namespace thingsboard_config

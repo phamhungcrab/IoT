@@ -224,4 +224,49 @@ private:
     }
 };
 
+struct QueuedEnvTelemetry {
+    float temperature_c = 0.0f;
+    float humidity_pct = 0.0f;
+    float light_lux = 0.0f;
+    int64_t ts_ms = 0LL;
+    uint32_t uptime_ms = 0UL;
+    uint8_t mode = 0U;
+    uint8_t sensor_health = 0U;
+    bool temp_hum_valid = false;
+    bool light_valid = false;
+    bool lamp_on = false;
+    bool fan_on = false;
+    bool has_ts = false;
+};
+
+// Rollover-safe non-blocking pacer and exponential backoff for draining offline_queue.
+class BackfillPacer {
+public:
+    static constexpr uint32_t kDefaultDrainIntervalMs = 250UL;
+    static constexpr uint32_t kDefaultBackoffInitialMs = 1000UL;
+    static constexpr uint32_t kDefaultBackoffMaxMs = 30000UL;
+
+    BackfillPacer(uint32_t drain_interval_ms = kDefaultDrainIntervalMs,
+                   uint32_t backoff_initial_ms = kDefaultBackoffInitialMs,
+                   uint32_t backoff_max_ms = kDefaultBackoffMaxMs) noexcept
+        : drain_interval_ms_(drain_interval_ms),
+          backoff_initial_ms_(backoff_initial_ms),
+          backoff_max_ms_(backoff_max_ms >= backoff_initial_ms ? backoff_max_ms
+                                                               : backoff_initial_ms) {}
+
+    bool canAttemptDrain(uint32_t now_ms) const noexcept;
+    void onSuccess(uint32_t now_ms) noexcept;
+    void onFailure(uint32_t now_ms) noexcept;
+    void reset() noexcept;
+    uint32_t currentBackoffMs() const noexcept { return current_backoff_ms_; }
+
+private:
+    uint32_t drain_interval_ms_ = kDefaultDrainIntervalMs;
+    uint32_t backoff_initial_ms_ = kDefaultBackoffInitialMs;
+    uint32_t backoff_max_ms_ = kDefaultBackoffMaxMs;
+    uint32_t last_attempt_ms_ = 0UL;
+    uint32_t current_backoff_ms_ = 0UL;
+    bool has_attempted_ = false;
+};
+
 }  // namespace node_env

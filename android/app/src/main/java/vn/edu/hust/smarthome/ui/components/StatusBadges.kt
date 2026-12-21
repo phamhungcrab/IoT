@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import vn.edu.hust.smarthome.domain.model.ConnectionStatus
 import vn.edu.hust.smarthome.domain.model.DeviceType
@@ -67,7 +68,9 @@ fun SemanticPillBadge(
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -82,20 +85,20 @@ fun ConnectionStatusBadge(
     val semantic = SmartHomeThemeTokens.semanticColors
     when {
         status == ConnectionStatus.ONLINE && isStale -> SemanticPillBadge(
-            label = "Đang hoạt động • Chậm cập nhật",
+            label = "Trực tuyến • Chậm",
             icon = Icons.Default.Warning,
             containerColor = semantic.warningContainer,
             contentColor = semantic.onWarningContainer,
             modifier = modifier,
-            accessibilityText = "Trạng thái: Đang hoạt động, dữ liệu cập nhật chậm"
+            accessibilityText = "Trạng thái: Trực tuyến, dữ liệu cập nhật chậm"
         )
         status == ConnectionStatus.ONLINE -> SemanticPillBadge(
-            label = "Đang hoạt động",
+            label = "Trực tuyến",
             icon = Icons.Default.CheckCircle,
             containerColor = semantic.onlineContainer,
             contentColor = semantic.onOnlineContainer,
             modifier = modifier,
-            accessibilityText = "Trạng thái: Đang hoạt động"
+            accessibilityText = "Trạng thái: Trực tuyến"
         )
         status == ConnectionStatus.OFFLINE -> SemanticPillBadge(
             label = "Ngoại tuyến",
@@ -253,15 +256,22 @@ fun JoinRequestStatusBadge(
             modifier = modifier
         )
         JoinRequestStatus.REJECTED -> SemanticPillBadge(
-            label = "Từ chối",
+            label = "Đã từ chối",
             icon = Icons.Default.ErrorOutline,
             containerColor = semantic.alertContainer,
             contentColor = semantic.onAlertContainer,
             modifier = modifier
         )
-        JoinRequestStatus.CANCELLED, JoinRequestStatus.UNKNOWN -> SemanticPillBadge(
+        JoinRequestStatus.CANCELLED -> SemanticPillBadge(
             label = "Đã hủy",
             icon = Icons.Default.Cancel,
+            containerColor = scheme.surfaceContainerHigh,
+            contentColor = scheme.onSurfaceVariant,
+            modifier = modifier
+        )
+        JoinRequestStatus.UNKNOWN -> SemanticPillBadge(
+            label = "Không xác định",
+            icon = Icons.Default.HelpOutline,
             containerColor = scheme.surfaceContainerHigh,
             contentColor = scheme.onSurfaceVariant,
             modifier = modifier

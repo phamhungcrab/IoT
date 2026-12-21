@@ -1,20 +1,18 @@
 # Hệ thống nhà thông minh IoT với ESP32 và Android Kotlin
 
-> **Đề tài của Nhóm 9:** Giám sát môi trường, điều khiển thiết bị và tự động hóa cục bộ bằng ESP32, MQTT và ứng dụng Android.
+> **Đề tài của Nhóm 9:** Giám sát môi trường, điều khiển thiết bị và tự động hóa cục bộ bằng ESP32, ThingsBoard, Spring Boot và ứng dụng Android.
 >
-> **Trạng thái:** Đang trong giai đoạn phân tích, thiết kế và phát triển. Các chức năng, công nghệ và chỉ tiêu bên dưới là **kế hoạch dự kiến**, chưa phải thông báo rằng hệ thống đã được triển khai hoàn chỉnh.
+> **Trạng thái (cập nhật 21/12/2026):** Hệ thống đã chạy end-to-end trên môi trường thật: 2 ESP32 (`Node A Môi trường`, `Node B An ninh`) → **ThingsBoard CE** (MQTT over WSS `broker.taika.id.vn`) → **Kafka** → **Spring Boot BFF** (`https://api.taika.id.vn`) → **Android Kotlin/Compose** (REST + WebSocket STOMP). Chi tiết công nghệ & luồng dữ liệu cho người mới: [docs/BACKEND_STACK_AND_RPC_SDUI_GUIDE.md](docs/BACKEND_STACK_AND_RPC_SDUI_GUIDE.md).
 
-> **Cảnh báo chuyển đổi kiến trúc (`LEGACY` vs ThingsBoard `DRAFT`):**
+> **Ghi chú lịch sử kiến trúc:**
 >
-> Các mô tả dùng **Mosquitto + Node.js/Express + 12 custom topic `smarthome/v1/{device_id}/...`** trong tài liệu này và [contracts/mqtt-v1.md](contracts/mqtt-v1.md) là kiến trúc **`LEGACY / REFERENCE`** để đối chiếu ngữ nghĩa dữ liệu lịch sử, **không còn là mặc định đã chốt** cho hướng tích hợp mới. Nhóm đang đề xuất chuyển sang **ThingsBoard Device Provisioning** và **ThingsBoard built-in MQTT API** (`v1/devices/me/telemetry`, `v1/devices/me/attributes`, `v1/devices/me/rpc/request/+`, không tương thích trực tiếp trên wire với `smarthome/v1/...`), tuy nhiên đặc tả [contracts/thingsboard-v1.md](contracts/thingsboard-v1.md) hiện ở trạng thái **`DRAFT / PROPOSED`** và toàn bộ quyết định **`TB-DEC-01`..`TB-DEC-09`** vẫn **`OPEN`** (chưa được nhóm phê duyệt; xem thêm [docs/HANDOFF_BACKEND_ANDROID.md](docs/HANDOFF_BACKEND_ANDROID.md)).
->
-> **Hiện trạng firmware thực tế:** Source Node A/Node B mới hoàn thiện lớp cảm biến, actuator, edge rules (`AUTO`/`MANUAL`, `HOME`/`AWAY`), `CommandGuard`, `UtcParser`, `WiFiConnectionManager` (non-blocking STA) và bounded offline RAM queues; **chưa triển khai hoặc runtime-verify** MQTT client, ThingsBoard provisioning, TLS, SNTP, JSON transport, live telemetry/RPC và lưu trữ credential NVS. Cả hai bản `REAL` hiện **`UNCONFIGURED` về Wi-Fi** (không chứa credential thật trong repo); edge rules vẫn chạy độc lập offline ở mức source/unit-test/build, còn **runtime trên Wokwi và ESP32 thật hiện chưa được xác minh (`NOT_VERIFIED`)**.
+> Các mô tả dùng **Mosquitto + Node.js/Express + 12 custom topic `smarthome/v1/{device_id}/...`** trong [contracts/mqtt-v1.md](contracts/mqtt-v1.md) là kiến trúc **`LEGACY / REFERENCE`** của giai đoạn đề cương BT02, chỉ giữ để đối chiếu ngữ nghĩa dữ liệu. Kiến trúc đang chạy dùng **ThingsBoard built-in MQTT API** (`v1/devices/me/telemetry`, `v1/devices/me/attributes`, `v1/devices/me/rpc/request/+`) và Backend Spring Boot (mã nguồn trên nhánh `origin/smarthome-backend`, đã deploy live nhưng chưa merge vào `main`).
 
 ## 1. Giới thiệu
 
 Dự án hướng tới xây dựng một hệ thống nhà thông minh cho phép người dùng theo dõi các thông số môi trường, quan sát trạng thái thiết bị và điều khiển các cơ cấu chấp hành bằng điện thoại Android.
 
-Hệ thống sử dụng các nút **ESP32** để thu thập dữ liệu cảm biến và trao đổi bản tin **MQTT** với một hệ thống trung gian gồm **Mosquitto MQTT Broker**, **Node.js/Express** và **PostgreSQL**. Ứng dụng **Android viết bằng Kotlin** cung cấp giao diện giám sát và điều khiển. **Node A sẽ sử dụng DHT11 có sẵn** để đo nhiệt độ/độ ẩm; đây là điều chỉnh thực tế so với phương án cảm biến ghi trong đề cương BT02.
+Hệ thống sử dụng các nút **ESP32** để thu thập dữ liệu cảm biến và gửi lên nền tảng IoT **ThingsBoard CE** qua **MQTT (WSS/TLS)**. **Backend Spring Boot** (BFF) quản lý người dùng/nhà/phòng/thiết bị trong **PostgreSQL**, nhận luồng telemetry qua **Kafka**, đẩy realtime xuống app qua **WebSocket STOMP**, và chuyển lệnh điều khiển xuống thiết bị bằng **ThingsBoard two-way RPC**. Ứng dụng **Android viết bằng Kotlin/Jetpack Compose** cung cấp giao diện giám sát và điều khiển. **Node A sử dụng DHT11 có sẵn** để đo nhiệt độ/độ ẩm; đây là điều chỉnh thực tế so với phương án cảm biến ghi trong đề cương BT02.
 
 Điểm nhấn của đề tài là **tự động hóa cục bộ (edge rules)**: ESP32 có thể xử lý một số quy tắc ngay trên thiết bị để tiếp tục phản ứng với điều kiện cảm biến khi kết nối đến backend hoặc Internet bị gián đoạn.
 
@@ -39,9 +37,9 @@ Tài liệu định hướng chung: [Báo cáo BT02 – Đề cương thuyết m
 | Phục hồi kết nối | Tự kết nối lại **Wi-Fi/MQTT** sau khi Access Point hoặc broker hoạt động trở lại. |
 | Xác thực và hiển thị | Dự kiến xác thực thiết bị, kiểm soát truy cập và trực quan hóa dữ liệu trên ứng dụng. |
 
-## 4. Kiến trúc hệ thống dự kiến
+## 4. Kiến trúc hệ thống (đang chạy)
 
-Hệ thống gồm bốn lớp **thiết bị/edge – mạng/kết nối – nền tảng/middleware – ứng dụng**. Hai nút ESP32 được tách theo chức năng để firmware phát triển độc lập; chúng trao đổi dữ liệu qua MQTT broker, **không cần nối dây trực tiếp với nhau**.
+Hệ thống gồm bốn lớp **thiết bị/edge – mạng/kết nối – nền tảng/middleware – ứng dụng**. Hai nút ESP32 được tách theo chức năng để firmware phát triển độc lập; chúng chỉ nói chuyện với ThingsBoard, **không cần nối dây trực tiếp với nhau**.
 
 ```mermaid
 flowchart TB
@@ -52,20 +50,19 @@ flowchart TB
         SB["PIR · Home/Away"] --> B["ESP32 NODE B<br/>An ninh · Cửa<br/>AWAY · Edge rules"]
         B --> OB["Buzzer · Servo · LED"]
     end
-    subgraph N["2. KẾT NỐI"]
-        WIFI["Wi-Fi 2,4 GHz / LAN<br/>MQTT / TCP · JSON"]
-    end
-    subgraph P["3. NỀN TẢNG / MIDDLEWARE"]
-        MQ["Mosquitto MQTT Broker"] <--> API["Node.js / Express<br/>REST API · WebSocket"]
-        API <--> DB[("PostgreSQL")]
+    subgraph P["2-3. NỀN TẢNG / MIDDLEWARE (Docker Compose)"]
+        TB["ThingsBoard CE<br/>MQTT/WSS · RPC · OTA"] -->|"Rule Chain → Kafka"| KF["Apache Kafka"]
+        KF --> API["Spring Boot 4 BFF<br/>REST /smarthome/api/v1 · STOMP /smarthome/ws"]
+        API <--> DB[("PostgreSQL 17 + Flyway")]
+        API <--> RD[("Redis cache / nonce")]
+        API -->|"REST client: provision, attributes,<br/>timeseries, two-way RPC"| TB
     end
     subgraph U["4. ỨNG DỤNG"]
         APP["Android Kotlin<br/>Jetpack Compose · MVVM"]
     end
-    A <--> WIFI
-    B <--> WIFI
-    WIFI <-->|"MQTT"| MQ
-    API <-->|"REST / WebSocket"| APP
+    A <-->|"MQTT over WSS"| TB
+    B <-->|"MQTT over WSS"| TB
+    API <-->|"HTTPS REST + WSS STOMP (Cloudflare)"| APP
 ```
 
 **Phân chia phần cứng:**
@@ -75,25 +72,28 @@ flowchart TB
 | **Node A – Môi trường** | **DHT11 thật**, BH1750 thật / LDR mô phỏng; **DHT22 chỉ thay thế mô phỏng Wokwi** | LED, quạt mini 12V qua MOSFET D4184 | Bật/tắt đèn/quạt theo ngưỡng có hysteresis; Auto/Manual |
 | **Node B – An ninh** | PIR HC-SR501, công tắc Home/Away dự kiến *(đã bỏ reed switch)* | Buzzer, servo SG90, LED trạng thái | Cảnh báo khi PIR phát hiện chuyển động trong Away ngay cả khi broker không hoạt động |
 
-**Luồng chính:** ESP32 → MQTT → Node.js/PostgreSQL → ứng dụng để giám sát; ứng dụng → API → MQTT → ESP32 để điều khiển và nhận **trạng thái thực tế** sau thực thi. Khi mất broker/backend, quy tắc cục bộ của từng ESP32 vẫn hoạt động; thông báo từ xa có thể bị gián đoạn.
+**Luồng chính:**
+- **Giám sát:** ESP32 → ThingsBoard → Kafka → Spring Boot (lưu snapshot vào PostgreSQL + broadcast STOMP `/topic/homes/{homeId}/telemetry`) → Android.
+- **Điều khiển:** Android → `POST /smarthome/api/v1/devices/rpc/command` → Spring Boot kiểm tra quyền + `rpc-manifest` → ThingsBoard two-way RPC → ESP32 → phản hồi **trạng thái thực tế** về app.
+- Khi mất ThingsBoard/backend, quy tắc cục bộ của từng ESP32 vẫn hoạt động; thông báo từ xa có thể bị gián đoạn.
 
 **Phạm vi MVP:** Wi-Fi 2,4 GHz, router/AP trong nhà; không yêu cầu gateway Zigbee/Thread. Phân chia node, chân GPIO, vật tư và trạng thái thiết kế xem [**Kế hoạch phần cứng & firmware – Phạm Ngọc Hưng**](docs/PLAN_PHAN_CUNG_FIRMWARE.md).
 
-## 5. Công nghệ dự kiến
+## 5. Công nghệ đang sử dụng
 
 | Thành phần | Công nghệ / công cụ |
 | --- | --- |
 | Vi điều khiển | **2 ESP32 DevKit**: Node A môi trường, Node B an ninh |
-| Kết nối thiết bị | **Wi-Fi 2,4 GHz**, **MQTT/TCP**, payload **JSON** |
-| Firmware và mô phỏng | **PlatformIO (Arduino C++)**, **Wokwi**; Antigravity dùng để phát triển code (tùy tương thích extension) |
-| MQTT broker | **Eclipse Mosquitto** |
-| Backend | **Node.js**, **Express**, REST API, **WebSocket** |
-| Cơ sở dữ liệu | **PostgreSQL** |
-| Ứng dụng Android | **Kotlin**, **Jetpack Compose**, **MVVM**, Repository, Retrofit/OkHttp, WebSocket |
-| Triển khai | Dự kiến sử dụng **Docker Compose** cho các dịch vụ backend |
-| Bảo mật theo thiết kế | Phân quyền/JWT cho API, xác thực MQTT; cân nhắc **TLS/MQTTS** khi truy cập qua Internet, lưu bí mật ngoài mã nguồn |
+| Kết nối thiết bị | **Wi-Fi 2,4 GHz**, **MQTT over WSS/TLS** tới ThingsBoard, payload **JSON**; cấp phát thiết bị bằng **X.509 + chữ ký ECDSA** (qua Serial hoặc **BLE GATT**) |
+| Firmware và mô phỏng | **PlatformIO (Arduino C++)**, **Wokwi**; OTA qua **ThingsBoard Native OTA** |
+| Nền tảng IoT | **ThingsBoard CE** (device, telemetry, attributes, two-way RPC, OTA package) |
+| Backend | **Java 21 · Spring Boot 4.1** (Web, Security + JWT `jjwt`, Data JPA, Validation, WebSocket STOMP, Kafka, Data Redis, Actuator), **SpringDoc OpenAPI**, `thingsboard-ce-client 4.4.2`, **BouncyCastle** (PKI X.509) |
+| Dữ liệu & hàng đợi | **PostgreSQL** + **Flyway** migration, **Apache Kafka** (luồng telemetry/lifecycle/alert), **Redis** (cache rpc-schema, nonce provisioning) |
+| Ứng dụng Android | **Kotlin**, **Jetpack Compose (Material 3)**, **MVVM**, Repository, Retrofit/OkHttp, OkHttp WebSocket **STOMP 1.2**, CameraX + ML Kit (QR), BLE GATT |
+| Triển khai | **Docker Compose** (backend, ThingsBoard, Kafka, PostgreSQL, Redis), public qua **Cloudflare** `https://api.taika.id.vn` |
+| Bảo mật | JWT access + refresh token rotation, RBAC (`ROLE_ADMIN` / Chủ nhà `ADMIN` / Thành viên `MEMBER`), TLS 1.3, token thiết bị không lưu trong repo |
 
-Các thành phần trên được xác định trong đề cương, **không có nghĩa là toàn bộ đã được cài đặt hoặc tích hợp**.
+Bảng trên phản ánh mã nguồn thực tế trên `main` (firmware, Android) và nhánh `origin/smarthome-backend` (backend) tại thời điểm cập nhật.
 
 ## 6. Phần cứng và kinh phí
 
@@ -139,7 +139,7 @@ Các trường hợp kiểm thử được đề xuất trong báo cáo BT02:
 | Thành viên | Phụ trách | Sản phẩm dự kiến |
 | --- | --- | --- |
 | **Phạm Ngọc Hưng** | Firmware ESP32, phần cứng và tích hợp | Sơ đồ đấu nối, BOM, đọc cảm biến, điều khiển actuator, reconnect, edge rules, tích hợp và kiểm thử end-to-end |
-| **Khương Anh Tài** | Backend, cơ sở dữ liệu và triển khai | Mosquitto, Node.js/Express, REST API/WebSocket, thiết kế PostgreSQL, `docker-compose.yml` |
+| **Khương Anh Tài** | Backend, cơ sở dữ liệu và triển khai | Spring Boot BFF, ThingsBoard CE, Kafka, PostgreSQL/Flyway, Redis, WebSocket STOMP, RPC/OTA API, Docker Compose |
 | **Bùi Trung Hoàng** | Ứng dụng Android, kiểm thử và tài liệu | Kotlin/Jetpack Compose/MVVM; Dashboard, Control, History, Alarm; kế hoạch kiểm thử, video demo và báo cáo |
 
 ## 9. Tài liệu trong repository
@@ -147,23 +147,23 @@ Các trường hợp kiểm thử được đề xuất trong báo cáo BT02:
 ```text
 IoT/
 ├── README.md
-└── docs/
-    ├── Bao_cao_BT01_IoT_Lumi_Smart_Home.docx
-    ├── Bao_cao_BT02_IoT.docx
-    ├── PhamNgocHung.pdf
-    └── PLAN_PHAN_CUNG_FIRMWARE.md
+├── android/            # Ứng dụng Android Kotlin/Compose (vn.edu.hust.smarthome)
+├── backend/            # Spring Boot BFF (bản mới nhất nằm trên nhánh origin/smarthome-backend)
+├── firmware/           # PlatformIO: node-environment (Node A), node-security (Node B), shared libs
+├── contracts/          # Hợp đồng MQTT legacy + ThingsBoard
+└── docs/               # Đặc tả API, CSDL, use case, hướng dẫn PKI/BLE, tracker Android
 ```
 
+- [**Backend stack, luồng dữ liệu & RPC/SDUI (cho người mới)**](docs/BACKEND_STACK_AND_RPC_SDUI_GUIDE.md): giải thích công nghệ backend, các API đang dùng và cách Android điều khiển thiết bị.
+- [**Android implementation tracker**](docs/ANDROID_IMPLEMENTATION_TRACKER.md): tiến độ, bằng chứng kiểm thử của ứng dụng Android.
 - [**BT02 – Đề cương thuyết minh chi tiết đề tài**](docs/Bao_cao_BT02_IoT.docx): **nguồn gốc** của yêu cầu, kiến trúc chung, vật tư và phân công Nhóm 9.
-- [**Kế hoạch phần cứng & firmware ESP32 – Phạm Ngọc Hưng**](docs/PLAN_PHAN_CUNG_FIRMWARE.md): tài liệu triển khai **riêng mảng thiết bị**; có BOM mở rộng, hai node, pinout, Wokwi/PlatformIO, hợp đồng MQTT **đề xuất**, an toàn điện và quy trình kiểm thử.
+- [**Kế hoạch phần cứng & firmware ESP32**](docs/PLAN_PHAN_CUNG_FIRMWARE.md): BOM mở rộng, hai node, pinout, Wokwi/PlatformIO, an toàn điện và quy trình kiểm thử.
 - [BT01 – IoT Lumi Smart Home](docs/Bao_cao_BT01_IoT_Lumi_Smart_Home.docx): tài liệu tham khảo của nhóm.
 - [PhamNgocHung.pdf](docs/PhamNgocHung.pdf): tài liệu bổ sung có sẵn.
 
-**Hiện tại chưa có mã firmware/backend/Android trong repository.** Các thư mục mã nguồn mô tả trong file plan chỉ là cấu trúc **đề xuất** để Gemini/nhóm triển khai sau, không phải các thư mục đã tồn tại.
-
 ## 10. Hướng triển khai và kiểm chứng
 
-Kế hoạch phát triển chia thành các chặng: **(1)** nạp ESP32 và Serial Monitor; **(2)** hoàn thiện **DHT11 thật** và BH1750 cho Node A (Wokwi dùng DHT22/LDR thay thế); **(3)** kết nối Mosquitto/MQTT; **(4)** điều khiển LED/quạt và edge rules; **(5)** hoàn thiện Node B với PIR/buzzer/servo; **(6)** tích hợp backend–Android; **(7)** kiểm thử hệ thống và thu thập bằng chứng.
+Các chặng đã đi qua: **(1)** nạp ESP32 và Serial Monitor; **(2)** DHT11 thật và BH1750 cho Node A; **(3)** kết nối ThingsBoard qua MQTT/WSS; **(4)** điều khiển LED/quạt và edge rules; **(5)** Node B với PIR/buzzer/servo; **(6)** tích hợp backend–Android (REST, WebSocket, RPC); **(7)** kiểm thử hệ thống và thu thập bằng chứng (đang tiếp tục).
 
 Không đồng nhất **đã viết code**, **mô phỏng chạy** và **phần cứng thật đã nghiệm thu**. Theo BT02, dự kiến thử 20 lệnh điều khiển, 5 lần gián đoạn mạng, cảnh báo Away và hoạt động edge khi mất backend. Các ngưỡng độ trễ/chu kỳ truyền/reconnect và mục tiêu lưu trữ trong BT02 còn cần nhóm chốt; những con số trong file plan chỉ là đề xuất để thảo luận.
 

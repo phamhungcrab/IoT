@@ -64,6 +64,26 @@
         "color": "cyan",
         "label": "FAN_SIM (GPIO25)"
       }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_lamp",
+      "top": 200,
+      "left": -230,
+      "attrs": {
+        "color": "yellow",
+        "label": "LAMP_BTN (GPIO32)"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_fan",
+      "top": 260,
+      "left": -230,
+      "attrs": {
+        "color": "blue",
+        "label": "FAN_BTN (GPIO33)"
+      }
     }
   ],
   "connections": [
@@ -80,7 +100,11 @@
     [ "led_lamp:C", "esp:GND.1", "black", [ "h0" ] ],
     [ "esp:25", "r_fan:1", "blue", [ "h0" ] ],
     [ "r_fan:2", "led_fan:A", "blue", [ "h0" ] ],
-    [ "led_fan:C", "esp:GND.1", "black", [ "h0" ] ]
+    [ "led_fan:C", "esp:GND.1", "black", [ "h0" ] ],
+    [ "btn_lamp:1.r", "esp:32", "yellow", [ "h0" ] ],
+    [ "btn_lamp:2.r", "esp:GND.1", "black", [ "h0" ] ],
+    [ "btn_fan:1.r", "esp:33", "blue", [ "h0" ] ],
+    [ "btn_fan:2.r", "esp:GND.1", "black", [ "h0" ] ]
   ],
   "dependencies": {}
 }

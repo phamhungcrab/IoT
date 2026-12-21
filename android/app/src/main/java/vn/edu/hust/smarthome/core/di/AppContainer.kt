@@ -9,6 +9,7 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import vn.edu.hust.smarthome.BuildConfig
+import vn.edu.hust.smarthome.core.ble.BleProvisioningClient
 import vn.edu.hust.smarthome.core.config.AppEnvironment
 import vn.edu.hust.smarthome.data.local.EncryptedSessionTokenStore
 import vn.edu.hust.smarthome.data.local.EnvironmentPreferencesStore
@@ -23,20 +24,25 @@ import vn.edu.hust.smarthome.data.remote.auth.TokenAuthenticator
 import vn.edu.hust.smarthome.data.remote.interceptor.AuthHeaderInterceptor
 import vn.edu.hust.smarthome.data.remote.interceptor.DynamicBaseUrlInterceptor
 import vn.edu.hust.smarthome.data.remote.interceptor.RedactingLoggingInterceptor
+import vn.edu.hust.smarthome.data.remote.ws.SmartHomeStompClient
 import vn.edu.hust.smarthome.data.repository.AuthRepositoryImpl
 import vn.edu.hust.smarthome.data.repository.DeviceRepositoryImpl
 import vn.edu.hust.smarthome.data.repository.EnvironmentRepositoryImpl
 import vn.edu.hust.smarthome.data.repository.HomeRepositoryImpl
+import vn.edu.hust.smarthome.data.repository.RealtimeRepositoryImpl
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.DeviceRepository
 import vn.edu.hust.smarthome.domain.repository.EnvironmentRepository
 import vn.edu.hust.smarthome.domain.repository.HomeRepository
+import vn.edu.hust.smarthome.domain.repository.RealtimeRepository
 
 interface AppContainer {
     val authRepository: AuthRepository
     val deviceRepository: DeviceRepository
     val homeRepository: HomeRepository
     val environmentRepository: EnvironmentRepository
+    val realtimeRepository: RealtimeRepository
+    val bleProvisioningClient: BleProvisioningClient
 }
 
 class DefaultAppContainer(
@@ -62,12 +68,18 @@ class DefaultAppContainer(
 
     private lateinit var authRepoInternal: AuthRepositoryImpl
     private lateinit var deviceRepoInternal: DeviceRepositoryImpl
+    private lateinit var realtimeRepoInternal: RealtimeRepositoryImpl
+
+    override val bleProvisioningClient: BleProvisioningClient = BleProvisioningClient(context.applicationContext)
 
     override val environmentRepository: EnvironmentRepository = EnvironmentRepositoryImpl(
         store = environmentStore,
         defaultEnvironment = defaultEnvironment,
         healthHttpClient = healthClient,
         onOriginChanged = { _, _ ->
+            if (::realtimeRepoInternal.isInitialized) {
+                realtimeRepoInternal.disconnect()
+            }
             if (::deviceRepoInternal.isInitialized) {
                 deviceRepoInternal.clearSessionSamples()
             }
@@ -120,11 +132,36 @@ class DefaultAppContainer(
             }
         },
         onSessionExpired = { reason ->
+            if (::realtimeRepoInternal.isInitialized) {
+                realtimeRepoInternal.disconnect()
+            }
             if (::authRepoInternal.isInitialized) {
                 authRepoInternal.handleSessionExpired(reason)
             }
         }
     )
+
+    private val wsOkHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+
+    private val stompClient = SmartHomeStompClient(
+        okHttpClient = wsOkHttpClient,
+        wsUrlProvider = { environmentRepository.endpointSettings.value.wsUrl },
+        accessTokenProvider = { forceRefresh ->
+            tokenAuthenticator.getOrRefreshAccessToken(forceRefresh = forceRefresh)
+        },
+        isDebugLoggingEnabled = isDebugLoggingEnabled,
+        ioDispatcher = ioDispatcher
+    )
+
+    override val realtimeRepository: RealtimeRepository = RealtimeRepositoryImpl(
+        stompClient = stompClient,
+        ioDispatcher = ioDispatcher
+    ).also { realtimeRepoInternal = it }
 
     private val apiOkHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -138,6 +175,9 @@ class DefaultAppContainer(
             )
         )
         .addInterceptor(loggingInterceptor)
+        .addNetworkInterceptor(
+            vn.edu.hust.smarthome.data.remote.interceptor.NoReplayOnRequestTimeoutInterceptor()
+        )
         .authenticator(tokenAuthenticator)
         .build()
 
@@ -167,6 +207,9 @@ class DefaultAppContainer(
         tokenStore = tokenStore,
         activeOriginProvider = activeOriginProvider,
         onClearSessionArtifacts = {
+            if (::realtimeRepoInternal.isInitialized) {
+                realtimeRepoInternal.disconnect()
+            }
             if (::deviceRepoInternal.isInitialized) {
                 deviceRepoInternal.clearSessionSamples()
             }
