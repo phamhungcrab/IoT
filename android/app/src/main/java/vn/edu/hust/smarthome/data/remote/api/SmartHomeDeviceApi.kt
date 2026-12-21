@@ -35,10 +35,10 @@ import vn.edu.hust.smarthome.data.remote.dto.UpdateDeviceRequestDto
 interface SmartHomeDeviceApi {
     @GET("devices")
     suspend fun listDevices(
-        @Query("homeId") homeId: Long? = null,
-        @Query("roomId") roomId: Long? = null,
-        @Query("deviceType") deviceType: String? = null,
-        @Query("connectionStatus") connectionStatus: String? = null,
+        @Query("home_id") homeId: Long? = null,
+        @Query("room_id") roomId: Long? = null,
+        @Query("device_type") deviceType: String? = null,
+        @Query("connection_status") connectionStatus: String? = null,
         @Query("keyword") keyword: String? = null,
         @Query("page") page: Int = 0,
         @Query("size") size: Int = 20,
@@ -100,7 +100,7 @@ interface SmartHomeDeviceApi {
     /** RPC manifest + minimal SDUI resolved from the device's ThingsBoard OTA package. */
     @GET("devices/rpc/support")
     suspend fun getRpcSupport(
-        @Query("deviceId") deviceId: String
+        @Query("device_id") deviceId: String
     ): Response<ApiResponseDto<DeviceRpcSupportResponseDto>>
 
     /** Two-way ThingsBoard RPC validated server-side against `rpc_methods[].params_schema`. */

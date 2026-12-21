@@ -149,7 +149,7 @@ class HomeAndProvisioningRepositoryTest {
             assertFalse(preview.hasPendingRequest)
 
             val lookupReq = server.takeRequest()
-            assertEquals("HUST9999", lookupReq.requestUrl?.queryParameter("inviteCode"))
+            assertEquals("HUST9999", lookupReq.requestUrl?.queryParameter("invite_code"))
 
             val joinRes = repo.requestJoinByCode(inviteCode = "hust9999", message = "Em xin vào nhà ạ")
             assertTrue(joinRes is NetworkResult.Success)

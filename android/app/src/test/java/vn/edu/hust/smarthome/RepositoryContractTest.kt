@@ -128,10 +128,10 @@ class RepositoryContractTest {
             assertTrue(listResult is NetworkResult.Success)
 
             val recordedUrl = server.takeRequest().requestUrl!!
-            assertEquals("10", recordedUrl.queryParameter("homeId"))
-            assertEquals("3", recordedUrl.queryParameter("roomId"))
-            assertEquals("ENVIRONMENT", recordedUrl.queryParameter("deviceType"))
-            assertEquals("ONLINE", recordedUrl.queryParameter("connectionStatus"))
+            assertEquals("10", recordedUrl.queryParameter("home_id"))
+            assertEquals("3", recordedUrl.queryParameter("room_id"))
+            assertEquals("ENVIRONMENT", recordedUrl.queryParameter("device_type"))
+            assertEquals("ONLINE", recordedUrl.queryParameter("connection_status"))
             assertEquals("Node", recordedUrl.queryParameter("keyword"))
             assertEquals("1", recordedUrl.queryParameter("page"))
             assertEquals("15", recordedUrl.queryParameter("size"))

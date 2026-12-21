@@ -230,7 +230,7 @@ class RpcSduiManifestTest {
         assertTrue(support is NetworkResult.Success)
         val manifest = (support as NetworkResult.Success).data.manifest
         val req1 = server.takeRequest()
-        assertEquals("/smarthome/api/v1/devices/rpc/support?deviceId=dev-b", req1.path)
+        assertEquals("/smarthome/api/v1/devices/rpc/support?device_id=dev-b", req1.path)
 
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(

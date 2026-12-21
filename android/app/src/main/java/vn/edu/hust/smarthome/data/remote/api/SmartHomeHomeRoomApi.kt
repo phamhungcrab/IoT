@@ -30,7 +30,7 @@ interface SmartHomeHomeRoomApi {
     @GET("homes")
     suspend fun listHomes(
         @Query("keyword") keyword: String? = null,
-        @Query("adminUserId") adminUserId: Long? = null,
+        @Query("admin_user_id") adminUserId: Long? = null,
         @Query("page") page: Int = 0,
         @Query("size") size: Int = 20
     ): Response<ApiResponseDto<PageResponseDto<HomeResponseDto>>>
@@ -42,8 +42,8 @@ interface SmartHomeHomeRoomApi {
 
     @GET("homes/lookup")
     suspend fun lookupHome(
-        @Query("homeId") homeId: Long? = null,
-        @Query("inviteCode") inviteCode: String? = null
+        @Query("home_id") homeId: Long? = null,
+        @Query("invite_code") inviteCode: String? = null
     ): Response<ApiResponseDto<HomeLookupResponseDto>>
 
     @POST("homes/join-requests/by-code")
