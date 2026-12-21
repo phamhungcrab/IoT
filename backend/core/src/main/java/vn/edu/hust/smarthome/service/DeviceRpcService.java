@@ -68,6 +68,9 @@ public class DeviceRpcService {
         DeviceRpcSupportResponse support = resolveRpcSupport(device);
 
         RpcManifest manifest = RpcManifestParser.parse(support.rpcSchema());
+
+        log.info("Manifest file: {}", manifest.toString());
+
         RpcMethodSpec methodSpec = resolveMethodSpec(manifest, request.method());
 
         if (methodSpec.isInternal()) {
