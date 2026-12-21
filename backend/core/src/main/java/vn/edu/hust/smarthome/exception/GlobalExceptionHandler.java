@@ -78,9 +78,9 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.CONFLICT, ex.resolveLocalizedMessage());
     }
 
-    @ExceptionHandler(GatewayTimeoutException.class)
-    public ResponseEntity<ApiResponse<Void>> handleGatewayTimeout(GatewayTimeoutException ex) {
-        return buildError(HttpStatus.GATEWAY_TIMEOUT, ex.resolveLocalizedMessage());
+    @ExceptionHandler(RequestTimeoutException.class)
+    public ResponseEntity<ApiResponse<Void>> handleGatewayTimeout(RequestTimeoutException ex) {
+        return buildError(HttpStatus.REQUEST_TIMEOUT, ex.resolveLocalizedMessage());
     }
 
     @ExceptionHandler(ThingsboardApiException.class)
@@ -153,6 +153,6 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ApiResponse<Void>> buildError(HttpStatus status, String message) {
-        return ResponseEntity.status(status).body(ApiResponse.error(message, status));
+        return ResponseEntity.ok().body(ApiResponse.error(message, status));
     }
 }

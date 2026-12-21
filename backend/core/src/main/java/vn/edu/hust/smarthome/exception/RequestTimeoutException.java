@@ -4,10 +4,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import vn.edu.hust.smarthome.common.api.exception.LocalizedRuntimeException;
 
-@ResponseStatus(HttpStatus.GATEWAY_TIMEOUT)
-public class GatewayTimeoutException extends LocalizedRuntimeException {
+@ResponseStatus(HttpStatus.REQUEST_TIMEOUT)
+public class RequestTimeoutException extends LocalizedRuntimeException {
 
-    public GatewayTimeoutException(String messageOrKey, Object... args) {
+    public RequestTimeoutException(String messageOrKey, Object... args) {
         super(messageOrKey, args);
     }
 }
