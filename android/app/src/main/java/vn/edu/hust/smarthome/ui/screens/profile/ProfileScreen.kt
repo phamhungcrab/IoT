@@ -72,10 +72,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.edu.hust.smarthome.R
+import vn.edu.hust.smarthome.core.alert.IntrusionAlertCoordinator
 import vn.edu.hust.smarthome.domain.model.HomeRole
 import vn.edu.hust.smarthome.ui.components.CollapsibleServerSettingsCard
 import vn.edu.hust.smarthome.ui.components.ErrorStateCard
 import vn.edu.hust.smarthome.ui.components.HomeRoleBadge
+import vn.edu.hust.smarthome.ui.components.IntrusionAlertSettingsCard
 import vn.edu.hust.smarthome.ui.components.formatDateOnly
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
@@ -85,6 +87,7 @@ import vn.edu.hust.smarthome.ui.theme.tabularFigures
 @Composable
 fun ProfileScreen(
     viewModel: ProfileViewModel,
+    intrusionAlertCoordinator: IntrusionAlertCoordinator? = null,
     onOpenHomesAndRooms: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -292,6 +295,21 @@ fun ProfileScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // Intrusion Alert & Alarm Siren Opt-In Settings Card
+            if (intrusionAlertCoordinator != null) {
+                item(key = "intrusion_alert_settings_card") {
+                    val alertSettings by intrusionAlertCoordinator.settings.collectAsStateWithLifecycle()
+                    IntrusionAlertSettingsCard(
+                        settings = alertSettings,
+                        hasNotificationPermission = intrusionAlertCoordinator::hasSystemNotificationPermission,
+                        onSetAlertsEnabled = intrusionAlertCoordinator::setAlertsEnabled,
+                        onSetSirenEnabled = intrusionAlertCoordinator::setSirenEnabled,
+                        onSetVibrateEnabled = intrusionAlertCoordinator::setVibrateEnabled,
+                        onTestAlarm = intrusionAlertCoordinator::triggerTestAlarm
+                    )
                 }
             }
 

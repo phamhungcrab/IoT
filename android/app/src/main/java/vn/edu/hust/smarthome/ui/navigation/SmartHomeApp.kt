@@ -51,6 +51,8 @@ import androidx.navigation.navArgument
 import vn.edu.hust.smarthome.R
 import vn.edu.hust.smarthome.core.di.AppContainer
 import vn.edu.hust.smarthome.domain.model.SessionState
+import vn.edu.hust.smarthome.ui.components.ActiveIntrusionAlarmDialog
+import vn.edu.hust.smarthome.ui.components.IntrusionAlertOptInDialog
 import vn.edu.hust.smarthome.ui.screens.auth.AuthScreen
 import vn.edu.hust.smarthome.ui.screens.auth.AuthViewModel
 import vn.edu.hust.smarthome.ui.screens.dashboard.DashboardScreen
@@ -68,7 +70,11 @@ import vn.edu.hust.smarthome.ui.theme.SmartHomeTheme
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
 
 @Composable
-fun SmartHomeApp(appContainer: AppContainer) {
+fun SmartHomeApp(
+    appContainer: AppContainer,
+    pendingAlertDeviceId: String? = null,
+    onConsumePendingAlertDeviceId: () -> Unit = {}
+) {
     SmartHomeTheme {
         val sessionState by appContainer.authRepository.sessionState.collectAsStateWithLifecycle()
 
@@ -100,7 +106,9 @@ fun SmartHomeApp(appContainer: AppContainer) {
             is SessionState.Authenticated -> {
                 AuthenticatedResponsiveShell(
                     appContainer = appContainer,
-                    userKey = state.user.id
+                    userKey = state.user.id,
+                    pendingAlertDeviceId = pendingAlertDeviceId,
+                    onConsumePendingAlertDeviceId = onConsumePendingAlertDeviceId
                 )
             }
         }
@@ -155,7 +163,9 @@ private fun SessionInitializingSplash() {
 @Composable
 private fun AuthenticatedResponsiveShell(
     appContainer: AppContainer,
-    userKey: Long
+    userKey: Long,
+    pendingAlertDeviceId: String?,
+    onConsumePendingAlertDeviceId: () -> Unit
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -164,6 +174,21 @@ private fun AuthenticatedResponsiveShell(
     val isExpandedLayout = screenWidth >= SpacingTokens.AdaptiveBreakpoint
 
     val isSubRoute = currentDestination?.route == SmartHomeRoutes.DEVICE_DETAIL_PATTERN
+
+    val alertCoordinator = appContainer.intrusionAlertCoordinator
+    val alertSettings by alertCoordinator.settings.collectAsStateWithLifecycle()
+    val activeAlarm by alertCoordinator.activeAlarm.collectAsStateWithLifecycle()
+    val isSilencingDevice by alertCoordinator.isSilencingDevice.collectAsStateWithLifecycle()
+    val silenceFeedback by alertCoordinator.silenceFeedback.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pendingAlertDeviceId) {
+        val targetId = pendingAlertDeviceId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        alertCoordinator.dismissAlarm()
+        navController.navigate(SmartHomeRoutes.deviceDetailRoute(targetId)) {
+            launchSingleTop = true
+        }
+        onConsumePendingAlertDeviceId()
+    }
 
     fun navigateTopLevel(destination: TopLevelDestination) {
         navController.navigate(destination.navigateRoute) {
@@ -268,6 +293,29 @@ private fun AuthenticatedResponsiveShell(
                 )
             }
         }
+    }
+
+    if (!alertSettings.hasPromptedUser && activeAlarm == null) {
+        IntrusionAlertOptInDialog(
+            hasNotificationPermission = alertCoordinator::hasSystemNotificationPermission,
+            onAllow = { alertCoordinator.completeOptIn(true) },
+            onDefer = { alertCoordinator.completeOptIn(false) }
+        )
+    }
+
+    activeAlarm?.let { alarm ->
+        ActiveIntrusionAlarmDialog(
+            alarm = alarm,
+            isSilencingDevice = isSilencingDevice,
+            silenceFeedback = silenceFeedback,
+            onDismissPhoneAlarm = alertCoordinator::dismissAlarm,
+            onSilenceDeviceAlarm = alertCoordinator::silenceDeviceAlarm,
+            onOpenDevice = { targetDeviceId ->
+                navController.navigate(SmartHomeRoutes.deviceDetailRoute(targetDeviceId)) {
+                    launchSingleTop = true
+                }
+            }
+        )
     }
 }
 
@@ -397,6 +445,7 @@ private fun SmartHomeNavHost(
             )
             ProfileScreen(
                 viewModel = vm,
+                intrusionAlertCoordinator = appContainer.intrusionAlertCoordinator,
                 onOpenHomesAndRooms = {
                     openTopRoute(SmartHomeRoutes.HOMES_ROOMS)
                 }
