@@ -20,10 +20,9 @@ import vn.edu.hust.smarthome.domain.repository.RealtimeRepository
 /**
  * App-wide intrusion alert coordinator.
  *
- * Keeps WebSocket subscription alive for the active home across ALL tabs (Dashboard, Homes,
- * Devices, Profile, Device Detail) while authenticated, evaluates both `/alerts` and `/telemetry`
- * events via [IntrusionAlertDetector], and triggers system notifications + alarm siren + urgent
- * in-app modal only when the user has opted in (`settings.alertsEnabled`).
+ * Keeps WebSocket subscription alive for the active home across all screens while authenticated,
+ * listens to `/topic/homes/{homeId}/alerts` (`smarthome.security.alerts` via Kafka -> STOMP),
+ * and triggers system notifications + alarm siren + urgent modal when the user has opted in.
  */
 class IntrusionAlertCoordinator(
     private val authRepository: AuthRepository,
@@ -54,7 +53,7 @@ class IntrusionAlertCoordinator(
     init {
         notificationHelper.ensureChannelsCreated()
         observeSessionForHomeSubscription()
-        observeRealtimeStreams()
+        observeAlertStream()
     }
 
     fun hasSystemNotificationPermission(): Boolean = notificationHelper.hasNotificationPermission()
@@ -118,7 +117,6 @@ class IntrusionAlertCoordinator(
                             RpcCommandStatus.REJECTED -> "Thiết bị từ chối lệnh tắt còi."
                             else -> "Đã gửi lệnh tắt còi đến thiết bị."
                         }
-                        detector.clearDeviceState(deviceId)
                         _activeAlarm.value = null
                         _silenceFeedback.value = msg
                     }
@@ -186,7 +184,7 @@ class IntrusionAlertCoordinator(
         }
     }
 
-    private fun observeRealtimeStreams() {
+    private fun observeAlertStream() {
         scope.launch {
             realtimeRepository.alertEvents.collect { event ->
                 val activeHome = observedHomeId
@@ -194,26 +192,8 @@ class IntrusionAlertCoordinator(
                 if (!settings.value.alertsEnabled) return@collect
 
                 val canSilence = canCurrentUserSilenceDevice(event.homeId)
-                when (val decision = detector.evaluateAlertEvent(event, canSilence)) {
-                    is IntrusionDecision.Trigger -> fireAlarmOutputs(decision.alarm)
-                    is IntrusionDecision.Clear -> handleAlarmCleared(decision.deviceId)
-                    IntrusionDecision.Ignore -> Unit
-                }
-            }
-        }
-
-        scope.launch {
-            realtimeRepository.telemetryEvents.collect { event ->
-                val activeHome = observedHomeId
-                if (activeHome != null && event.homeId != activeHome) return@collect
-                if (!settings.value.alertsEnabled) return@collect
-
-                val canSilence = canCurrentUserSilenceDevice(event.homeId)
-                when (val decision = detector.evaluateTelemetryEvent(event, canSilence)) {
-                    is IntrusionDecision.Trigger -> fireAlarmOutputs(decision.alarm)
-                    is IntrusionDecision.Clear -> handleAlarmCleared(decision.deviceId)
-                    IntrusionDecision.Ignore -> Unit
-                }
+                val alarm = detector.evaluateAlertEvent(event, canSilence) ?: return@collect
+                fireAlarmOutputs(alarm)
             }
         }
     }
@@ -237,13 +217,6 @@ class IntrusionAlertCoordinator(
             alarm = alarm,
             inAppSirenActive = shouldPlaySiren
         )
-    }
-
-    private fun handleAlarmCleared(deviceId: String) {
-        val current = _activeAlarm.value ?: return
-        if (!current.isSimulatedTest && current.deviceId == deviceId) {
-            dismissAlarm()
-        }
     }
 
     private fun canCurrentUserSilenceDevice(homeId: Long): Boolean {
