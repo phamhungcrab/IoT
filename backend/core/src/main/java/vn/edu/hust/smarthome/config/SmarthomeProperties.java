@@ -67,7 +67,6 @@ public class SmarthomeProperties {
     public static class Fcm {
         private boolean enabled = false;
         private String credentialsPath = "";
-        private String credentialsBase64 = "";
         private long maxEventAgeMs = 300_000L;
         private long dedupWindowSeconds;
         private int ttlSeconds = 300;
