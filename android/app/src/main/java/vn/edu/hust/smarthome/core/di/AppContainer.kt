@@ -9,6 +9,11 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import vn.edu.hust.smarthome.BuildConfig
+import vn.edu.hust.smarthome.core.alert.IntrusionAlertCoordinator
+import vn.edu.hust.smarthome.core.alert.IntrusionAlertPreferencesStore
+import vn.edu.hust.smarthome.core.alert.IntrusionNotificationHelper
+import vn.edu.hust.smarthome.core.alert.IntrusionSirenPlayer
+import vn.edu.hust.smarthome.core.alert.SharedPrefsIntrusionAlertStore
 import vn.edu.hust.smarthome.core.ble.BleProvisioningClient
 import vn.edu.hust.smarthome.core.config.AppEnvironment
 import vn.edu.hust.smarthome.data.local.EncryptedSessionTokenStore
@@ -43,15 +48,19 @@ interface AppContainer {
     val environmentRepository: EnvironmentRepository
     val realtimeRepository: RealtimeRepository
     val bleProvisioningClient: BleProvisioningClient
+    val intrusionAlertCoordinator: IntrusionAlertCoordinator
 }
 
 class DefaultAppContainer(
     context: Context,
     environmentStore: EnvironmentPreferencesStore = SharedPrefsEnvironmentStore(context.applicationContext),
     tokenStore: SessionTokenStore = EncryptedSessionTokenStore(context.applicationContext),
+    intrusionAlertStore: IntrusionAlertPreferencesStore = SharedPrefsIntrusionAlertStore(context.applicationContext),
     isDebugLoggingEnabled: Boolean = BuildConfig.DEBUG,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AppContainer {
+
+    private val appContext: Context = context.applicationContext
 
     private val defaultEnvironment: AppEnvironment =
         AppEnvironment.entries.firstOrNull { it.name == BuildConfig.DEFAULT_ENVIRONMENT }
@@ -69,6 +78,7 @@ class DefaultAppContainer(
     private lateinit var authRepoInternal: AuthRepositoryImpl
     private lateinit var deviceRepoInternal: DeviceRepositoryImpl
     private lateinit var realtimeRepoInternal: RealtimeRepositoryImpl
+    private lateinit var intrusionCoordinatorInternal: IntrusionAlertCoordinator
 
     override val bleProvisioningClient: BleProvisioningClient = BleProvisioningClient(context.applicationContext)
 
@@ -77,6 +87,9 @@ class DefaultAppContainer(
         defaultEnvironment = defaultEnvironment,
         healthHttpClient = healthClient,
         onOriginChanged = { _, _ ->
+            if (::intrusionCoordinatorInternal.isInitialized) {
+                intrusionCoordinatorInternal.stopAllAndReset()
+            }
             if (::realtimeRepoInternal.isInitialized) {
                 realtimeRepoInternal.disconnect()
             }
@@ -207,6 +220,9 @@ class DefaultAppContainer(
         tokenStore = tokenStore,
         activeOriginProvider = activeOriginProvider,
         onClearSessionArtifacts = {
+            if (::intrusionCoordinatorInternal.isInitialized) {
+                intrusionCoordinatorInternal.stopAllAndReset()
+            }
             if (::realtimeRepoInternal.isInitialized) {
                 realtimeRepoInternal.disconnect()
             }
@@ -217,6 +233,16 @@ class DefaultAppContainer(
         ioDispatcher = ioDispatcher,
         userApi = userApi
     ).also { authRepoInternal = it }
+
+    override val intrusionAlertCoordinator: IntrusionAlertCoordinator = IntrusionAlertCoordinator(
+        authRepository = authRepository,
+        realtimeRepository = realtimeRepository,
+        deviceRepository = deviceRepository,
+        prefsStore = intrusionAlertStore,
+        sirenPlayer = IntrusionSirenPlayer(appContext),
+        notificationHelper = IntrusionNotificationHelper(appContext),
+        ioDispatcher = ioDispatcher
+    ).also { intrusionCoordinatorInternal = it }
 
     override val homeRepository: HomeRepository = HomeRepositoryImpl(
         homeRoomApi = homeRoomApi,
