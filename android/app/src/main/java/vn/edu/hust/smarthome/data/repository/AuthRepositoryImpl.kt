@@ -38,7 +38,8 @@ class AuthRepositoryImpl(
     private val activeOriginProvider: () -> String = { AppEnvironment.PRODUCTION.defaultOriginUrl },
     private val onClearSessionArtifacts: () -> Unit = {},
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val userApi: SmartHomeUserApi? = null
+    private val userApi: SmartHomeUserApi? = null,
+    private val fcmTokenProvider: () -> String? = { null }
 ) : AuthRepository {
 
     private val persistenceScope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -301,7 +302,8 @@ class AuthRepositoryImpl(
                 authApi.logout(
                     LogoutRequestDto(
                         refreshToken = refreshToken,
-                        logoutAll = logoutAll
+                        logoutAll = logoutAll,
+                        fcmToken = fcmTokenProvider()?.trim()?.takeIf { it.isNotEmpty() }
                     )
                 )
             }

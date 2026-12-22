@@ -302,8 +302,10 @@ fun ProfileScreen(
             if (intrusionAlertCoordinator != null) {
                 item(key = "intrusion_alert_settings_card") {
                     val alertSettings by intrusionAlertCoordinator.settings.collectAsStateWithLifecycle()
+                    val fcmSyncState by intrusionAlertCoordinator.fcmSyncState.collectAsStateWithLifecycle()
                     IntrusionAlertSettingsCard(
                         settings = alertSettings,
+                        fcmSyncState = fcmSyncState,
                         hasNotificationPermission = intrusionAlertCoordinator::hasSystemNotificationPermission,
                         onSetAlertsEnabled = intrusionAlertCoordinator::setAlertsEnabled,
                         onSetSirenEnabled = intrusionAlertCoordinator::setSirenEnabled,

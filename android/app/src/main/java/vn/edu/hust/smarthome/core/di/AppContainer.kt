@@ -18,11 +18,14 @@ import vn.edu.hust.smarthome.core.ble.BleProvisioningClient
 import vn.edu.hust.smarthome.core.config.AppEnvironment
 import vn.edu.hust.smarthome.data.local.EncryptedSessionTokenStore
 import vn.edu.hust.smarthome.data.local.EnvironmentPreferencesStore
+import vn.edu.hust.smarthome.data.local.FcmTokenLocalStore
 import vn.edu.hust.smarthome.data.local.SessionTokenStore
 import vn.edu.hust.smarthome.data.local.SharedPrefsEnvironmentStore
+import vn.edu.hust.smarthome.data.local.SharedPrefsFcmTokenStore
 import vn.edu.hust.smarthome.data.remote.SmartHomeJson
 import vn.edu.hust.smarthome.data.remote.api.SmartHomeAuthApi
 import vn.edu.hust.smarthome.data.remote.api.SmartHomeDeviceApi
+import vn.edu.hust.smarthome.data.remote.api.SmartHomeFcmApi
 import vn.edu.hust.smarthome.data.remote.api.SmartHomeHomeRoomApi
 import vn.edu.hust.smarthome.data.remote.api.SmartHomeUserApi
 import vn.edu.hust.smarthome.data.remote.auth.TokenAuthenticator
@@ -33,11 +36,13 @@ import vn.edu.hust.smarthome.data.remote.ws.SmartHomeStompClient
 import vn.edu.hust.smarthome.data.repository.AuthRepositoryImpl
 import vn.edu.hust.smarthome.data.repository.DeviceRepositoryImpl
 import vn.edu.hust.smarthome.data.repository.EnvironmentRepositoryImpl
+import vn.edu.hust.smarthome.data.repository.FcmRepositoryImpl
 import vn.edu.hust.smarthome.data.repository.HomeRepositoryImpl
 import vn.edu.hust.smarthome.data.repository.RealtimeRepositoryImpl
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.DeviceRepository
 import vn.edu.hust.smarthome.domain.repository.EnvironmentRepository
+import vn.edu.hust.smarthome.domain.repository.FcmRepository
 import vn.edu.hust.smarthome.domain.repository.HomeRepository
 import vn.edu.hust.smarthome.domain.repository.RealtimeRepository
 
@@ -47,6 +52,7 @@ interface AppContainer {
     val homeRepository: HomeRepository
     val environmentRepository: EnvironmentRepository
     val realtimeRepository: RealtimeRepository
+    val fcmRepository: FcmRepository
     val bleProvisioningClient: BleProvisioningClient
     val intrusionAlertCoordinator: IntrusionAlertCoordinator
 }
@@ -56,6 +62,7 @@ class DefaultAppContainer(
     environmentStore: EnvironmentPreferencesStore = SharedPrefsEnvironmentStore(context.applicationContext),
     tokenStore: SessionTokenStore = EncryptedSessionTokenStore(context.applicationContext),
     intrusionAlertStore: IntrusionAlertPreferencesStore = SharedPrefsIntrusionAlertStore(context.applicationContext),
+    fcmTokenStore: FcmTokenLocalStore = SharedPrefsFcmTokenStore(context.applicationContext),
     isDebugLoggingEnabled: Boolean = BuildConfig.DEBUG,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AppContainer {
@@ -204,6 +211,19 @@ class DefaultAppContainer(
     private val userApi: SmartHomeUserApi = apiRetrofit.create(SmartHomeUserApi::class.java)
     private val deviceApi: SmartHomeDeviceApi = apiRetrofit.create(SmartHomeDeviceApi::class.java)
     private val homeRoomApi: SmartHomeHomeRoomApi = apiRetrofit.create(SmartHomeHomeRoomApi::class.java)
+    private val fcmApi: SmartHomeFcmApi = apiRetrofit.create(SmartHomeFcmApi::class.java)
+
+    override val fcmRepository: FcmRepository = FcmRepositoryImpl(
+        fcmApi = fcmApi,
+        localStore = fcmTokenStore,
+        onUnauthorizedSession = { reason ->
+            if (::authRepoInternal.isInitialized) {
+                authRepoInternal.handleSessionExpired(reason)
+            }
+        },
+        tokenFetcher = FcmRepositoryImpl.createFirebaseTokenFetcher(appContext),
+        ioDispatcher = ioDispatcher
+    )
 
     override val deviceRepository: DeviceRepository = DeviceRepositoryImpl(
         deviceApi = deviceApi,
@@ -231,13 +251,16 @@ class DefaultAppContainer(
             }
         },
         ioDispatcher = ioDispatcher,
-        userApi = userApi
+        userApi = userApi,
+        fcmTokenProvider = { fcmRepository.currentCachedToken() }
     ).also { authRepoInternal = it }
 
     override val intrusionAlertCoordinator: IntrusionAlertCoordinator = IntrusionAlertCoordinator(
         authRepository = authRepository,
         realtimeRepository = realtimeRepository,
         deviceRepository = deviceRepository,
+        fcmRepository = fcmRepository,
+        activeOriginProvider = activeOriginProvider,
         prefsStore = intrusionAlertStore,
         sirenPlayer = IntrusionSirenPlayer(appContext),
         notificationHelper = IntrusionNotificationHelper(appContext),

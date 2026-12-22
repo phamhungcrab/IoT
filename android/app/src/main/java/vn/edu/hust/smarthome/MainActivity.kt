@@ -35,12 +35,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun extractAlertDeviceId(intent: Intent?) {
-        val deviceId = intent?.getStringExtra(IntrusionNotificationHelper.EXTRA_ALERT_DEVICE_ID)
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+        val deviceId = (
+            intent?.getStringExtra(IntrusionNotificationHelper.EXTRA_ALERT_DEVICE_ID)
+                ?: intent?.getStringExtra("device_id")
+            )?.trim()?.takeIf { it.isNotEmpty() }
         if (deviceId != null) {
             pendingAlertDeviceId = deviceId
-            intent.removeExtra(IntrusionNotificationHelper.EXTRA_ALERT_DEVICE_ID)
+            intent?.removeExtra(IntrusionNotificationHelper.EXTRA_ALERT_DEVICE_ID)
+            intent?.removeExtra("device_id")
         }
     }
 }

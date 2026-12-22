@@ -11,23 +11,30 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import vn.edu.hust.smarthome.core.result.NetworkResult
+import vn.edu.hust.smarthome.domain.model.LiveSecurityAlertEvent
 import vn.edu.hust.smarthome.domain.model.RpcCommandStatus
 import vn.edu.hust.smarthome.domain.model.SessionState
 import vn.edu.hust.smarthome.domain.repository.AuthRepository
 import vn.edu.hust.smarthome.domain.repository.DeviceRepository
+import vn.edu.hust.smarthome.domain.repository.FcmPushSyncState
+import vn.edu.hust.smarthome.domain.repository.FcmRepository
 import vn.edu.hust.smarthome.domain.repository.RealtimeRepository
 
 /**
- * App-wide intrusion alert coordinator.
+ * App-wide intrusion & background FCM alert coordinator.
  *
- * Keeps WebSocket subscription alive for the active home across all screens while authenticated,
- * listens to `/topic/homes/{homeId}/alerts` (`smarthome.security.alerts` via Kafka -> STOMP),
- * and triggers system notifications + alarm siren + urgent modal when the user has opted in.
+ * - Keeps WebSocket subscription alive for `/topic/homes/{homeId}/alerts` across all screens.
+ * - Registers/unregisters the device's FCM token with Backend (`FcmTokenController`) in sync
+ *   with user opt-in settings (`settings.alertsEnabled`) so critical alerts arrive even when
+ *   the app is minimized or swiped closed.
+ * - Deduplicates simultaneous WebSocket + FCM events via [IntrusionAlertDetector].
  */
 class IntrusionAlertCoordinator(
     private val authRepository: AuthRepository,
     private val realtimeRepository: RealtimeRepository,
     private val deviceRepository: DeviceRepository,
+    private val fcmRepository: FcmRepository,
+    private val activeOriginProvider: () -> String,
     private val prefsStore: IntrusionAlertPreferencesStore,
     private val sirenPlayer: IntrusionSirenPlayer,
     private val notificationHelper: IntrusionNotificationHelper,
@@ -37,6 +44,7 @@ class IntrusionAlertCoordinator(
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     val settings: StateFlow<IntrusionAlertSettings> = prefsStore.settings
+    val fcmSyncState: StateFlow<FcmPushSyncState> = fcmRepository.syncState
 
     private val _activeAlarm = MutableStateFlow<ActiveIntrusionAlarm?>(null)
     val activeAlarm: StateFlow<ActiveIntrusionAlarm?> = _activeAlarm.asStateFlow()
@@ -52,7 +60,7 @@ class IntrusionAlertCoordinator(
 
     init {
         notificationHelper.ensureChannelsCreated()
-        observeSessionForHomeSubscription()
+        observeSessionForHomeAndPush()
         observeAlertStream()
     }
 
@@ -60,8 +68,11 @@ class IntrusionAlertCoordinator(
 
     fun setAlertsEnabled(enabled: Boolean) {
         prefsStore.setAlertsEnabled(enabled)
-        if (!enabled) {
+        if (enabled) {
+            syncFcmTokenWithBackend(force = true)
+        } else {
             dismissAlarm()
+            unregisterFcmTokenFromBackend()
         }
     }
 
@@ -78,9 +89,40 @@ class IntrusionAlertCoordinator(
 
     fun completeOptIn(enabled: Boolean) {
         prefsStore.completeOptIn(enabled)
-        if (!enabled) {
+        if (enabled) {
+            syncFcmTokenWithBackend(force = true)
+        } else {
             dismissAlarm()
+            unregisterFcmTokenFromBackend()
         }
+    }
+
+    fun onFcmTokenRefreshed(newToken: String) {
+        scope.launch {
+            val session = authRepository.sessionState.value as? SessionState.Authenticated
+            fcmRepository.handleTokenRefreshed(
+                newToken = newToken,
+                userId = session?.user?.id,
+                activeOriginUrl = activeOriginProvider(),
+                shouldRegisterWithBackend = session != null && settings.value.alertsEnabled
+            )
+        }
+    }
+
+    fun onFcmAlertReceived(incoming: FcmIncomingAlert) {
+        if (incoming.isCleared) {
+            val current = _activeAlarm.value
+            if (current != null && !current.isSimulatedTest &&
+                (incoming.event.deviceId == null || current.deviceId == incoming.event.deviceId)
+            ) {
+                dismissAlarm()
+            } else {
+                notificationHelper.cancelIntrusionNotification()
+            }
+            return
+        }
+        if (!settings.value.alertsEnabled) return
+        handleIncomingAlertEvent(incoming.event)
     }
 
     fun dismissAlarm() {
@@ -154,10 +196,11 @@ class IntrusionAlertCoordinator(
         homeSubscriptionJob = null
         observedHomeId = null
         detector.reset()
+        fcmRepository.resetSyncState()
         dismissAlarm()
     }
 
-    private fun observeSessionForHomeSubscription() {
+    private fun observeSessionForHomeAndPush() {
         scope.launch {
             authRepository.sessionState.collect { session ->
                 when (session) {
@@ -173,6 +216,9 @@ class IntrusionAlertCoordinator(
                                     realtimeRepository.observeHome(targetHome).collect {}
                                 }
                             }
+                        }
+                        if (settings.value.alertsEnabled) {
+                            syncFcmTokenWithBackend(force = false)
                         }
                     }
                     is SessionState.Unauthenticated -> {
@@ -190,11 +236,44 @@ class IntrusionAlertCoordinator(
                 val activeHome = observedHomeId
                 if (activeHome != null && event.homeId != activeHome) return@collect
                 if (!settings.value.alertsEnabled) return@collect
-
-                val canSilence = canCurrentUserSilenceDevice(event.homeId)
-                val alarm = detector.evaluateAlertEvent(event, canSilence) ?: return@collect
-                fireAlarmOutputs(alarm)
+                handleIncomingAlertEvent(event)
             }
+        }
+    }
+
+    private fun handleIncomingAlertEvent(event: LiveSecurityAlertEvent) {
+        val canSilence = canCurrentUserSilenceDevice(event.homeId)
+        when (val outcome = detector.classifyAlertEvent(event, canSilence)) {
+            is AlertEvaluationOutcome.UrgentAlarm -> fireAlarmOutputs(outcome.alarm)
+            is AlertEvaluationOutcome.AdvisoryNotification -> {
+                notificationHelper.showAdvisoryNotification(
+                    title = outcome.title,
+                    message = outcome.message,
+                    deviceId = outcome.deviceId
+                )
+            }
+            AlertEvaluationOutcome.Ignore -> Unit
+        }
+    }
+
+    private fun syncFcmTokenWithBackend(force: Boolean) {
+        val session = authRepository.sessionState.value as? SessionState.Authenticated ?: return
+        scope.launch {
+            fcmRepository.registerCurrentToken(
+                userId = session.user.id,
+                activeOriginUrl = activeOriginProvider(),
+                force = force
+            )
+        }
+    }
+
+    private fun unregisterFcmTokenFromBackend() {
+        if (authRepository.sessionState.value !is SessionState.Authenticated) {
+            fcmRepository.resetSyncState()
+            return
+        }
+        scope.launch {
+            fcmRepository.unregisterCurrentToken()
         }
     }
 
