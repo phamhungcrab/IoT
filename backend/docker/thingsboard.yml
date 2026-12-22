@@ -37,8 +37,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://tb-postgres:5432/thingsboard
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: postgres
-      DEFAULT_INACTIVITY_TIMEOUT: 30
-      DEFAULT_STATE_CHECK_INTERVAL: 10
+      DEFAULT_INACTIVITY_TIMEOUT: 300
+      DEFAULT_STATE_CHECK_INTERVAL: 30
       TZ: Asia/Ho_Chi_Minh
       JAVA_OPTS: "-Duser.timezone=Asia/Ho_Chi_Minh"
     volumes:
