@@ -13,6 +13,39 @@ namespace node_env {
 
 namespace {
 
+bool extractBoolParam(JsonVariantConst params, bool* out_value) {
+    if (out_value == nullptr) {
+        return false;
+    }
+    if (params.is<bool>()) {
+        *out_value = params.as<bool>();
+        return true;
+    }
+    if (params.is<int>()) {
+        *out_value = (params.as<int>() > 0);
+        return true;
+    }
+    if (params.is<JsonObjectConst>()) {
+        if (params["enabled"].is<bool>()) {
+            *out_value = params["enabled"].as<bool>();
+            return true;
+        }
+        if (params["state"].is<bool>()) {
+            *out_value = params["state"].as<bool>();
+            return true;
+        }
+        if (params["enabled"].is<int>()) {
+            *out_value = (params["enabled"].as<int>() > 0);
+            return true;
+        }
+        if (params["state"].is<int>()) {
+            *out_value = (params["state"].as<int>() > 0);
+            return true;
+        }
+    }
+    return false;
+}
+
 void extractFloatField(JsonObjectConst obj, const char* key, bool* has_field, float* out_value) {
     JsonVariantConst val = obj[key];
     if (val.is<float>() || val.is<double>() || val.is<int>()) {
@@ -511,43 +544,38 @@ void ThingsBoardClient::handleRpcRequest(const char* request_id,
     }
 
     bool applied = false;
+    bool handled_query = false;
     const char* apply_reason = "none";
     if (strcmp(method, "setLamp") == 0) {
         bool target_state = false;
-        if (doc["params"].is<bool>()) {
-            target_state = doc["params"].as<bool>();
-        } else if (doc["params"]["enabled"].is<bool>()) {
-            target_state = doc["params"]["enabled"].as<bool>();
-        } else if (doc["params"]["state"].is<bool>()) {
-            target_state = doc["params"]["state"].as<bool>();
-        } else if (doc["params"].is<int>()) {
-            target_state = (doc["params"].as<int>() > 0);
+        if (extractBoolParam(params, &target_state)) {
+            CommandResult res = automation_ptr_->setLampManual(target_state);
+            applied = (res.status == CommandStatus::APPLIED);
+            apply_reason = AutomationController::rejectReasonToString(res.reason);
+        } else {
+            apply_reason = "invalid_value";
         }
-        CommandResult res = automation_ptr_->setLampManual(target_state);
-        applied = (res.status == CommandStatus::APPLIED);
-        apply_reason = AutomationController::rejectReasonToString(res.reason);
     } else if (strcmp(method, "setFan") == 0) {
         bool target_state = false;
-        if (doc["params"].is<bool>()) {
-            target_state = doc["params"].as<bool>();
-        } else if (doc["params"]["enabled"].is<bool>()) {
-            target_state = doc["params"]["enabled"].as<bool>();
-        } else if (doc["params"]["state"].is<bool>()) {
-            target_state = doc["params"]["state"].as<bool>();
-        } else if (doc["params"].is<int>()) {
-            target_state = (doc["params"].as<int>() > 0);
+        if (extractBoolParam(params, &target_state)) {
+            CommandResult res = automation_ptr_->setFanManual(target_state);
+            applied = (res.status == CommandStatus::APPLIED);
+            apply_reason = AutomationController::rejectReasonToString(res.reason);
+        } else {
+            apply_reason = "invalid_value";
         }
-        CommandResult res = automation_ptr_->setFanManual(target_state);
-        applied = (res.status == CommandStatus::APPLIED);
-        apply_reason = AutomationController::rejectReasonToString(res.reason);
     } else if (strcmp(method, "setValue") == 0) {
-        // Default ThingsBoard switch widget often invokes setValue with true/false.
-        // Map to controlling lamp by default.
-        bool target_state = doc["params"].as<bool>();
-        CommandResult res = automation_ptr_->setLampManual(target_state);
-        applied = (res.status == CommandStatus::APPLIED);
-        apply_reason = AutomationController::rejectReasonToString(res.reason);
-        Serial.println(F("[tb_rpc] setValue mapped to setLamp"));
+        // Default ThingsBoard switch widget often invokes setValue with true/false,
+        // while manifest alias clients may send {"enabled": true/false}.
+        bool target_state = false;
+        if (extractBoolParam(params, &target_state)) {
+            CommandResult res = automation_ptr_->setLampManual(target_state);
+            applied = (res.status == CommandStatus::APPLIED);
+            apply_reason = AutomationController::rejectReasonToString(res.reason);
+            Serial.println(F("[tb_rpc] setValue mapped to setLamp"));
+        } else {
+            apply_reason = "invalid_value";
+        }
     } else if (strcmp(method, "setMode") == 0) {
         const char* mode_str = doc["params"].is<const char*>()
                                    ? doc["params"].as<const char*>()
@@ -576,6 +604,7 @@ void ThingsBoardClient::handleRpcRequest(const char* request_id,
         }
     } else if (strcmp(method, "getState") == 0 || strcmp(method, "getTelemetry") == 0) {
         applied = true;
+        handled_query = true;
     } else {
         apply_reason = "unknown_method";
         Serial.print(F("[tb_rpc] unknown method: "));
@@ -586,6 +615,9 @@ void ThingsBoardClient::handleRpcRequest(const char* request_id,
         ++stats_.rpc_applied_count;
         if (has_guard_envelope && guarded_command_id != nullptr) {
             command_guard_.recordProcessed(guarded_command_id);
+        }
+        if (!handled_query) {
+            rpc_state_dirty_ = true;
         }
     }
 
@@ -759,17 +791,24 @@ void ThingsBoardClient::resolveOtaHttpTarget(char* out_host,
                                              size_t out_host_size,
                                              uint16_t* out_port,
                                              bool* out_use_tls) const {
-    if (out_host != nullptr && out_host_size > 0U) {
-        if (thingsboard_config::kHttpServer[0] != '\0') {
-            strncpy(out_host, thingsboard_config::kHttpServer, out_host_size - 1U);
-            out_host[out_host_size - 1U] = '\0';
-        } else {
-            ota_core::deriveHttpHostFromMqttHost(resolved_endpoint_.host, out_host, out_host_size);
-        }
+    const bool host_overridden = (strcmp(resolved_endpoint_.host, thingsboard_config::kServer) != 0);
+    char host_buf[tb_auth::RuntimeNetworkConfig::kMaxMqttHostLen + 1]{};
+    if (thingsboard_config::kHttpServer[0] != '\0' && !host_overridden) {
+        strncpy(host_buf, thingsboard_config::kHttpServer, sizeof(host_buf) - 1U);
+        host_buf[sizeof(host_buf) - 1U] = '\0';
+    } else {
+        ota_core::deriveHttpHostFromMqttHost(resolved_endpoint_.host, host_buf, sizeof(host_buf));
     }
 
-    const bool is_tb_cloud = (out_host != nullptr && strcmp(out_host, "thingsboard.cloud") == 0);
-    const uint16_t port = is_tb_cloud ? 443U : thingsboard_config::kHttpPort;
+    if (out_host != nullptr && out_host_size > 0U) {
+        strncpy(out_host, host_buf, out_host_size - 1U);
+        out_host[out_host_size - 1U] = '\0';
+    }
+
+    const bool is_tb_cloud = (strcmp(host_buf, "thingsboard.cloud") == 0);
+    const uint16_t default_port =
+        host_overridden ? (resolved_endpoint_.use_tls ? 443U : 8080U) : thingsboard_config::kHttpPort;
+    const uint16_t port = is_tb_cloud ? 443U : default_port;
     bool use_tls = is_tb_cloud ? true : ((port == 443U) || resolved_endpoint_.use_tls);
     if (pending_ota_meta_.has_fw_url && pending_ota_meta_.fw_url[0] != '\0') {
         use_tls = (strncmp(pending_ota_meta_.fw_url, "https://", 8) == 0);
@@ -866,9 +905,14 @@ bool ThingsBoardClient::sendTelemetry(uint32_t now_ms,
     if (telemetry.temp_hum_valid) {
         doc["temperature_c"] = serialized(String(telemetry.temperature_c, 1));
         doc["humidity_pct"] = serialized(String(telemetry.humidity_pct, 1));
+    } else {
+        doc["temperature_c"] = nullptr;
+        doc["humidity_pct"] = nullptr;
     }
     if (telemetry.light_valid) {
         doc["light_lux"] = serialized(String(telemetry.light_lux, 1));
+    } else {
+        doc["light_lux"] = nullptr;
     }
     doc["lamp_on"] = auto_state.lamp_on;
     doc["fan_on"] = auto_state.fan_on;
@@ -876,7 +920,7 @@ bool ThingsBoardClient::sendTelemetry(uint32_t now_ms,
     doc["sensor_health"] = AutomationController::healthToString(auto_state.sensor_health);
     doc["uptime_ms"] = now_ms;
 
-    char buf[256];
+    char buf[320];
     serializeJson(doc, buf, sizeof(buf));
     if (!mqtt_transport_.publishStr(thingsboard_config::kTopicTelemetry, buf, 1, false)) {
         Serial.println(F("[tb_mqtt] live telemetry publish failed; buffering"));
@@ -935,9 +979,14 @@ void ThingsBoardClient::drainOneOfflineTelemetry(uint32_t now_ms) {
     if (item.temp_hum_valid) {
         values["temperature_c"] = serialized(String(item.temperature_c, 1));
         values["humidity_pct"] = serialized(String(item.humidity_pct, 1));
+    } else {
+        values["temperature_c"] = nullptr;
+        values["humidity_pct"] = nullptr;
     }
     if (item.light_valid) {
         values["light_lux"] = serialized(String(item.light_lux, 1));
+    } else {
+        values["light_lux"] = nullptr;
     }
     values["lamp_on"] = item.lamp_on;
     values["fan_on"] = item.fan_on;
@@ -947,7 +996,7 @@ void ThingsBoardClient::drainOneOfflineTelemetry(uint32_t now_ms) {
     values["uptime_ms"] = item.uptime_ms;
     values["buffered"] = true;
 
-    char buf[384];
+    char buf[448];
     const size_t len = serializeJson(doc, buf, sizeof(buf));
     if (len > 0U && mqtt_transport_.publish(thingsboard_config::kTopicTelemetry, buf, len, 1, false)) {
         offline_queue_.pop();
@@ -987,9 +1036,10 @@ void ThingsBoardClient::tick(uint32_t now_ms,
             was_connected_ = false;
         }
         provision_mgr_.onNetworkDisconnected(now_ms);
-        if (should_sample) {
+        if (should_sample || rpc_state_dirty_) {
             enqueueOfflineTelemetry(now_ms, automation.state(), telemetry);
             last_telemetry_ms_ = now_ms;
+            rpc_state_dirty_ = false;
         }
         return;
     }
@@ -1037,9 +1087,10 @@ void ThingsBoardClient::tick(uint32_t now_ms,
     processMqttEvents();
 
     if (!mqtt_transport_.isConnected()) {
-        if (should_sample) {
+        if (should_sample || rpc_state_dirty_) {
             enqueueOfflineTelemetry(now_ms, automation.state(), telemetry);
             last_telemetry_ms_ = now_ms;
+            rpc_state_dirty_ = false;
         }
         return;
     }
@@ -1072,11 +1123,12 @@ void ThingsBoardClient::tick(uint32_t now_ms,
         }
     }
 
-    if (should_sample) {
+    if (should_sample || rpc_state_dirty_) {
         if (!sendTelemetry(now_ms, automation.state(), telemetry)) {
             enqueueOfflineTelemetry(now_ms, automation.state(), telemetry);
         }
         last_telemetry_ms_ = now_ms;
+        rpc_state_dirty_ = false;
     } else if (!offline_queue_.empty() && backfill_pacer_.canAttemptDrain(now_ms)) {
         drainOneOfflineTelemetry(now_ms);
     }

@@ -106,6 +106,7 @@ private:
     bool sntp_timeout_logged_ = false;
     bool sntp_synced_logged_ = false;
     uint32_t sntp_start_ms_ = 0UL;
+    bool rpc_state_dirty_ = false;
     uint32_t last_telemetry_ms_ = 0UL;
     ThingsBoardStats stats_{};
 

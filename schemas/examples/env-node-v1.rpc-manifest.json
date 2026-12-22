@@ -1,0 +1,396 @@
+{
+  "$schema": "../rpc-manifest.schema.json",
+  "schema_version": "1.0",
+  "identity": {
+    "model_code": "ENV_NODE_V1",
+    "device_type": "ENVIRONMENT",
+    "firmware_title": "smarthome-node-a",
+    "firmware_version": "1.2.0",
+    "hardware_constraints": {
+      "chip": "ESP32",
+      "max_mqtt_packet_bytes": 1024,
+      "supports_tls": true
+    }
+  },
+  "ota_policy": {
+    "mode": "THINGSBOARD_NATIVE",
+    "checksum_algorithm": "SHA256",
+    "reported_title_attr": "current_fw_title",
+    "reported_version_attr": "current_fw_version",
+    "state_key": "fw_state",
+    "error_key": "fw_error"
+  },
+  "data_sources": {
+    "telemetry": {
+      "temperature_c": {
+        "type": "float",
+        "unit": "°C",
+        "precision": 1,
+        "nullable": true,
+        "min": -50.0,
+        "max": 125.0,
+        "description": "Nhiệt độ phòng (°C). Trả null khi cảm biến DHT lỗi hoặc stale."
+      },
+      "humidity_pct": {
+        "type": "float",
+        "unit": "%",
+        "precision": 1,
+        "nullable": true,
+        "min": 0.0,
+        "max": 100.0,
+        "description": "Độ ẩm không khí (%). Trả null khi cảm biến DHT lỗi hoặc stale."
+      },
+      "light_lux": {
+        "type": "float",
+        "unit": "lux",
+        "precision": 1,
+        "nullable": true,
+        "min": 0.0,
+        "max": 150000.0,
+        "description": "Cường độ ánh sáng (lux) từ BH1750 (real) hoặc LDR quy đổi (sim). Trả null khi cảm biến lỗi."
+      },
+      "mode": {
+        "type": "enum",
+        "nullable": false,
+        "enum_values": ["AUTO", "MANUAL"],
+        "description": "Chế độ vận hành hiện tại."
+      },
+      "lamp_on": {
+        "type": "bool",
+        "nullable": false,
+        "description": "Trạng thái đèn chiếu sáng."
+      },
+      "fan_on": {
+        "type": "bool",
+        "nullable": false,
+        "description": "Trạng thái quạt (bật/tắt qua MOSFET D4184 hoặc LED mô phỏng)."
+      },
+      "sensor_health": {
+        "type": "enum",
+        "nullable": false,
+        "enum_values": ["uninitialized", "ok", "degraded", "fault"],
+        "description": "Tình trạng hoạt động cảm biến."
+      },
+      "uptime_ms": {
+        "type": "int",
+        "unit": "ms",
+        "nullable": false,
+        "min": 0,
+        "description": "Thời gian hoạt động từ lúc khởi động (ms)."
+      }
+    },
+    "attributes": {
+      "client": {
+        "node_id": { "type": "string" },
+        "role": { "type": "string" },
+        "env": { "type": "string" },
+        "firmware_version": { "type": "string" },
+        "current_fw_title": { "type": "string" },
+        "current_fw_version": { "type": "string" },
+        "light_on_lux": { "type": "float", "unit": "lux" },
+        "light_off_lux": { "type": "float", "unit": "lux" },
+        "fan_off_temp_c": { "type": "float", "unit": "°C" },
+        "fan_on_temp_c": { "type": "float", "unit": "°C" },
+        "thresholds_sync_status": { "type": "string" }
+      },
+      "shared": {
+        "light_on_lux": { "type": "float", "unit": "lux" },
+        "light_off_lux": { "type": "float", "unit": "lux" },
+        "fan_off_temp_c": { "type": "float", "unit": "°C" },
+        "fan_on_temp_c": { "type": "float", "unit": "°C" }
+      }
+    }
+  },
+  "rpc_methods": [
+    {
+      "method": "setMode",
+      "visibility": "public",
+      "direction": "two_way",
+      "min_role": "MEMBER",
+      "timeout_ms": 1800,
+      "description": "Chuyển đổi chế độ AUTO hoặc MANUAL.",
+      "params_schema": {
+        "type": "object",
+        "required": ["mode"],
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["AUTO", "MANUAL"],
+            "description": "Chế độ mong muốn."
+          }
+        }
+      },
+      "response_schema": {
+        "success_field": "success",
+        "reason_field": "reason",
+        "reported_fields": ["mode", "lamp_on", "fan_on"]
+      },
+      "side_effects": {
+        "updates_telemetry": ["mode"]
+      }
+    },
+    {
+      "method": "setLamp",
+      "aliases": ["setValue"],
+      "visibility": "public",
+      "direction": "two_way",
+      "min_role": "MEMBER",
+      "timeout_ms": 1800,
+      "description": "Bật hoặc tắt đèn thủ công (tự chuyển mode sang MANUAL).",
+      "params_schema": {
+        "type": "object",
+        "required": ["enabled"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "true để bật đèn, false để tắt đèn."
+          }
+        }
+      },
+      "response_schema": {
+        "success_field": "success",
+        "reason_field": "reason",
+        "reported_fields": ["mode", "lamp_on", "fan_on"]
+      },
+      "side_effects": {
+        "implies_telemetry": { "mode": "MANUAL" },
+        "updates_telemetry": ["lamp_on", "mode"]
+      }
+    },
+    {
+      "method": "setFan",
+      "visibility": "public",
+      "direction": "two_way",
+      "min_role": "MEMBER",
+      "timeout_ms": 1800,
+      "description": "Bật hoặc tắt quạt thủ công (tự chuyển mode sang MANUAL).",
+      "params_schema": {
+        "type": "object",
+        "required": ["enabled"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "true để bật quạt, false để tắt quạt."
+          }
+        }
+      },
+      "response_schema": {
+        "success_field": "success",
+        "reason_field": "reason",
+        "reported_fields": ["mode", "lamp_on", "fan_on"]
+      },
+      "side_effects": {
+        "implies_telemetry": { "mode": "MANUAL" },
+        "updates_telemetry": ["fan_on", "mode"]
+      }
+    },
+    {
+      "method": "setThresholds",
+      "visibility": "public",
+      "direction": "two_way",
+      "min_role": "ADMIN",
+      "timeout_ms": 1800,
+      "description": "Cập nhật ngưỡng tự động hóa hysteresis cho đèn và quạt.",
+      "params_schema": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "light_on_lux": { "type": "number", "minimum": 0.0, "maximum": 150000.0 },
+          "light_off_lux": { "type": "number", "minimum": 0.0, "maximum": 150000.0 },
+          "fan_off_temp_c": { "type": "number", "minimum": -50.0, "maximum": 125.0 },
+          "fan_on_temp_c": { "type": "number", "minimum": -50.0, "maximum": 125.0 }
+        }
+      },
+      "cross_field_rules": [
+        {
+          "rule_id": "light_hysteresis",
+          "left_field": "light_on_lux",
+          "op": "lt",
+          "right_field": "light_off_lux",
+          "message": "Ngưỡng bật đèn (light_on_lux) phải nhỏ hơn ngưỡng tắt đèn (light_off_lux)"
+        },
+        {
+          "rule_id": "fan_hysteresis",
+          "left_field": "fan_off_temp_c",
+          "op": "lt",
+          "right_field": "fan_on_temp_c",
+          "message": "Ngưỡng tắt quạt (fan_off_temp_c) phải nhỏ hơn ngưỡng bật quạt (fan_on_temp_c)"
+        }
+      ],
+      "response_schema": {
+        "success_field": "success",
+        "reason_field": "reason",
+        "reported_fields": ["mode", "lamp_on", "fan_on"]
+      },
+      "side_effects": {
+        "persists_nvs": true,
+        "updates_client_attributes": [
+          "light_on_lux",
+          "light_off_lux",
+          "fan_off_temp_c",
+          "fan_on_temp_c"
+        ]
+      }
+    },
+    {
+      "method": "getState",
+      "aliases": ["getTelemetry"],
+      "visibility": "internal",
+      "direction": "two_way",
+      "min_role": "MEMBER",
+      "timeout_ms": 1800,
+      "description": "Truy vấn nhanh trạng thái nội bộ (không hiển thị ra UI).",
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "success_field": "success",
+        "reason_field": "reason",
+        "reported_fields": ["mode", "lamp_on", "fan_on"]
+      }
+    }
+  ],
+  "sdui": {
+    "version": 1,
+    "sections": [
+      {
+        "id": "sensors",
+        "title": "Thông số cảm biến",
+        "components": [
+          {
+            "id": "sensor_health",
+            "type": "display",
+            "label": "Sức khỏe cảm biến",
+            "binding": "telemetry.sensor_health"
+          },
+          {
+            "id": "temperature",
+            "type": "display",
+            "label": "Nhiệt độ",
+            "icon": "thermometer",
+            "unit": "°C",
+            "null_text": "N/A (Lỗi cảm biến)",
+            "binding": "telemetry.temperature_c"
+          },
+          {
+            "id": "humidity",
+            "type": "display",
+            "label": "Độ ẩm",
+            "icon": "humidity",
+            "unit": "%",
+            "null_text": "N/A (Lỗi cảm biến)",
+            "binding": "telemetry.humidity_pct"
+          },
+          {
+            "id": "light",
+            "type": "display",
+            "label": "Ánh sáng",
+            "icon": "sun",
+            "unit": "lux",
+            "null_text": "N/A (Lỗi cảm biến)",
+            "binding": "telemetry.light_lux"
+          }
+        ]
+      },
+      {
+        "id": "controls",
+        "title": "Điều khiển thiết bị",
+        "components": [
+          {
+            "id": "mode_select",
+            "type": "select",
+            "label": "Chế độ vận hành",
+            "binding": "telemetry.mode",
+            "rpc_method": "setMode",
+            "param_key": "mode",
+            "options": [
+              { "value": "AUTO", "label": "Tự động" },
+              { "value": "MANUAL", "label": "Thủ công" }
+            ]
+          },
+          {
+            "id": "lamp_switch",
+            "type": "switch",
+            "label": "Đèn chiếu sáng",
+            "description": "Bật/tắt sẽ tự chuyển sang chế độ Thủ công.",
+            "icon": "lamp",
+            "binding": "telemetry.lamp_on",
+            "rpc_method": "setLamp",
+            "param_key": "enabled"
+          },
+          {
+            "id": "fan_switch",
+            "type": "switch",
+            "label": "Quạt làm mát",
+            "description": "Bật/tắt sẽ tự chuyển sang chế độ Thủ công.",
+            "icon": "fan",
+            "binding": "telemetry.fan_on",
+            "rpc_method": "setFan",
+            "param_key": "enabled"
+          }
+        ]
+      },
+      {
+        "id": "admin_config",
+        "title": "Cấu hình nâng cao",
+        "min_role": "ADMIN",
+        "components": [
+          {
+            "id": "thresholds_form",
+            "type": "form",
+            "label": "Ngưỡng tự động hóa (Hysteresis)",
+            "rpc_method": "setThresholds",
+            "submit_label": "Lưu ngưỡng",
+            "fields": [
+              {
+                "param_key": "light_on_lux",
+                "input_type": "number",
+                "label": "Bật đèn khi dưới",
+                "binding": "attributes.client.light_on_lux",
+                "min": 0,
+                "max": 150000,
+                "step": 10,
+                "unit": "lux"
+              },
+              {
+                "param_key": "light_off_lux",
+                "input_type": "number",
+                "label": "Tắt đèn khi trên",
+                "binding": "attributes.client.light_off_lux",
+                "min": 0,
+                "max": 150000,
+                "step": 10,
+                "unit": "lux"
+              },
+              {
+                "param_key": "fan_off_temp_c",
+                "input_type": "number",
+                "label": "Tắt quạt khi dưới",
+                "binding": "attributes.client.fan_off_temp_c",
+                "min": -50,
+                "max": 125,
+                "step": 0.5,
+                "unit": "°C"
+              },
+              {
+                "param_key": "fan_on_temp_c",
+                "input_type": "number",
+                "label": "Bật quạt khi từ",
+                "binding": "attributes.client.fan_on_temp_c",
+                "min": -50,
+                "max": 125,
+                "step": 0.5,
+                "unit": "°C"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
