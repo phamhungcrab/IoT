@@ -34,8 +34,8 @@ import vn.edu.hust.smarthome.dto.user.UserSummaryResponse;
 import vn.edu.hust.smarthome.entity.enums.JoinRequestStatus;
 import vn.edu.hust.smarthome.entity.enums.SystemRole;
 import vn.edu.hust.smarthome.security.UserPrincipal;
-import vn.edu.hust.smarthome.service.HomeService;
-import vn.edu.hust.smarthome.service.UserService;
+import vn.edu.hust.smarthome.service.home.HomeService;
+import vn.edu.hust.smarthome.service.user.UserService;
 
 @RestController
 @RequestMapping("/smarthome/api/v1/users")

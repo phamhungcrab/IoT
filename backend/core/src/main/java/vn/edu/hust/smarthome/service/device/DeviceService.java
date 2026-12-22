@@ -1,4 +1,4 @@
-package vn.edu.hust.smarthome.service;
+package vn.edu.hust.smarthome.service.device;
 
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +24,7 @@ import vn.edu.hust.smarthome.repository.DeviceRepository;
 import vn.edu.hust.smarthome.repository.RoomRepository;
 import vn.edu.hust.smarthome.security.HomePermissionService;
 import vn.edu.hust.smarthome.security.UserPrincipal;
+import vn.edu.hust.smarthome.service.thingsboard.ThingsboardGateway;
 
 import java.util.ArrayList;
 import java.util.List;

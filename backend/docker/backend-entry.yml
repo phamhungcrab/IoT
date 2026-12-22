@@ -34,14 +34,20 @@ services:
       TB_MQTT_PORT: ${TB_MQTT_PORT:-1883}
       TB_MQTT_SCHEME: ${TB_MQTT_SCHEME:-tcp}
       PKI_ROOT_CA_CERT_PATH: ${PKI_ROOT_CA_CERT_PATH:-}
+      PKI_CHALLENGE_TTL_SECONDS: ${PKI_CHALLENGE_TTL_SECONDS}
       JWT_SECRET: ${JWT_SECRET}
       JWT_ACCESS_EXPIRY_MS: ${JWT_ACCESS_EXPIRY_MS}
       JWT_REFRESH_EXPIRY_MS: ${JWT_REFRESH_EXPIRY_MS}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
+      FCM_ENABLED: ${FCM_ENABLED}
+      FCM_CREDENTIALS_PATH: ${FCM_CREDENTIALS_PATH}
+      FCM_DEDUP_WINDOW_SECONDS: ${FCM_DEDUP_WINDOW_SECONDS}
+      FCM_MULTICASE_BATCH_SIZE: ${FCM_MULTICAST_BATCH_SIZE}
     networks:
       - smarthome-net
     volumes:
       - ../.pki-secrets/root/root-ca.cert.pem:/app/certs/root-ca.cert.pem:ro
+       - ../.fcm-secrets:/app/secrets/firebase:ro
     logging:
       driver: "json-file"
       options:

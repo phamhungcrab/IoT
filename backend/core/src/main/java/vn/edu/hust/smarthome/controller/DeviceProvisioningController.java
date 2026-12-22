@@ -36,7 +36,7 @@ import vn.edu.hust.smarthome.dto.device.ProvisionChallengeResponse;
 import vn.edu.hust.smarthome.dto.device.ProvisionedDeviceCredentialsResponse;
 import vn.edu.hust.smarthome.dto.device.RegisterX509DeviceRequest;
 import vn.edu.hust.smarthome.security.UserPrincipal;
-import vn.edu.hust.smarthome.service.DeviceProvisioningService;
+import vn.edu.hust.smarthome.service.device.DeviceProvisioningService;
 
 import java.io.IOException;
 import java.io.InputStream;

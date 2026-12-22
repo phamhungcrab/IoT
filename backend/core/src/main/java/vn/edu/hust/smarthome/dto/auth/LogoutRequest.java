@@ -19,4 +19,7 @@ public class LogoutRequest {
 
     @JsonProperty("logout_all")
     private Boolean logoutAll;
+
+    @JsonProperty("fcm_token")
+    private String fcmToken;
 }

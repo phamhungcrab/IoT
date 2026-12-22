@@ -31,7 +31,7 @@ import vn.edu.hust.smarthome.dto.room.PatchRoomRequest;
 import vn.edu.hust.smarthome.dto.room.RoomResponse;
 import vn.edu.hust.smarthome.dto.room.UpdateRoomRequest;
 import vn.edu.hust.smarthome.security.UserPrincipal;
-import vn.edu.hust.smarthome.service.RoomService;
+import vn.edu.hust.smarthome.service.room.RoomService;
 
 @RestController
 @RequestMapping("/smarthome/api/v1/homes/{homeId}/rooms")

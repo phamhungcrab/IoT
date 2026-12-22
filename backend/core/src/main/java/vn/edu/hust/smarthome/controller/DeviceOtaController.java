@@ -18,7 +18,7 @@ import vn.edu.hust.smarthome.common.api.response.ApiResponse;
 import vn.edu.hust.smarthome.common.i18n.I18nMessages;
 import vn.edu.hust.smarthome.config.OpenApiConfig;
 import vn.edu.hust.smarthome.dto.ota.OtaPackageUploadResponse;
-import vn.edu.hust.smarthome.service.DeviceOtaService;
+import vn.edu.hust.smarthome.service.device.DeviceOtaService;
 
 @RestController
 @RequestMapping("/smarthome/api/v1/devices")

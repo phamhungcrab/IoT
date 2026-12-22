@@ -1,4 +1,4 @@
-package vn.edu.hust.smarthome.service;
+package vn.edu.hust.smarthome.service.home;
 
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;

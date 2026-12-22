@@ -1,4 +1,4 @@
-package vn.edu.hust.smarthome.service;
+package vn.edu.hust.smarthome.service.thingsboard;
 
 import java.time.Instant;
 import java.util.List;

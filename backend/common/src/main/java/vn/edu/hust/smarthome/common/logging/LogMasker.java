@@ -23,6 +23,8 @@ public final class LogMasker {
             "confirmationtoken",
             "share_token",
             "sharetoken",
+            "fcm_token",
+            "fcmtoken",
             "jwt"
     );
 

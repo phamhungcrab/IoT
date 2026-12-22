@@ -1,4 +1,4 @@
-package vn.edu.hust.smarthome.service;
+package vn.edu.hust.smarthome.service.device;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,7 +23,8 @@ public class DeviceMetaCacheService {
             Long homeId,
             Long roomId,
             String tbDeviceId,
-            String tbDeviceName
+            String tbDeviceName,
+            String deviceName
     ) {
     }
 
@@ -82,7 +83,8 @@ public class DeviceMetaCacheService {
                 device.getHome().getId(),
                 device.getRoom() != null ? device.getRoom().getId() : null,
                 device.getTbDeviceId(),
-                device.getTbDeviceName()
+                device.getTbDeviceName(),
+                device.getName()
         );
         CacheEntry entry = new CacheEntry(meta, nowMs + CACHE_TTL_MS);
         byTbDeviceId.put(device.getTbDeviceId(), entry);

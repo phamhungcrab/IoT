@@ -1,4 +1,4 @@
-package vn.edu.hust.smarthome.service;
+package vn.edu.hust.smarthome.service.device;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,13 +26,14 @@ import vn.edu.hust.smarthome.repository.DeviceRepository;
 import vn.edu.hust.smarthome.repository.UserRepository;
 import vn.edu.hust.smarthome.security.HomePermissionService;
 import vn.edu.hust.smarthome.security.UserPrincipal;
-import vn.edu.hust.smarthome.service.ThingsboardGateway.TbDeviceFirmwareSchema;
-import vn.edu.hust.smarthome.service.ThingsboardGateway.TbManifestDeleteCommand;
-import vn.edu.hust.smarthome.service.ThingsboardGateway.TbManifestDeleteResult;
-import vn.edu.hust.smarthome.service.ThingsboardGateway.TbManifestUpdateCommand;
-import vn.edu.hust.smarthome.service.ThingsboardGateway.TbManifestUpdateResult;
-import vn.edu.hust.smarthome.service.ThingsboardGateway.TbRpcCommand;
-import vn.edu.hust.smarthome.service.ThingsboardGateway.TbRpcResult;
+import vn.edu.hust.smarthome.service.thingsboard.ThingsboardGateway;
+import vn.edu.hust.smarthome.service.thingsboard.ThingsboardGateway.TbDeviceFirmwareSchema;
+import vn.edu.hust.smarthome.service.thingsboard.ThingsboardGateway.TbManifestDeleteCommand;
+import vn.edu.hust.smarthome.service.thingsboard.ThingsboardGateway.TbManifestDeleteResult;
+import vn.edu.hust.smarthome.service.thingsboard.ThingsboardGateway.TbManifestUpdateCommand;
+import vn.edu.hust.smarthome.service.thingsboard.ThingsboardGateway.TbManifestUpdateResult;
+import vn.edu.hust.smarthome.service.thingsboard.ThingsboardGateway.TbRpcCommand;
+import vn.edu.hust.smarthome.service.thingsboard.ThingsboardGateway.TbRpcResult;
 import vn.edu.hust.smarthome.utils.RedisCacheResolver;
 import vn.edu.hust.smarthome.utils.RpcCommandValidator;
 import vn.edu.hust.smarthome.utils.RpcManifestParser;

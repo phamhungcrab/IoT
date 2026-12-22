@@ -38,7 +38,7 @@ import vn.edu.hust.smarthome.dto.home.UpdateHomeMemberRoleRequest;
 import vn.edu.hust.smarthome.dto.home.UpdateHomeRequest;
 import vn.edu.hust.smarthome.entity.enums.JoinRequestStatus;
 import vn.edu.hust.smarthome.security.UserPrincipal;
-import vn.edu.hust.smarthome.service.HomeService;
+import vn.edu.hust.smarthome.service.home.HomeService;
 
 import java.util.List;
 

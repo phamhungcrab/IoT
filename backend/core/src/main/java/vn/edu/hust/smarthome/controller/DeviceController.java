@@ -35,11 +35,10 @@ import vn.edu.hust.smarthome.dto.telemetry.TelemetryHistoryResponse;
 import vn.edu.hust.smarthome.entity.enums.ConnectionStatus;
 import vn.edu.hust.smarthome.entity.enums.DeviceType;
 import vn.edu.hust.smarthome.security.UserPrincipal;
-import vn.edu.hust.smarthome.service.DeviceProvisioningService;
-import vn.edu.hust.smarthome.service.DeviceService;
-import vn.edu.hust.smarthome.service.TelemetryQueryService;
+import vn.edu.hust.smarthome.service.device.DeviceProvisioningService;
+import vn.edu.hust.smarthome.service.device.DeviceService;
+import vn.edu.hust.smarthome.service.thingsboard.TelemetryQueryService;
 
-import java.time.Instant;
 import java.time.OffsetDateTime;
 
 @RestController

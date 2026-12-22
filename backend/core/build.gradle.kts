@@ -41,6 +41,7 @@ dependencies {
     testAnnotationProcessor(libs.lombok)
 
     implementation(libs.gson)
+    implementation(libs.firebase.admin)
 
     testImplementation(libs.spring.boot.starter.test)
     testImplementation(libs.spring.security.test)

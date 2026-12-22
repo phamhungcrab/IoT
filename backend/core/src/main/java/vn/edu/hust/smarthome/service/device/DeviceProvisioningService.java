@@ -1,11 +1,10 @@
-package vn.edu.hust.smarthome.service;
+package vn.edu.hust.smarthome.service.device;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -41,6 +40,7 @@ import vn.edu.hust.smarthome.repository.RevokedCertificateRepository;
 import vn.edu.hust.smarthome.repository.RoomRepository;
 import vn.edu.hust.smarthome.repository.UserRepository;
 import vn.edu.hust.smarthome.security.UserPrincipal;
+import vn.edu.hust.smarthome.service.thingsboard.ThingsboardGateway;
 import vn.edu.hust.smarthome.service.pki.PkiVerificationService;
 import vn.edu.hust.smarthome.service.pki.ProvisionNonceStore;
 

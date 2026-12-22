@@ -1,4 +1,4 @@
-package vn.edu.hust.smarthome.service;
+package vn.edu.hust.smarthome.service.device;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -7,6 +7,7 @@ import vn.edu.hust.smarthome.common.api.exception.BadRequestException;
 import vn.edu.hust.smarthome.config.SmarthomeProperties;
 import vn.edu.hust.smarthome.dto.manifest.RpcManifest.IdentitySpec;
 import vn.edu.hust.smarthome.dto.ota.OtaPackageUploadResponse;
+import vn.edu.hust.smarthome.service.thingsboard.ThingsboardGateway;
 import vn.edu.hust.smarthome.utils.RpcManifestValidator;
 
 import java.io.IOException;

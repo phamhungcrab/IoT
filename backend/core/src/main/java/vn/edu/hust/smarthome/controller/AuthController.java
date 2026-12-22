@@ -25,7 +25,7 @@ import vn.edu.hust.smarthome.dto.auth.RefreshTokenRequest;
 import vn.edu.hust.smarthome.dto.auth.RegisterRequest;
 import vn.edu.hust.smarthome.dto.auth.UserProfileResponse;
 import vn.edu.hust.smarthome.security.UserPrincipal;
-import vn.edu.hust.smarthome.service.AuthService;
+import vn.edu.hust.smarthome.service.auth.AuthService;
 
 @RestController
 @RequestMapping("/smarthome/api/v1/auth")

@@ -28,7 +28,7 @@ import vn.edu.hust.smarthome.dto.rpc.RpcCommandResponse;
 import vn.edu.hust.smarthome.dto.rpc.RpcManifestDeleteResponse;
 import vn.edu.hust.smarthome.dto.rpc.RpcManifestUpdateResponse;
 import vn.edu.hust.smarthome.security.UserPrincipal;
-import vn.edu.hust.smarthome.service.DeviceRpcService;
+import vn.edu.hust.smarthome.service.device.DeviceRpcService;
 
 @RestController
 @RequestMapping("/smarthome/api/v1/devices/rpc")

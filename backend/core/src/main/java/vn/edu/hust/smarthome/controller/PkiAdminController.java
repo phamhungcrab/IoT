@@ -25,8 +25,8 @@ import vn.edu.hust.smarthome.dto.common.PageResponse;
 import vn.edu.hust.smarthome.dto.pki.RevokeCertificateRequest;
 import vn.edu.hust.smarthome.dto.pki.RevokedCertificateResponse;
 import vn.edu.hust.smarthome.security.UserPrincipal;
-import vn.edu.hust.smarthome.service.DeviceProvisioningService;
-import vn.edu.hust.smarthome.service.ThingsboardService;
+import vn.edu.hust.smarthome.service.device.DeviceProvisioningService;
+import vn.edu.hust.smarthome.service.thingsboard.ThingsboardService;
 
 @RestController
 @RequestMapping("/smarthome/api/v1/pki/revocations")

@@ -5,12 +5,15 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import vn.edu.hust.smarthome.entity.enums.AlertSeverity;
 import vn.edu.hust.smarthome.entity.enums.DeviceType;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Getter
 @Setter
@@ -19,6 +22,7 @@ public class SmarthomeProperties {
 
     private Kafka kafka = new Kafka();
     private WebSocket websocket = new WebSocket();
+    private Fcm fcm = new Fcm();
     private Telemetry telemetry = new Telemetry();
     private Ota ota = new Ota();
     private Thingsboard thingsboard = new Thingsboard();
@@ -45,6 +49,7 @@ public class SmarthomeProperties {
         public static class Consumer {
             private String wsBroadcasterGroupId = "smarthome-ws-broadcaster";
             private String stateUpdaterGroupId = "smarthome-state-updater";
+            private String fcmNotifierGroupId = "smarthome-fcm-notifier";
         }
     }
 
@@ -55,6 +60,24 @@ public class SmarthomeProperties {
         private String sockjsEndpoint = "/smarthome/ws-sockjs";
         private long heartbeatMs = 10_000L;
         private long maxLiveEventAgeMs = 60_000L;
+    }
+
+    @Getter
+    @Setter
+    public static class Fcm {
+        private boolean enabled = false;
+        private String credentialsPath = "";
+        private String credentialsBase64 = "";
+        private long maxEventAgeMs = 300_000L;
+        private long dedupWindowSeconds;
+        private int ttlSeconds = 300;
+        private int multicastBatchSize;
+        private int transientMaxRetries = 2;
+        private long transientRetryBackoffMs = 500L;
+        private int inactiveRetentionDays = 90;
+        private String androidChannelCritical = "smarthome_security_critical";
+        private String androidChannelDefault = "smarthome_security_alerts";
+        private Set<AlertSeverity> enabledSeverities = EnumSet.of(AlertSeverity.CRITICAL, AlertSeverity.WARNING);
     }
 
     @Getter

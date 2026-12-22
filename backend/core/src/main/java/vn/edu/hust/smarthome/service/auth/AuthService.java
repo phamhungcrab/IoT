@@ -1,4 +1,4 @@
-package vn.edu.hust.smarthome.service;
+package vn.edu.hust.smarthome.service.auth;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -24,6 +24,7 @@ import vn.edu.hust.smarthome.repository.RefreshTokenRepository;
 import vn.edu.hust.smarthome.repository.UserRepository;
 import vn.edu.hust.smarthome.security.JwtTokenProvider;
 import vn.edu.hust.smarthome.security.UserPrincipal;
+import vn.edu.hust.smarthome.service.fcm.FcmTokenService;
 
 import java.time.Instant;
 import java.util.List;
@@ -37,6 +38,7 @@ public class AuthService {
     private final HomeMemberRepository homeMemberRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
+    private final FcmTokenService fcmTokenService;
 
     @Transactional
     public AuthTokenResponse register(RegisterRequest request) {
@@ -114,6 +116,7 @@ public class AuthService {
         if (request == null || Boolean.TRUE.equals(request.getLogoutAll())
                 || request.getRefreshToken() == null || request.getRefreshToken().isBlank()) {
             refreshTokenRepository.revokeAllByUserId(currentUser.getId());
+            fcmTokenService.deactivateAllTokensForUser(currentUser.getId());
             return;
         }
 
@@ -124,6 +127,10 @@ public class AuthService {
                     token.setRevoked(Boolean.TRUE);
                     refreshTokenRepository.save(token);
                 });
+
+        if (request.getFcmToken() != null && !request.getFcmToken().isBlank()) {
+            fcmTokenService.unregisterToken(currentUser, request.getFcmToken());
+        }
     }
 
     @Transactional(readOnly = true)

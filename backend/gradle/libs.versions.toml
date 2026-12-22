@@ -21,6 +21,7 @@ opentelemetry = "1.67.0"
 
 thingsboard = "4.4.2"
 bouncycastle = "1.80"
+firebase-admin = "9.12.0"
 
 
 # =============================================================================
@@ -62,6 +63,9 @@ springdoc-openapi-webmvc = { module = "org.springdoc:springdoc-openapi-starter-w
 # ── Jackson ──────────────────────────────────────────────────────────────────
 jackson-annotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jackson-annotations" }
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
+
+# ── Firebase Cloud Messaging ─────────────────────────────────────────────────
+firebase-admin = { module = "com.google.firebase:firebase-admin", version.ref = "firebase-admin" }
 
 # ── Database ─────────────────────────────────────────────────────────────────
 postgresql = { module = "org.postgresql:postgresql" }

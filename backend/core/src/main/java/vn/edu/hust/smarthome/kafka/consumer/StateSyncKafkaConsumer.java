@@ -15,7 +15,7 @@ import vn.edu.hust.smarthome.repository.DeviceLatestStateRepository;
 import vn.edu.hust.smarthome.repository.DeviceRepository;
 import vn.edu.hust.smarthome.repository.HomeRepository;
 import vn.edu.hust.smarthome.repository.SecurityAlertRepository;
-import vn.edu.hust.smarthome.service.DeviceMetaCacheService;
+import vn.edu.hust.smarthome.service.device.DeviceMetaCacheService;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -28,6 +28,7 @@ public class StateSyncKafkaConsumer {
 
     private final JsonMapper jsonMapper;
     private final DeviceMetaCacheService deviceMetaCacheService;
+    private final SecurityAlertEventResolver securityAlertEventResolver;
     private final DeviceLatestStateRepository deviceLatestStateRepository;
     private final DeviceRepository deviceRepository;
     private final HomeRepository homeRepository;
@@ -93,48 +94,43 @@ public class StateSyncKafkaConsumer {
     @Transactional
     public void onSecurityAlert(String rawPayload) {
         SecurityAlertEvent event = jsonMapper.readValue(rawPayload, SecurityAlertEvent.class);
-        if (event.alertId() != null) {
-            // Already persisted by backend producer before publishing to Kafka.
+        if (isPersistedNumericAlertId(event.alertId())) {
+            // Already persisted by backend producer (numeric DB ID) before publishing to Kafka.
             return;
         }
 
-        Long homeId = event.homeId();
-        String deviceId = null;
-
-        if (event.tbDeviceId() != null || event.tbDeviceName() != null) {
-            Optional<DeviceMetaCacheService.DeviceStreamMeta> metaOpt =
-                    deviceMetaCacheService.resolve(event.tbDeviceId(), event.tbDeviceName());
-            if (metaOpt.isPresent()) {
-                homeId = metaOpt.get().homeId();
-                deviceId = metaOpt.get().deviceId();
-            }
-        }
-
-        if (homeId == null) {
+        Optional<SecurityAlert> resolvedOpt = securityAlertEventResolver.resolve(event);
+        if (resolvedOpt.isEmpty()) {
             log.warn("Skipping security alert persistence without resolvable homeId: tbDeviceId={}",
                     event.tbDeviceId());
             return;
         }
 
+        SecurityAlert resolved = resolvedOpt.get();
         SecurityAlertEntity entity = SecurityAlertEntity.builder()
-                .home(homeRepository.getReferenceById(homeId))
-                .device(deviceId != null ? deviceRepository.getReferenceById(deviceId) : null)
-                .alertType(RealTimeWsKafkaConsumer.parseAlertType(event.alertType()))
-                .severity(RealTimeWsKafkaConsumer.parseAlertSeverity(event.severity()))
-                .message(truncateMessage(event.message()))
-                .rawContext(event.rawContext() != null ? new HashMap<>(event.rawContext()) : new HashMap<>())
-                .acknowledged(Boolean.FALSE)
-                .createdAt(event.ts() != null ? Instant.ofEpochMilli(event.ts()) : Instant.now())
+                .home(homeRepository.getReferenceById(resolved.homeId()))
+                .device(resolved.deviceId() != null ? deviceRepository.getReferenceById(resolved.deviceId()) : null)
+                .alertType(resolved.alertType())
+                .severity(resolved.severity())
+                .message(resolved.message())
+                .rawContext(new HashMap<>(resolved.rawContext()))
+                .acknowledged(resolved.acknowledged())
+                .createdAt(resolved.createdAt())
                 .build();
 
         securityAlertRepository.save(entity);
     }
 
-    private static String truncateMessage(String message) {
-        if (message == null || message.isBlank()) {
-            return "Security alert triggered";
+    private static boolean isPersistedNumericAlertId(String alertId) {
+        if (alertId == null || alertId.isBlank()) {
+            return false;
         }
-        String trimmed = message.trim();
-        return trimmed.length() <= 500 ? trimmed : trimmed.substring(0, 500);
+        String trimmed = alertId.trim();
+        for (int i = 0; i < trimmed.length(); i++) {
+            if (!Character.isDigit(trimmed.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 }

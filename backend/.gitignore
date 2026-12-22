@@ -22,6 +22,9 @@ build
 **/.env.*
 
 .pki-secrets/
+.fcm-secrets/
+*firebase-adminsdk*.json
+*firebase-service-account*.json
 **/device_pki_provision.h
 *.key
 *.pem

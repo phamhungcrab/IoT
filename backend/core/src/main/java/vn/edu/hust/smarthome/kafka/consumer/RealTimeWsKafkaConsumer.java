@@ -16,10 +16,9 @@ import vn.edu.hust.smarthome.entity.enums.AlertSeverity;
 import vn.edu.hust.smarthome.entity.enums.AlertType;
 import vn.edu.hust.smarthome.entity.enums.ConnectionStatus;
 import vn.edu.hust.smarthome.kafka.publisher.StreamBroadcastPublisher;
-import vn.edu.hust.smarthome.service.DeviceMetaCacheService;
+import vn.edu.hust.smarthome.service.device.DeviceMetaCacheService;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.Optional;
 
 @Slf4j
@@ -29,6 +28,7 @@ public class RealTimeWsKafkaConsumer {
 
     private final JsonMapper jsonMapper;
     private final DeviceMetaCacheService deviceMetaCacheService;
+    private final SecurityAlertEventResolver securityAlertEventResolver;
     private final StreamBroadcastPublisher broadcastPublisher;
     private final SmarthomeProperties properties;
 
@@ -113,34 +113,25 @@ public class RealTimeWsKafkaConsumer {
     )
     public void onSecurityAlert(String rawPayload) {
         SecurityAlertEvent event = jsonMapper.readValue(rawPayload, SecurityAlertEvent.class);
-        Long homeId = event.homeId();
-        String deviceId = null;
-
-        if (event.tbDeviceId() != null || event.tbDeviceName() != null) {
-            Optional<DeviceMetaCacheService.DeviceStreamMeta> metaOpt =
-                    deviceMetaCacheService.resolve(event.tbDeviceId(), event.tbDeviceName());
-            if (metaOpt.isPresent()) {
-                homeId = metaOpt.get().homeId();
-                deviceId = metaOpt.get().deviceId();
-            }
-        }
-
-        if (homeId == null) {
+        Optional<SecurityAlert> resolvedOpt = securityAlertEventResolver.resolve(event);
+        if (resolvedOpt.isEmpty()) {
             log.warn("Ignoring security alert without resolvable homeId: tbDeviceId={}", event.tbDeviceId());
             return;
         }
 
-        Instant createdAt = event.ts() != null ? Instant.ofEpochMilli(event.ts()) : Instant.now();
+        SecurityAlert resolved = resolvedOpt.get();
         broadcastPublisher.publishAlert(new SecurityAlertStreamMessage(
                 SecurityAlertStreamMessage.EVENT_TYPE,
-                event.alertId(),
-                homeId,
-                deviceId,
-                parseAlertType(event.alertType()),
-                parseAlertSeverity(event.severity()),
-                event.message() != null ? event.message() : "Security alert triggered",
-                event.rawContext() != null ? event.rawContext() : Map.of(),
-                createdAt
+                resolved.alertId(),
+                resolved.homeId(),
+                resolved.deviceId(),
+                resolved.alertType(),
+                resolved.severity(),
+                resolved.status(),
+                resolved.cleared(),
+                resolved.message(),
+                resolved.rawContext(),
+                resolved.createdAt()
         ));
     }
 
@@ -170,10 +161,11 @@ public class RealTimeWsKafkaConsumer {
         if (raw == null || raw.isBlank()) {
             return AlertSeverity.WARNING;
         }
-        try {
-            return AlertSeverity.valueOf(raw.trim().toUpperCase());
-        } catch (IllegalArgumentException ex) {
-            return AlertSeverity.WARNING;
-        }
+        return switch (raw.trim().toUpperCase()) {
+            case "CRITICAL", "MAJOR" -> AlertSeverity.CRITICAL;
+            case "WARNING", "MINOR" -> AlertSeverity.WARNING;
+            case "INFO", "INDETERMINATE" -> AlertSeverity.INFO;
+            default -> AlertSeverity.WARNING;
+        };
     }
 }
