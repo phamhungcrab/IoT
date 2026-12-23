@@ -30,7 +30,9 @@ data class LogoutRequestDto(
     @SerialName("refresh_token")
     val refreshToken: String? = null,
     @SerialName("logout_all")
-    val logoutAll: Boolean? = null
+    val logoutAll: Boolean? = null,
+    @SerialName("fcm_token")
+    val fcmToken: String? = null
 )
 
 @Serializable

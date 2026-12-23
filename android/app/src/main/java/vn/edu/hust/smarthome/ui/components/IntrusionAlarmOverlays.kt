@@ -62,6 +62,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import vn.edu.hust.smarthome.core.alert.ActiveIntrusionAlarm
 import vn.edu.hust.smarthome.core.alert.IntrusionAlertSettings
+import vn.edu.hust.smarthome.domain.repository.FcmPushSyncState
 import vn.edu.hust.smarthome.ui.theme.CornerTokens
 import vn.edu.hust.smarthome.ui.theme.SmartHomeThemeTokens
 import vn.edu.hust.smarthome.ui.theme.SpacingTokens
@@ -320,6 +321,7 @@ fun ActiveIntrusionAlarmDialog(
 @Composable
 fun IntrusionAlertSettingsCard(
     settings: IntrusionAlertSettings,
+    fcmSyncState: FcmPushSyncState = FcmPushSyncState.IDLE,
     hasNotificationPermission: () -> Boolean,
     onSetAlertsEnabled: (Boolean) -> Unit,
     onSetSirenEnabled: (Boolean) -> Unit,
@@ -391,7 +393,13 @@ fun IntrusionAlertSettingsCard(
 
             SettingSwitchRow(
                 title = "Nhận cảnh báo đột nhập",
-                subtitle = if (settings.alertsEnabled) "Đang bật theo dõi trực tiếp" else "Đang tắt",
+                subtitle = when {
+                    !settings.alertsEnabled -> "Đang tắt"
+                    fcmSyncState == FcmPushSyncState.REGISTERED -> "Đang bật (nhận cảnh báo cả khi đóng ứng dụng)"
+                    fcmSyncState == FcmPushSyncState.SYNCING -> "Đang bật • Đang đồng bộ nhận thông báo nền…"
+                    fcmSyncState == FcmPushSyncState.ERROR -> "Đang bật • Chưa đồng bộ được thông báo nền"
+                    else -> "Đang bật theo dõi trực tiếp"
+                },
                 checked = settings.alertsEnabled,
                 enabled = true,
                 onCheckedChange = { enable ->

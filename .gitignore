@@ -35,6 +35,8 @@ credentials.h
 **/credentials.h
 credentials.json
 **/credentials.json
+google-services.json
+**/google-services.json
 
 # Private keys, keystores, and sensitive certificate material
 .pki-secrets/
