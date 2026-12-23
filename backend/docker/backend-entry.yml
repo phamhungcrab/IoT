@@ -43,13 +43,13 @@ services:
       FCM_CREDENTIALS_PATH: ${FCM_CREDENTIALS_PATH}
       FCM_EVENT_MAX_AGE_MS: ${FCM_EVENT_MAX_AGE_MS}
       FCM_DEDUP_WINDOW_SECONDS: ${FCM_DEDUP_WINDOW_SECONDS}
-      FCM_MULTICASE_BATCH_SIZE: ${FCM_MULTICAST_BATCH_SIZE}
+      FCM_MULTICAST_BATCH_SIZE: ${FCM_MULTICAST_BATCH_SIZE}
       FCM_TTL_SECONDS: ${FCM_TTL_SECONDS}
     networks:
       - smarthome-net
     volumes:
       - ../.pki-secrets/root/root-ca.cert.pem:/app/certs/root-ca.cert.pem:ro
-      - ../.fcm-secrets:/app/secrets/firebase:ro
+      - ../.fcm-secrets/firebase-adminsdk.json:/app/secrets/firebase/firebase-adminsdk.json:ro
     logging:
       driver: "json-file"
       options:

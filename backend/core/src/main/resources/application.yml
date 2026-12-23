@@ -80,7 +80,7 @@ smarthome:
   fcm:
     enabled: ${FCM_ENABLED}
     credentials-path: ${FCM_CREDENTIALS_PATH}
-    max-event-age-ms: ${FCM_MAX_EVENT_AGE_MS}
+    max-event-age-ms: ${FCM_EVENT_MAX_AGE_MS}
     dedup-window-seconds: ${FCM_DEDUP_WINDOW_SECONDS}
     ttl-seconds: ${FCM_TTL_SECONDS}
     multicast-batch-size: ${FCM_MULTICAST_BATCH_SIZE}
