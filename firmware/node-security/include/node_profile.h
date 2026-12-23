@@ -16,7 +16,7 @@ constexpr const char* kFirmwareTitle = "smarthome-node-b";
 #if defined(FIRMWARE_VERSION)
 constexpr const char* kFirmwareVersion = FIRMWARE_VERSION;
 #else
-constexpr const char* kFirmwareVersion = "1.3.0";
+constexpr const char* kFirmwareVersion = "1.4.0";
 #endif
 constexpr uint32_t kSerialBaudRate = 115200UL;
 constexpr uint32_t kHeartbeatIntervalMs = 5000UL;

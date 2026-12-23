@@ -81,7 +81,10 @@ bool g_last_servo_fault_logged = false;
 bool g_has_logged_wifi = false;
 bool g_wifi_log_pending = false;
 uint32_t g_last_wifi_log_ms = 0;
-constexpr uint8_t kStatusLedPin = 2U;  // Onboard LED2 (GPIO 2), kept OFF during normal operation
+constexpr uint8_t kStatusLedPin = 2U;  // Onboard LED2 (GPIO 2) for OTA visual verification
+constexpr uint32_t kStatusLedBlinkIntervalMs = 500UL;
+uint32_t g_last_status_led_ms = 0;
+bool g_status_led_on = false;
 
 void logBootBanner(bool inputs_initialized, bool outputs_initialized, bool servo_ready) {
     const node_sec::SecurityState& sec_state = g_security.state();
@@ -599,6 +602,12 @@ void loop() {
     if (now_ms - g_last_heartbeat_ms >= node_profile::kHeartbeatIntervalMs) {
         g_last_heartbeat_ms = now_ms;
         logHeartbeat(now_ms);
+    }
+
+    if (now_ms - g_last_status_led_ms >= kStatusLedBlinkIntervalMs) {
+        g_last_status_led_ms = now_ms;
+        g_status_led_on = !g_status_led_on;
+        digitalWrite(kStatusLedPin, g_status_led_on ? HIGH : LOW);
     }
 
     ota_esp32::EspOtaWatchdog::feed();
